@@ -4,6 +4,26 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，版本章节沿用仓库现有 Git 标签。
 
+## [1.3.157] - 2026-12-06
+
+### Added
+
+- 会话网页扩展到 Codex、OpenCode 和 Antigravity CLI：网页直接读取本次启动的终端输出，保留各 CLI 的原生菜单、确认提示与按键。桌面终端工具栏新增「网页」切换项，Pi 会话在网页就绪后自动进入，其余 CLI 沿用原启动视图。移动端打开会话时统一进入会话网页，旧的终端与时间线链接也进入该页。
+- 会话网页的输入栏可调节思考强度、切换模型。Pi 读取当前会话的模型目录（`GET/PUT /api/model-settings`，写入需持有设备控制权）；Codex、Claude Code 和 OpenCode 从运行中的 CLI 读取选项；Antigravity 使用原生菜单。
+- Agent CLI 新增 `benchmark` 命令组：`start`、`stop`、`rerun`、`detail`、`overview`、`artifact`、`presets`、`install`、`update`、`sync`、`registry-proxy`、`registry-mirror`、`container-proxy`。
+- Terminal-Bench 运行详情新增逐题 token、缓存用量与费用。费用优先采用 Harbor 报告值，缺失时按用量统计的价格表估算。评测计划草稿在重启后保留。
+- 内置会话网页的样式、Markdown 与工具卡同步自 `amagi-pi` 的 `webui/src`（版本 `817f0db`），来源与 MIT 许可证随仓保存于 `webui-claude/src/amagi-pi/`，由 `webui-claude/scripts/sync-pi-ui.mjs` 更新。
+
+### Changed
+
+- 环境检测识别随 Codex 桌面端安装的 CLI（Windows 应用包与 macOS `Codex.app`/`ChatGPT.app`）。该来源不再提供安装、更新或修复命令，提示随 Codex 桌面端更新。
+- Windows 上检测到 Antigravity 桌面端但缺少 `agy.exe` 时给出明确提示；`agy.exe` 识别为原生安装方式。
+- Terminal-Bench 未指定评测对象时默认使用 `pi` 与 `amagi`；凭据库未就绪时拒绝启动评测；按预设协议选择 Anthropic Messages、OpenAI Responses 或 Chat Completions 格式。
+
+### Removed
+
+- 移动端移除终端仿真面的按键托盘与特殊按键表，由会话网页取代。
+
 ## [1.3.156] - 2026-12-05
 
 ### Added
