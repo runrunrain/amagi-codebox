@@ -122,6 +122,7 @@ export class HttpDataSource implements DataSource {
   private reconnectAttempt = 0
   private historyLoaded = false
   private refetching = false
+  private usesTranscript = true
 
   constructor(opts: HttpSourceOptions) {
     this.transport = opts.transport
@@ -162,12 +163,15 @@ export class HttpDataSource implements DataSource {
       const info = await this.transport.fetchJson(this.base.api('api/info'), {
         headers: this.authHeaders(),
       })
-      const body = info.body as { v?: number; ready?: boolean } | null
+      const body = info.body as { v?: number; ready?: boolean; appType?: string } | null
       if (this.phase !== 'starting') return // 已被 stop
       if (info.status !== 200 || !body || body.v !== 1) {
         this.fail('info')
         return
       }
+      const appType = body.appType ?? 'claudecode'
+      this.usesTranscript = appType === 'claudecode'
+      this.cb.onInfo?.(appType)
     } catch {
       if (this.phase !== 'starting') return
       this.fail('info')
@@ -287,7 +291,7 @@ export class HttpDataSource implements DataSource {
   // -------------------------------------------------------------------------
 
   private async fetchHistory(isRefetch: boolean): Promise<void> {
-    if (this.refetching) return
+    if (!this.usesTranscript || this.refetching) return
     this.refetching = true
     try {
       const res = await this.transport.fetchJson(this.base.api('api/history'), {

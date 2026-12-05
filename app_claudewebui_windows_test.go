@@ -1,13 +1,102 @@
 package main
 
 import (
+	"bytes"
+	"fmt"
+	"net/http"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"amagi-codebox/internal/appmeta/claude"
+	"amagi-codebox/internal/claudewebui"
 	"amagi-codebox/internal/platform"
+	"amagi-codebox/internal/pty"
+	"amagi-codebox/internal/remote/contract"
+	"amagi-codebox/internal/session"
 	"amagi-codebox/internal/webui"
 )
+
+// Exercise the host, control gate and real ConPTY together. cmd expands the
+// environment variable, so seeing its value proves the command was executed.
+func TestTerminalWebPlaneConPTYRoundTrip(t *testing.T) {
+	app := newTestApp(t)
+	tracker, _ := wireClaudeWebPlane(t, app)
+	control := wireTestControl(t, app)
+	dir := t.TempDir()
+	sess := app.Sessions.Create(session.AppTypeCodex, "", "", "", session.ModeEmbedded, dir)
+	_, permit, _, err := control.BeginDesktopRun(t.Context(), contract.SessionID(sess.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := app.Pty.StartResolved(sess.ID, platform.ResolvedLaunchSpec{
+		AppType: string(sess.AppType), WorkDir: dir, PTYCols: 80, PTYRows: 24,
+		BootstrapMode: platform.BootstrapDirectCommand,
+		CLI:           platform.ResolvedCLI{Path: os.Getenv("ComSpec"), Args: []string{"/d", "/q"}},
+		Env:           platform.ResolvedEnv{Variables: append(os.Environ(), "CODEBOX_PLANE_RESULT=web-plane-round-trip")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.Pty.Close(sess.ID) })
+	if err := control.ActivateDesktopRun(t.Context(), permit); err != nil {
+		t.Fatal(err)
+	}
+	app.Sessions.SetPID(sess.ID, pid)
+	app.startTerminalWebPlane(sess.ID, sess.AppType, pid)
+	t.Cleanup(func() { app.stopClaudeWebPlane(sess.ID) })
+	claudePlaneWaitFor(t, "terminal plane available", func() bool {
+		return tracker.ProbeWebUI(sess.ID).State == webui.StateAvailable
+	})
+	port, token := tracker.SessionEndpoint(sess.ID)
+	snap, err := app.Sessions.LifecycleSnapshotByID(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.stopWebPlaneForRun(sess.ID, snap.Revisions.Run-1)
+	if kept, _ := tracker.SessionEndpoint(sess.ID); kept != port {
+		t.Fatal("stale exit removed the current run's web tracker")
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, fmt.Sprintf("http://127.0.0.1:%d/api/input", port),
+		strings.NewReader(`{"text":"echo %CODEBOX_PLANE_RESULT%","submit":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("terminal input returned %s", resp.Status)
+	}
+	claudePlaneWaitFor(t, "command result through web endpoint", func() bool {
+		var frame pty.OutputWindow
+		return claudePlaneGet(t, port, token, "/api/terminal", &frame) == nil &&
+			frame.Cols == 80 && frame.Rows == 24 && bytes.Contains(frame.Data, []byte("web-plane-round-trip"))
+	})
+	app.stopWebPlaneForRun(sess.ID, snap.Revisions.Run)
+	if tracker.GetWebUIStatus(sess.ID).State != webui.StateEnded {
+		t.Fatal("current run's exit should end its web tracker")
+	}
+
+	// Remote Claude create/restart calls this adapter after PTY commit. Use
+	// the same live shell to verify its model picker can read that process.
+	remotePort, err := (appClaudeWebUILaunchPlane{app: app}).Start(claudewebui.PlaneConfig{
+		SessionID: sess.ID, PID: pid, Token: token, WorkDir: dir,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var menuFrame pty.OutputWindow
+	if err := claudePlaneGet(t, remotePort, token, "/api/terminal", &menuFrame); err != nil ||
+		!bytes.Contains(menuFrame.Data, []byte("web-plane-round-trip")) {
+		t.Fatalf("remote Claude could not read its live PTY: %v", err)
+	}
+}
 
 // TestSessionJSONLPathInRoot_WSLUNCRootAndLinuxWorkDir：UNC 转录根 + Linux
 // workDir 的编码落位——tailer 侧 resolvePath 直接拼接（使用 Windows 宿主的 UNC 语义，不访问 WSL）。

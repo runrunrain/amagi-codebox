@@ -7,13 +7,13 @@ import {
 } from '../../../components/terminal/webPlaneGate'
 
 // 五 AppType（internal/session/types.go）中不具备 Web 平面的三类 + 脏值。
-const NON_CAPABLE = ['agy', 'opencode', 'codex', 'unknown-cli']
+const NON_CAPABLE = ['unknown-cli', 'generic']
 
 // ---- 支持平面集合 ----
 
 describe('WEB_PLANE_APP_TYPES（具备 Web 平面的会话类型集合）', () => {
-  it('恰为 pi 与 claudecode（新增类型须同步本断言与闸门文档）', () => {
-    expect([...WEB_PLANE_APP_TYPES]).toEqual(['pi', 'claudecode'])
+  it('五种 Harness 均可切换到已就绪的网页', () => {
+    expect([...WEB_PLANE_APP_TYPES]).toEqual(['pi', 'claudecode', 'codex', 'opencode', 'agy'])
   })
 })
 
@@ -23,7 +23,7 @@ describe('webPlaneCapable（切换控件 / webui 探测的类型闸门）', () =
     expect(webPlaneCapable('claudecode')).toBe(true)
   })
 
-  it('agy / opencode / codex / 未知类型：不具备（与 happy-path 成对）', () => {
+  it('未知类型不具备网页', () => {
     for (const appType of NON_CAPABLE) {
       expect(webPlaneCapable(appType)).toBe(false)
     }
@@ -55,7 +55,7 @@ describe('autoPreferWeb（available 时是否自动切 Web 平面）', () => {
   })
 
   it('其他类型 / undefined / 空串：不自动偏好', () => {
-    for (const appType of NON_CAPABLE) {
+    for (const appType of ['codex', 'opencode', 'agy', ...NON_CAPABLE]) {
       expect(autoPreferWeb(appType)).toBe(false)
     }
     expect(autoPreferWeb(undefined)).toBe(false)

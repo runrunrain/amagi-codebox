@@ -26,6 +26,7 @@ export interface StatusLayer {
 
 const props = defineProps<{
   layers: StatusLayer[];
+  detailsOnly?: boolean;
   /** 压缩视图（如 Web 平面视图）：异常层仅在胶囊行以色调提示，不自动展开明细列表
    * ——Web 平面 iframe 自带会话状态（已连接等），外层五层明细的强制展开会挤占
    * 大量纵向空间（远程观察场景下控制权/历史缺口为常态，异常几乎恒在）。 */
@@ -60,7 +61,7 @@ const LAYER_ICONS: Record<StatusLayer['key'], string> = {
 
 <template>
   <section class="status-bar" aria-label="连接与授权状态">
-    <div class="status-chips" :class="{ 'status-chips--expanded': expanded }" role="status" aria-live="polite">
+    <div v-if="!detailsOnly" class="status-chips" :class="{ 'status-chips--expanded': expanded }" role="status" aria-live="polite">
       <span
         v-for="layer in layers"
         :key="layer.key"
@@ -86,16 +87,16 @@ const LAYER_ICONS: Record<StatusLayer['key'], string> = {
     </div>
 
     <!-- 展开明细：每层一行 + 补充说明；异常时自动呈现 -->
-    <ul v-if="expanded" class="layer-details">
+    <ul v-if="detailsOnly || expanded" class="layer-details" :class="{ 'layer-details--sheet': detailsOnly }">
       <li v-for="layer in layers" :key="layer.key" class="layer-row">
         <span class="layer-name" :class="`layer-name--${layer.tone}`">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path :d="LAYER_ICONS[layer.key]" />
           </svg>
-          {{ layer.label }}
+          {{ layer.label }}<template v-if="detailsOnly">：{{ layer.text }}</template>
         </span>
         <span class="layer-value">
-          {{ layer.text }}
+          <template v-if="!detailsOnly">{{ layer.text }}</template>
           <span v-if="layer.detail" class="layer-detail">{{ layer.detail }}</span>
         </span>
       </li>
@@ -217,6 +218,16 @@ const LAYER_ICONS: Record<StatusLayer['key'], string> = {
   border: 1px solid var(--VT-border);
   border-radius: 10px;
 }
+
+.layer-details--sheet {
+  background: var(--VT-surface-raised);
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 14px;
+}
+.layer-details--sheet .layer-row { display: block; overflow-wrap: anywhere; }
+.layer-details--sheet .layer-name { font-weight: 500; }
+.layer-details--sheet .layer-detail { margin-left: 20px; }
 
 .layer-row {
   display: flex;

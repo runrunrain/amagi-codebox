@@ -1026,6 +1026,9 @@ func (s *Service) installCommands(tool CLITool, operation installOperation, curr
 		}
 		return []installCommand{s.resolveCommandNPMPathForTool(npmOpenCodeCommand(operation), current)}, nil
 	case ToolCodex:
+		if current != nil && current.PathSource == "app-bundle" {
+			return nil, fmt.Errorf("此 CLI 随 Codex 桌面端更新")
+		}
 		if operation == installOperationUpdate && isExternalManagedInstall(current) {
 			return []installCommand{codexSelfUpdateCommand(current)}, nil
 		}

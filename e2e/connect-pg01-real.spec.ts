@@ -26,105 +26,17 @@
 // ---------------------------------------------------------------------------
 
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import * as fs from 'node:fs'
-import * as os from 'node:os'
-import * as path from 'node:path'
+import { ctl, startHarness, stopHarness, type PairingWindow } from './helpers/harness'
 import {
   ERROR_CODE_AUTH_REVOKED,
   ERROR_CODE_AUTH_UNPAIRED,
   ERROR_CODE_AUTH_WINDOW_EXPIRED,
 } from '../mobile/src/lib/contract'
 
-const REPO_ROOT = path.resolve(__dirname, '..')
-const MOBILE_DIST = path.join(REPO_ROOT, 'mobile', 'dist')
-const HARNESS_MODULE = './e2e/harness/remote-server'
 /** harness 数据面 serverVersion（与 e2e/harness/remote-server/main.go 的常量一致）。 */
 const HARNESS_SERVER_VERSION = '1.0.5-e2e-real-harness'
 /** 服务端 wire Cookie 名（internal/remote/device_auth.go deviceCookieName）。 */
 const DEVICE_COOKIE_NAME = 'amagi_codebox_device'
-
-interface HarnessInfo {
-  origin: string
-  controlOrigin: string
-}
-
-// 每个 worker 进程编译一次 harness 二进制（go build 有缓存，冷启动也可接受）。
-let harnessBinPromise: Promise<string> | null = null
-
-function buildHarness(): Promise<string> {
-  if (!harnessBinPromise) {
-    harnessBinPromise = Promise.resolve().then(() => {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'amagi-e2e-harness-bin-'))
-      const bin = path.join(dir, 'remote-server')
-      execFileSync('go', ['build', '-o', bin, HARNESS_MODULE], { cwd: REPO_ROOT, stdio: 'pipe' })
-      return bin
-    })
-  }
-  return harnessBinPromise
-}
-
-/** 拉起一个独立 harness；解析 stdout 的 HARNESS_READY 行拿真实端口。 */
-async function startHarness(): Promise<{ proc: ChildProcess; info: HarnessInfo }> {
-  const bin = await buildHarness()
-  const proc = spawn(bin, ['-web-root', MOBILE_DIST], { stdio: ['ignore', 'pipe', 'pipe'] })
-  let stderr = ''
-  proc.stderr?.on('data', (chunk) => {
-    stderr += String(chunk)
-  })
-  const info = await new Promise<HarnessInfo>((resolve, reject) => {
-    let buf = ''
-    const timer = setTimeout(() => reject(new Error(`harness ready timeout; stderr:\n${stderr}`)), 20_000)
-    proc.on('exit', (code) => {
-      clearTimeout(timer)
-      reject(new Error(`harness exited early (code ${code}); stderr:\n${stderr}`))
-    })
-    proc.stdout?.on('data', (chunk) => {
-      buf += String(chunk)
-      const line = buf.split('\n').find((l) => l.startsWith('HARNESS_READY '))
-      if (line) {
-        clearTimeout(timer)
-        resolve(JSON.parse(line.slice('HARNESS_READY '.length)) as HarnessInfo)
-      }
-    })
-  })
-  return { proc, info }
-}
-
-async function stopHarness(proc: ChildProcess): Promise<void> {
-  if (proc.exitCode !== null) return
-  proc.kill('SIGTERM')
-  await new Promise<void>((resolve) => {
-    const timer = setTimeout(() => {
-      proc.kill('SIGKILL')
-      resolve()
-    }, 5_000)
-    proc.on('exit', () => {
-      clearTimeout(timer)
-      resolve()
-    })
-  })
-}
-
-/** 控制面调用（测试侧桌面用户动作等价物；返回真实服务端投影）。 */
-async function ctl<T = unknown>(info: HarnessInfo, method: 'GET' | 'POST', p: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${info.controlOrigin}${p}`, {
-    method,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  if (!res.ok) {
-    throw new Error(`control ${method} ${p} -> ${res.status}: ${await res.text()}`)
-  }
-  return (await res.json()) as T
-}
-
-interface PairingWindow {
-  generation: number
-  code: string
-  expiresAt: string
-  addressRequired: boolean
-}
 
 interface DeviceEntry {
   id: string
@@ -171,14 +83,14 @@ async function pairViaManualForm(page: Page, origin: string, code: string, devic
 }
 
 test.describe('M1-D2 PG-01 真服务器配对 E2E（无 mock）', () => {
-  let harness: { proc: ChildProcess; info: HarnessInfo }
+  let harness: Awaited<ReturnType<typeof startHarness>>
 
   test.beforeEach(async () => {
     harness = await startHarness()
   })
 
   test.afterEach(async () => {
-    await stopHarness(harness.proc)
+    if (harness) await stopHarness(harness.proc)
   })
 
   test('a. 未配对 → 真 401 auth.unpaired → PG-01 未配对分类', async ({ page }) => {
@@ -226,9 +138,9 @@ test.describe('M1-D2 PG-01 真服务器配对 E2E（无 mock）', () => {
       rewritten = true
       return route.continue({ postData: JSON.stringify(body) })
     })
+    const pairResponsePromise = page.waitForResponse((r) => r.url().includes('/pairing/complete'))
     await page.goto(`${origin}/#/connect?code=${encodeURIComponent(win.code)}&expiresAt=${encodeURIComponent(win.expiresAt)}`)
 
-    const pairResponsePromise = page.waitForResponse((r) => r.url().includes('/pairing/complete'))
     const pairRes = await pairResponsePromise
     expect(rewritten).toBe(true)
 

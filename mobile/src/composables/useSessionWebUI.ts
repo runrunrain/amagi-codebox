@@ -3,17 +3,17 @@
  * ---------------------------------------------------------------------------
  * 权威依据：冻结契约 C2 / C4
  * 职责：
- *   · 针对 TUI 会话（pi/agy）探测 WebUI 可用状态（GET /api/remote/v1/session/{id}/webui）；
+ *   · 为五种 Harness 的远程工作区探测 WebUI 可用状态；
  *   · 探测中（probing）：高频轮询（800ms，处于冻结契约 0.5–1s 推荐区间）；
  *   · 可用后（available）：低频监测（5000ms，低频持续探测 ended / unavailable 状态迁移）；
  *   · 不可用（unavailable）：低频复活探测（10000ms，WSL 慢启动/网络瞬断自愈，
  *     非终态）；
- *   · 已结束（ended）/非平面会话（unknown）：停止轮询；
+ *   · 活动会话读到 unknown 或 ended 时低频复查；会话进程退出时保留最后一帧并停止轮询；
  *   · 会话切换 / 离开页面（unmount）时严格清理定时器，防泄露。
  * ---------------------------------------------------------------------------
  */
 import { ref, computed, watch, onUnmounted, type Ref } from 'vue';
-import { getSessionWebUI } from '../lib/api';
+import { getSessionWebUI, toApiRequestError } from '../lib/api';
 import type { WebUIState } from '../lib/contract';
 
 export const PROBING_INTERVAL_MS = 800; // 0.5–1s 节奏轮询
@@ -29,6 +29,7 @@ export const RESURRECT_INTERVAL_MS = 10000;
 export function useSessionWebUI(
   sessionIdRef: Ref<string>,
   enabledRef: Ref<boolean>,
+  runningRef: Ref<boolean> = ref(true),
 ) {
   const state = ref<WebUIState>('unknown');
   const url = ref<string | undefined>(undefined);
@@ -49,7 +50,7 @@ export function useSessionWebUI(
 
   async function poll(): Promise<void> {
     clearTimer();
-    if (disposed || !enabledRef.value || !sessionIdRef.value || inFlight === generation) {
+    if (disposed || !enabledRef.value || !runningRef.value || !sessionIdRef.value || inFlight === generation) {
       return;
     }
 
@@ -62,29 +63,30 @@ export function useSessionWebUI(
       if (disposed || !enabledRef.value || generation !== requestGeneration || sessionIdRef.value !== currentSid) return;
 
       state.value = res.state;
-      url.value = res.url;
+      if (res.state !== 'ended' || res.url) url.value = res.url;
 
       scheduleNext(res.state);
-    } catch {
+    } catch (err) {
       if (disposed || !enabledRef.value || generation !== requestGeneration || sessionIdRef.value !== currentSid) return;
-      // 网络错误或服务不可达：标记为 unavailable，不持续高频空转；转低频
-      // 复活探测（网络瞬断/晚就绪均可自愈，页面卸载/切换时严格清理）。
-      state.value = 'unavailable';
-      url.value = undefined;
+      // 暂时断网或服务器故障时保留已加载的网页和草稿，低频重试。
+      const { status } = toApiRequestError(err);
+      if (!url.value || (status !== null && status < 500)) {
+        state.value = 'unavailable';
+        url.value = undefined;
+      }
       scheduleNext('unavailable');
     } finally {
       if (inFlight === requestGeneration) inFlight = null;
     }
   }
 
-  /** 按状态排下一轮：probing 高频、available 低频保活、unavailable 低频
-   * 复活；ended/unknown 为终态（会话平面已亡/非平面会话），停止轮询。 */
+  /** 启动提交与网页注册之间也可能读到 unknown。活动页低频重试。 */
   function scheduleNext(nextState: WebUIState): void {
     if (nextState === 'probing') {
       pollTimer = setTimeout(poll, PROBING_INTERVAL_MS);
     } else if (nextState === 'available') {
       pollTimer = setTimeout(poll, MONITORING_INTERVAL_MS);
-    } else if (nextState === 'unavailable') {
+    } else if (nextState === 'unavailable' || nextState === 'unknown' || nextState === 'ended') {
       pollTimer = setTimeout(poll, RESURRECT_INTERVAL_MS);
     }
   }
@@ -111,18 +113,19 @@ export function useSessionWebUI(
   function refresh(): void {
     clearTimer();
     if (inFlight === generation) return;
+    if (!url.value) state.value = 'probing';
     void poll();
   }
 
   // 监听 sessionId 与 enabledRef 状态变化
   watch(
-    [sessionIdRef, enabledRef],
-    ([newSid, newEnabled], [oldSid, oldEnabled]) => {
-      if (!newEnabled || !newSid) {
+    [sessionIdRef, enabledRef, runningRef],
+    ([newSid, newEnabled, running], [oldSid]) => {
+      if (!newEnabled || !newSid || !running) {
         stop();
-        state.value = 'unknown';
-        url.value = undefined;
-      } else if (newSid !== oldSid || !oldEnabled) {
+        state.value = newEnabled && newSid && !running ? 'ended' : 'unknown';
+        if (newSid !== oldSid || !newEnabled || !newSid) url.value = undefined;
+      } else {
         start();
       }
     },

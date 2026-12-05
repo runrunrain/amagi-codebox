@@ -1101,6 +1101,7 @@ func TestWebUIProxy_WriteFaces_ControlGate(t *testing.T) {
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodPost, "/api/agent-interact"},
 		{http.MethodPut, "/api/draft"},
+		{http.MethodPut, "/api/model-settings"},
 	} {
 		resp, body := f.do(tc.method, "/webui/sess-wf"+tc.path, `{"x":1}`)
 		if resp == nil || resp.StatusCode != http.StatusForbidden {

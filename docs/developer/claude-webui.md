@@ -145,7 +145,17 @@ Claude Code 会话与 pi 会话共享同一套 Web 平面**宿主设施**（`web
 | `/resume`（TUI 内切换会话） | 锁定 jsonl 停滞；v1 不跟随（与标题 tracker 方案 R 同语义）；显示停留在旧转录 |
 | 多会话 | per-session 独立 server/port/token；同 workDir 会话靠锁定 sid 隔离转录 |
 
-**前端闸门**（桌面 `webPlaneGate.ts` / 移动 `WorkspacePage.vue`）：`webPlaneCapable = {pi, claudecode}`（切换控件 + 探测前提）；`autoPreferWeb` 仅 pi——claude 的 Web 平面是内置恒 available，自动切会劫持其既有默认平面（桌面 TUI / 移动 timeline），故 claude 会话**只提供切换控件，由用户显式进入**；移动端 `?view=webplane` 深链按 `webPlaneCapable` 放行，缺省视图仍 timeline。
+### 7.1 五种 Harness 的网页入口
+
+内置网页的选模交互复用持控输入通道 `POST /api/input`。Claude Code 平面同时尾随转录并提供同一 PTY 的 `GET /api/terminal`，供按需打开的模型面板读取 CLI 选项。Pi 插件的 `GET /api/model-settings` 返回当前模型、思考强度和可选列表，`PUT /api/model-settings` 通过设备控制权校验后更新当前会话。
+
+桌面提供终端和网页切换。移动端统一进入会话网页，旧终端和时间线链接也进入该页。Pi 的页面由插件提供，Claude Code 的页面读取会话转录。Codex、OpenCode 和 Antigravity 的网页直接读取本次启动的 PTY，保留各自的原生菜单、确认提示与按键。桌面端的 Pi 自动进入已就绪的网页，其余 Harness 沿用原启动视图。
+
+CodeBox 内置页面的嵌入样式、设计令牌、Markdown、代码块与工具卡来自 `amagi-pi` 的 `webui/src`（本次同步版本 `817f0db`）。来源文件和 MIT 许可证随仓保存于 `webui-claude/src/amagi-pi/`。更新插件样式时从仓库根运行 `node webui-claude/scripts/sync-pi-ui.mjs <amagi-pi 仓库路径>`，再构建内置网页。常规构建可以独立运行。
+
+原生终端网页使用同一能力令牌、草稿和受控输入接口。新增的只读接口 `GET /api/terminal?after=N` 返回 `{v, cursor, reset, cols, rows, data?}`。游标按字节计数，data 是该游标之后的原始 PTY 字节（Base64）。首读省略 after。游标早于保留窗口或超出尾端时，服务返回 reset 和当前缓冲，用于重建终端。浏览器按会话实际行列处理光标移动、备用屏幕和 UTF-8 增量，查看网页不会调整桌面终端尺寸。旧页面的读取器绑定原 PTY 实例。实例被替换或移除后返回 410。
+
+键盘、输入法、粘贴、导航按钮和整段提交共用按请求顺序执行的输入队列。终端启用 bracketed paste 后，编辑框以 `{text, submit:true, bracketedPaste:true}` 提交；服务端在纯文本前后写入粘贴边界，再发送回车。方向键也跟随终端协商的光标模式。回放程序输出时，模拟器自动产生的终端状态报告由网页丢弃，以免只读查看触发输入或争夺控制权。
 
 ## 8. 转录 jsonl 依赖声明（非官方冻结契约）
 

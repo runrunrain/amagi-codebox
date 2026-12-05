@@ -299,7 +299,7 @@ test.describe('M2-B PG-02 会话大厅', () => {
 
     const piCard = cliCard(page, 'Pi')
     await expect(piCard).toBeDisabled()
-    await expect(piCard).toContainText('宿主不可用：未安装或未配置')
+    await expect(piCard).toContainText('宿主不可用：未安装/未配置')
     await expect(cliCard(page, 'OpenCode')).toBeDisabled()
     await expect(cliCard(page, 'Codex')).toBeEnabled()
     await expect(cliCard(page, 'Antigravity CLI')).toBeDisabled()
@@ -445,9 +445,9 @@ test.describe('M2-B PG-02 会话大厅', () => {
     await expect(dialog).toHaveCount(0)
     expect(stopCalls).toBe(1)
 
-    // 回执：动词化结果 + 记录占位说明（journal 查询面 M2-C 预留）。
+    // 回执给出操作结果，列表同步显示最新状态。
     await expect(page.locator('.receipt')).toContainText('已停止会话「待停止会话」')
-    await expect(page.locator('.receipt')).toContainText('远程查询入口将随 M2-C 交付')
+    await expect(page.locator('.receipt')).toContainText('可返回会话列表查看最新状态')
     await expect(card.locator('.state-chip')).toContainText('已停止')
     await page.screenshot({ path: shotName(testInfo, 'stop-flow'), fullPage: true })
     expect(consoleErrors).toEqual([])
@@ -538,6 +538,7 @@ test.describe('M2-B PG-02 会话大厅', () => {
   test('导航：点卡片 → PG-03 工作区（M2-C 本体；WS route-mock）', async ({ page }, testInfo) => {
     const consoleErrors = watchConsole(page)
     await mockAuthorized(page, [makeSession({ id: 's-nav', title: '导航会话', control: { state: 'you' } })])
+    await page.route(`${BASE}/session/s-nav/webui`, route => fulfillJson(route, 200, {state: 'unavailable'}))
     // PG-03 本体已交付（M2-C）：detail + WS attach 走 route mock（形状对齐契约）。
     await page.route(`${BASE}/sessions/s-nav`, (route) => {
       if (route.request().method() !== 'GET') return route.fallback()
@@ -575,7 +576,8 @@ test.describe('M2-B PG-02 会话大厅', () => {
     await page.locator('.session-card', { hasText: '导航会话' }).click()
     await expect(page).toHaveURL(/#\/workspace\/s-nav$/)
     await expect(page.locator('.workspace-title')).toHaveText('导航会话')
-    await expect(page.locator('.status-bar')).toContainText('连接：已连接')
+    await expect(page.getByRole('button', {name: '释放控制权'})).toBeEnabled()
+    await expect(page.getByTestId('webplane-unavailable')).toBeVisible()
     await page.screenshot({ path: shotName(testInfo, 'workspace-navigation'), fullPage: true })
 
     // 返回大厅。

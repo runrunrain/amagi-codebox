@@ -65,8 +65,9 @@ const (
 
 // inputRequest 是 POST /api/input 的请求体。
 type inputRequest struct {
-	Text   string `json:"text"`
-	Submit bool   `json:"submit"`
+	Text           string `json:"text"`
+	Submit         bool   `json:"submit"`
+	BracketedPaste bool   `json:"bracketedPaste,omitempty"`
 }
 
 // handleInput 实现 POST /api/input {text, submit}：text 须为 UTF-8 且
@@ -92,6 +93,9 @@ func (p *plane) handleInput(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := []byte(req.Text)
+	if req.Submit && req.BracketedPaste && p.cfg.AppType != "claudecode" {
+		payload = []byte("\x1b[200~" + req.Text + "\x1b[201~")
+	}
 	if req.Submit {
 		payload = append(payload, submitSeq...)
 	}

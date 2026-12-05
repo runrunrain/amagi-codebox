@@ -71,6 +71,7 @@ import (
 // GET /api/fs/dirs（宿主机目录名枚举，读面、暴露度低）经 diting 裁定维持
 // 配对设备可读，不在此集合（契约文档 §3.1 记录取舍）。
 var webuiBackendWriteFaces = map[webuiWriteFace]bool{
+	{http.MethodPut, "/api/model-settings"}:  true,
 	{http.MethodPost, "/api/input"}:          true,
 	{http.MethodPost, "/api/agent-interact"}: true,
 	{http.MethodPost, "/api/interrupt"}:      true,

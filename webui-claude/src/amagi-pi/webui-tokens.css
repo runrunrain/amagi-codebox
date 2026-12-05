@@ -1,0 +1,52 @@
+/**
+ * amagi webui design tokens — codebox tokens.css 1:1 值快照（子集）
+ * ------------------------------------------------------------------
+ * 源: amagi-codebox frontend/src/styles/tokens.css（令牌权威）
+ * 策略: 视觉风格 v2.0 §10 —— 本文件是快照，不是共享代码；仅取本页用到的子集。
+ * 同步规则: codebox 令牌变更时同步本快照（执行计划 T-2.3「快照漂移核对」）。
+ * 页面内禁止手写十六进制色值，只允许引用本文件令牌（或其 color-mix/transparent 派生）。
+ */
+
+:root {
+  /* Surface Colors */
+  --window: #FBFBFD;
+  --card: #FFFFFF;
+  --control: #F2F2F5;
+  --controlHover: #E5E5EA;
+
+  /* Semantic Colors */
+  --accent: #007AFF;
+  --label: #1D1D1F;
+  --secondary: #6E6E73;
+  --tertiary: #8E8E93;
+  --separator: #D2D2D7;
+  --success: #34C759;
+  --warning: #FF9500;
+  --purple: #AF52DE;
+  --danger: #FF3B30;
+
+  /* Strong semantic colors (text on tinted backgrounds, Apple HIG) */
+  --success-strong: #1d6a3a;
+  --warning-strong: #b25000;
+  --danger-strong: #b3261e;
+  --accent-strong: #0a5cb8;
+
+  /* Terminal Theme（代码块「材质回声」） */
+  --termBg: #1B1B1F;
+  --termText: #E6E6E6;
+  --termGreen: #3BC260;
+  --termBlue: #5EA6FF;
+  --termGray: #8E8E93;
+
+  /* Typography */
+  --mono: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+
+  /* Border Radius */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-card: 14px;
+
+  /* Elevation */
+  --shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 6px 18px rgba(0, 0, 0, .05);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .05);
+}

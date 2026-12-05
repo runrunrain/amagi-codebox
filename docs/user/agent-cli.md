@@ -2148,4 +2148,224 @@ codebox-agent git repo-info /Users/me/work/proj
 
 ---
 
+## benchmark
+
+### benchmark.artifact
+
+读取试跑日志、官方判分输出或轨迹节选
+
+```
+codebox-agent benchmark artifact <id> <job> <trial> <kind>
+```
+
+| 参数 | 形态 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `id` | 位置 | `string` | 是 | 运行 UUID |
+| `job` | 位置 | `string` | 是 | 例如 amagi-1 |
+| `trial` | 位置 | `string` | 是 | detail 中的 trial |
+| `kind` | 位置 | `string` | 是 | 产物种类；可选值：trial / verifier / trajectory |
+
+风险：`read`（只读）。
+
+超时 320 秒。
+
+---
+
+### benchmark.container-proxy
+
+设置允许联网的评测容器的依赖代理，模型端点直连
+
+```
+codebox-agent benchmark container-proxy <url>
+```
+
+| 参数 | 形态 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `url` | 位置 | `string` | 是 | 容器可访问的地址或 direct |
+
+风险：`mutate`（修改配置/状态，可逆）。
+
+超时 320 秒。
+
+---
+
+### benchmark.detail
+
+读取逐题实时阶段、得分、测试项、答题耗时、token 与缓存用量、日志和 Harbor 汇总
+
+```
+codebox-agent benchmark detail <id>
+```
+
+| 参数 | 形态 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `id` | 位置 | `string` | 是 | 运行 UUID |
+
+风险：`read`（只读）。
+
+超时 320 秒。
+
+---
+
+### benchmark.install
+
+安装 Harbor 执行环境
+
+```
+codebox-agent benchmark install
+```
+
+风险：`exec`（启动进程/写入会话/安装软件）；确认值 `INSTALL`——执行需 `--yes`。
+
+超时 320 秒。
+
+---
+
+### benchmark.overview
+
+查看运行环境、官方题库、历史运行及自动发现的 Amagi 版本
+
+```
+codebox-agent benchmark overview
+```
+
+风险：`read`（只读）。
+
+超时 320 秒。
+
+---
+
+### benchmark.presets
+
+列出评测可选的模型预设及协议
+
+```
+codebox-agent benchmark presets
+```
+
+风险：`read`（只读）。
+
+超时 320 秒。
+
+---
+
+### benchmark.registry-mirror
+
+设置官方 Docker Hub 镜像的下载缓存，按源仓库摘要拉取
+
+```
+codebox-agent benchmark registry-mirror <host>
+```
+
+| 参数 | 形态 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `host` | 位置 | `string` | 是 | 缓存主机名或 direct |
+
+风险：`mutate`（修改配置/状态，可逆）。
+
+超时 320 秒。
+
+---
+
+### benchmark.registry-proxy
+
+设置评测下载镜像的 HTTP(S) 代理，传 direct 清除
+
+```
+codebox-agent benchmark registry-proxy <url>
+```
+
+| 参数 | 形态 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `url` | 位置 | `string` | 是 | WSL 可访问的代理或 direct |
+
+风险：`mutate`（修改配置/状态，可逆）。
+
+超时 320 秒。
+
+---
+
+### benchmark.rerun
+
+按历史题库、模型及源码版本重新启动评测
+
+```
+codebox-agent benchmark rerun <id> [--current]
+```
+
+| 参数 | 形态 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `id` | 位置 | `string` | 是 | 运行 UUID |
+| `--current` | 旗标 | `bool` | 否 | 使用当前执行器、适配器和模型预设，保留原题库、任务和 Amagi 提交 |
+
+风险：`exec`（启动进程/写入会话/安装软件）；确认值 `START`——执行需 `--yes`。
+
+超时 320 秒。
+
+---
+
+### benchmark.start
+
+用 Provider Center 预设启动真实评测，返回运行 UUID
+
+```
+codebox-agent benchmark start --plan <plan>
+```
+
+| 参数 | 形态 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `--plan` | 旗标 | `string` | 是 | 评测计划 JSON 或 - 读 stdin。包含 mode、tasks、preset，可选 agents、agentPresets、revision、attempts、parallel、id；支持 `-` 从 stdin 读取 |
+
+风险：`exec`（启动进程/写入会话/安装软件）；确认值 `START`——执行需 `--yes`。
+
+超时 320 秒。
+
+---
+
+### benchmark.stop
+
+停止指定评测并保留已完成结果
+
+```
+codebox-agent benchmark stop <id>
+```
+
+| 参数 | 形态 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `id` | 位置 | `string` | 是 | 运行 UUID |
+
+风险：`exec`（启动进程/写入会话/安装软件）；确认值 `STOP`——执行需 `--yes`。
+
+超时 320 秒。
+
+---
+
+### benchmark.sync
+
+同步官方题库
+
+```
+codebox-agent benchmark sync
+```
+
+风险：`mutate`（修改配置/状态，可逆）。
+
+超时 320 秒。
+
+---
+
+### benchmark.update
+
+检查并安装候选 Harbor 版本
+
+```
+codebox-agent benchmark update
+```
+
+风险：`exec`（启动进程/写入会话/安装软件）；确认值 `UPDATE`——执行需 `--yes`。
+
+超时 320 秒。
+
+---
+
 <!-- END generated-command-reference -->

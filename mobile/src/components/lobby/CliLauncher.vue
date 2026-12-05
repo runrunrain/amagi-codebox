@@ -120,32 +120,32 @@ function cliIcon(meta: CliMeta): string {
       </div>
       <label>
         工作目录
-        <input v-model="draft.workdir" list="remote-workdirs" placeholder="留空使用宿主默认目录" />
+        <input class="settings-field" v-model="draft.workdir" list="remote-workdirs" placeholder="留空使用宿主默认目录" />
         <datalist id="remote-workdirs">
           <option v-for="item in settings?.workdirs ?? []" :key="item.path" :value="item.path">{{ item.label }}</option>
         </datalist>
       </label>
       <label v-if="(cliSettings?.providers.length ?? 0) > 0">
         服务提供商
-        <select v-model="draft.providerRef" @change="applyProvider">
+        <select class="settings-field" v-model="draft.providerRef" @change="applyProvider">
           <option value="">使用宿主默认</option>
           <option v-for="item in cliSettings?.providers ?? []" :key="item.ref" :value="item.ref">{{ item.label }}</option>
         </select>
       </label>
       <label v-if="(cliSettings?.presets.length ?? 0) > 0">
         终端预设
-        <select v-model="draft.presetRef" @change="applyPreset">
+        <select class="settings-field" v-model="draft.presetRef" @change="applyPreset">
           <option value="">使用宿主默认</option>
           <option v-for="item in cliSettings?.presets ?? []" :key="item.ref" :value="item.ref">{{ item.label }}</option>
         </select>
       </label>
       <label>
         模型（可选覆盖）
-        <input v-model="draft.modelRef" placeholder="通常留空，由终端预设决定" />
+        <input class="settings-field" v-model="draft.modelRef" placeholder="通常留空，由终端预设决定" />
       </label>
       <label>
         Shell
-        <select v-model="draft.shellRef">
+        <select class="settings-field" v-model="draft.shellRef">
           <option value="">系统默认</option>
           <option v-for="item in settings?.shells ?? []" :key="item.path" :value="item.path">{{ item.label }}</option>
         </select>
@@ -242,9 +242,9 @@ function cliIcon(meta: CliMeta): string {
 }
 
 .settings-heading { display: flex; align-items: center; justify-content: space-between; }
-.settings-close { min-width: 36px; min-height: 36px; border: 0; background: transparent; color: var(--VT-text-secondary); font-size: 24px; }
+.settings-close { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: var(--VT-text-secondary); font-size: 24px; }
 .launch-settings label { display: grid; gap: 6px; color: var(--VT-text-secondary); font-size: 12px; }
-.launch-settings input, .launch-settings select { min-height: 44px; padding: 9px 10px; border: 1px solid var(--VT-border); border-radius: 8px; background: var(--VT-canvas); color: var(--VT-text); font: inherit; }
+.settings-field { min-height: 44px; padding: 9px 10px; border: 1px solid var(--VT-border); border-radius: 8px; background: var(--VT-canvas); color: var(--VT-text); font: inherit; }
 .launch-submit { min-height: 44px; border: 0; border-radius: 8px; background: var(--VT-accent-strong); color: white; font-weight: 700; }
 .launch-settings input:focus-visible, .launch-settings select:focus-visible, .launch-submit:focus-visible, .settings-close:focus-visible { outline: 2px solid var(--VT-accent); outline-offset: 2px; }
 

@@ -15,10 +15,10 @@ describe('Router 路由与重定向表 (P2-A 验证)', () => {
     expect(router.currentRoute.value.path).toBe('/lobby')
   })
 
-  it('旧版终端深链重定向：/terminal/:id 重定向至 /workspace/:id?view=terminal', async () => {
+  it('旧版终端深链重定向：/terminal/:id 重定向至 /workspace/:id', async () => {
     await router.push('/terminal/sess-abc')
     expect(router.currentRoute.value.path).toBe('/workspace/sess-abc')
-    expect(router.currentRoute.value.query.view).toBe('terminal')
+    expect(router.currentRoute.value.query.view).toBeUndefined()
   })
 
   it('有效路由可达性：/settings、/lobby、/connect 均正常解析', async () => {

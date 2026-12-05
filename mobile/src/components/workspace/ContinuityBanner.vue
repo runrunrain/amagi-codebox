@@ -18,9 +18,10 @@
  */
 import type { RecoveryEpisode } from '../../stores/workspace';
 
-defineProps<{
+withDefaults(defineProps<{
   episode: RecoveryEpisode;
-}>();
+  showGap?: boolean;
+}>(), { showGap: true });
 
 const emit = defineEmits<{
   'jump-gap': [];
@@ -60,13 +61,13 @@ const emit = defineEmits<{
         <polyline points="20 6 9 17 4 12" />
       </svg>
       <div class="banner-body">
-        <strong>{{ episode.withGap ? '已恢复，部分历史不可用' : '已恢复' }}</strong>
-        <span v-if="episode.withGap" class="banner-detail">
+        <strong>{{ showGap && episode.withGap ? '已恢复，部分历史不可用' : '已恢复' }}</strong>
+        <span v-if="showGap && episode.withGap" class="banner-detail">
           {{ episode.gapFillable ? '缺口处以标记原位呈现，可从标记处尝试补齐' : '不可恢复的缺口以标记原位保留，已从最新继续' }}
         </span>
       </div>
       <button
-        v-if="episode.withGap"
+        v-if="showGap && episode.withGap"
         type="button"
         class="banner-action"
         @click="emit('jump-gap')"

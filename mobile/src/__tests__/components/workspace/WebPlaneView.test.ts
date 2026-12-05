@@ -14,7 +14,7 @@ describe('WebPlaneView.vue', () => {
     vi.restoreAllMocks();
   });
 
-  it('渲染 iframe 且携带冻结 sandbox 属性；url 注入 skin=light（浅色嵌入变体，fragment 前）', () => {
+  it('渲染 iframe 且携带冻结 sandbox 属性；url 注入 layout=mobile（移动端布局，fragment 前）', () => {
     const wrapper = mount(WebPlaneView, {
       props: {
         url: '/webui/sess-1/#/t=token123',
@@ -24,21 +24,21 @@ describe('WebPlaneView.vue', () => {
 
     const iframe = wrapper.find('iframe');
     expect(iframe.exists()).toBe(true);
-    expect(iframe.attributes('src')).toBe('/webui/sess-1/?skin=light#/t=token123');
+    expect(iframe.attributes('src')).toBe('/webui/sess-1/?layout=mobile#/t=token123');
     expect(iframe.attributes('sandbox')).toBe('allow-scripts allow-forms');
     expect(iframe.attributes('title')).toBe('Web 会话平面');
   });
 
-  it('skin=light 注入不污染已有 query 与无 fragment 的 url', () => {
+  it('layout=mobile 注入不污染已有 query 与无 fragment 的 url', () => {
     const withQuery = mount(WebPlaneView, {
       props: { url: '/webui/sess-1/?x=1#/t=token123', sessionId: 'sess-1' },
     });
-    expect(withQuery.find('iframe').attributes('src')).toBe('/webui/sess-1/?x=1&skin=light#/t=token123');
+    expect(withQuery.find('iframe').attributes('src')).toBe('/webui/sess-1/?x=1&layout=mobile#/t=token123');
 
     const noFragment = mount(WebPlaneView, {
       props: { url: '/webui/sess-1/', sessionId: 'sess-1' },
     });
-    expect(noFragment.find('iframe').attributes('src')).toBe('/webui/sess-1/?skin=light');
+    expect(noFragment.find('iframe').attributes('src')).toBe('/webui/sess-1/?layout=mobile');
   });
 
   it('初始处于 loading 态，iframe 触发 load 事件后进入 loaded 态', async () => {
@@ -114,23 +114,6 @@ describe('WebPlaneView.vue', () => {
     expect(wrapper.find('[data-testid="webplane-error"]').exists()).toBe(false);
   });
 
-  it('点击切回终端发出 switchToTerminal 事件', async () => {
-    const wrapper = mount(WebPlaneView, {
-      props: {
-        url: '/webui/sess-1/#/t=token123',
-        sessionId: 'sess-1',
-      },
-    });
-
-    await wrapper.find('iframe').trigger('error');
-
-    const switchBtn = wrapper.findAll('.plane-btn').find((btn) => btn.text().includes('切回终端'));
-    expect(switchBtn?.exists()).toBe(true);
-    await switchBtn?.trigger('click');
-
-    expect(wrapper.emitted('switchToTerminal')).toBeTruthy();
-  });
-
   it('ended 为 true 时展示会话已结束栏', async () => {
     const wrapper = mount(WebPlaneView, {
       props: {
@@ -144,9 +127,8 @@ describe('WebPlaneView.vue', () => {
     expect(endedBar.exists()).toBe(true);
     expect(endedBar.text()).toContain('会话已结束');
 
-    const switchBtn = endedBar.find('button');
-    await switchBtn.trigger('click');
-    expect(wrapper.emitted('switchToTerminal')).toBeTruthy();
+    expect(endedBar.find('button').exists()).toBe(false);
+    expect(wrapper.get('iframe').attributes('inert')).toBeDefined();
   });
 
   it('url 变更时重新进入 loading 并更新 iframe src', async () => {
@@ -162,7 +144,7 @@ describe('WebPlaneView.vue', () => {
 
     await wrapper.setProps({ url: '/webui/sess-1/#/t=token2' });
 
-    expect(wrapper.find('iframe').attributes('src')).toBe('/webui/sess-1/?skin=light#/t=token2');
+    expect(wrapper.find('iframe').attributes('src')).toBe('/webui/sess-1/?layout=mobile#/t=token2');
     expect(wrapper.find('[data-testid="webplane-loading"]').exists()).toBe(true);
   });
 
@@ -196,7 +178,7 @@ describe('WebPlaneView.vue', () => {
   it('open-url 桥：token 不符 / 非 http(s) → 不打开；卸载后监听移除', () => {
     const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
     const wrapper = mount(WebPlaneView, {
-      props: { url: `/webui/sess-1/?skin=light#/t=${OPEN_URL_TOKEN}`, sessionId: 'sess-1' },
+      props: { url: `/webui/sess-1/?layout=mobile#/t=${OPEN_URL_TOKEN}`, sessionId: 'sess-1' },
     });
 
     window.dispatchEvent(

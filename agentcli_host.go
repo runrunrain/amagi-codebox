@@ -23,6 +23,7 @@ func (h *agentCLIHost) handlers() map[string]spec.Handler {
 		h.sharedHandlers(),
 		h.wslHandlers(),
 		h.recentHandlers(),
+		h.benchmarkHandlers(),
 	} {
 		for k, v := range group {
 			all[k] = v

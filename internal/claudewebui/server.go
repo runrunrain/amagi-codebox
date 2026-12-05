@@ -1,5 +1,5 @@
-// Package claudewebui 是 Claude Code 会话的 per-session 回环 Web 数据面
-// server（design §5.2，2026-11）。
+// Package claudewebui 为 CodeBox 的内置会话网页提供回环 HTTP 和 WebSocket 服务。
+// Claude Code 使用会话转录，Codex、OpenCode、agy 使用各自会话的 PTY 输出。
 //
 // 与 pi 会话的本质差别（design §3/D2）：pi 的数据面 server 由 amagi-pi 扩展
 // 进程实现，而 Claude Code 没有等价扩展宿主——数据面 server 因此移入 CodeBox
@@ -36,10 +36,14 @@ import (
 	"time"
 
 	"amagi-codebox/internal/logging"
+	"amagi-codebox/internal/pty"
 )
 
 // PlaneConfig 一次平面的全部材料（App/executor 组装，design §5.2）。
 type PlaneConfig struct {
+	// Terminal-backed harnesses use their own native screen and key bindings.
+	AppType    string
+	ReadOutput pty.OutputReader
 	// SessionID 是 CodeBox 会话 ID（tracker 键 / info.sessionId）。
 	SessionID string
 	// ClaudeSessionID 是 --session-id 注入值（锁定转录文件名）；空 = 尾随
@@ -115,6 +119,18 @@ func (m *Manager) Start(cfg PlaneConfig, input InputPort) (int, error) {
 	}
 	if cfg.Token == "" {
 		return 0, errors.New("claudewebui: Token 必填")
+	}
+	if cfg.AppType == "" {
+		cfg.AppType = "claudecode"
+	}
+	switch cfg.AppType {
+	case "codex", "opencode", "agy":
+		if cfg.ReadOutput == nil {
+			return 0, errors.New("terminal Web UI requires a session output reader")
+		}
+	case "claudecode":
+	default:
+		return 0, fmt.Errorf("unsupported Web UI harness %q", cfg.AppType)
 	}
 	if input == nil {
 		return 0, errors.New("claudewebui: InputPort 必填")
@@ -195,7 +211,9 @@ func newPlane(log *logging.Service, cfg PlaneConfig, input InputPort) (*plane, e
 			p.warnf("回环 server 退出", fmt.Sprintf("port=%d err=%v", p.port, err))
 		}
 	}()
-	go p.tailer.run(ctx)
+	if cfg.AppType == "claudecode" {
+		go p.tailer.run(ctx)
+	}
 	return p, nil
 }
 
@@ -241,6 +259,8 @@ func (p *plane) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		p.authAPI(w, r, p.handleInfo)
 	case path == "/api/history" && r.Method == http.MethodGet:
 		p.authAPI(w, r, p.handleHistory)
+	case path == "/api/terminal" && r.Method == http.MethodGet:
+		p.authAPI(w, r, p.handleTerminal)
 	case path == "/api/input" && r.Method == http.MethodPost:
 		p.authAPI(w, r, p.handleInput)
 	case path == "/api/interrupt" && r.Method == http.MethodPost:
@@ -287,8 +307,31 @@ func (p *plane) handleInfo(w http.ResponseWriter, r *http.Request) {
 		SessionID: p.cfg.SessionID,
 		PID:       p.cfg.PID,
 		Port:      p.port,
-		AppType:   "claudecode",
+		AppType:   p.cfg.AppType,
 	})
+}
+
+func (p *plane) handleTerminal(w http.ResponseWriter, r *http.Request) {
+	if p.cfg.ReadOutput == nil {
+		writeAPIError(w, r, http.StatusNotFound, "terminal.unavailable")
+		return
+	}
+	after := int64(-1)
+	if raw := r.URL.Query().Get("after"); raw != "" {
+		var err error
+		after, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || after < 0 {
+			writeAPIError(w, r, http.StatusBadRequest, errBadRequest)
+			return
+		}
+	}
+	window, err := p.cfg.ReadOutput(after)
+	if err != nil {
+		writeAPIError(w, r, http.StatusGone, "session.ended")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, r, http.StatusOK, window)
 }
 
 type infoResponse struct {

@@ -24,6 +24,9 @@ export interface Overview {
   history: History[]
   distro: string
   docker?: string
+  registryProxy?: string
+  registryMirror?: string
+  containerProxy?: string
   installed: boolean
   version: string
   candidate?: string
@@ -43,7 +46,7 @@ export interface Plan {
   source: string
   commit: string
 }
-interface Trial {
+export interface Trial {
   task: string
   agent: string
   attempt: string
@@ -51,12 +54,24 @@ interface Trial {
   reward: Record<string, number>
   diagnostic?: string
   error: string | null
+  billing?: {
+    amounts?: Record<string, number>
+    source?: 'harbor' | 'pricing' | 'mixed'
+    reason?: 'usage' | 'pricing' | 'oracle'
+    cacheEstimated?: boolean
+  }
   cost: number | null
   started: string | null
   finished: string | null
   trial: string
   input: number | null
   output: number | null
+  cached: number | null
+  totalTokens: number | null
+  cacheHitRate: number | null
+  answerSeconds: number | null
+  checks: { name: string; status: string }[] | null
+  usageSource: 'harbor' | 'observed' | null
   artifact: string
   log: string
   verifier: string
@@ -100,3 +115,8 @@ export const artifact = (
   trial: string,
   kind: string,
 ) => decode<string>(app.BenchmarkArtifact(id, job, trial, kind))
+
+export const setRegistryProxy = (url: string) => decode<{ registryProxy: string }>(app.SetBenchmarkRegistryProxy(url))
+
+export const setContainerProxy = (url: string) => decode<{ containerProxy: string }>(app.SetBenchmarkContainerProxy(url))
+export const setRegistryMirror = (host: string) => decode<{ registryMirror: string }>(app.SetBenchmarkRegistryMirror(host))

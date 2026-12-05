@@ -20,6 +20,9 @@ var controller string
 //go:embed amagi_agent.py
 var adapter string
 
+//go:embed live_usage.py
+var liveUsage string
+
 type Plan struct {
 	Replay       string            `json:"replay"`
 	ID           string            `json:"id"`
@@ -49,7 +52,11 @@ func Call(action string, request any, connection *Connection) (string, error) {
 	if runtime.GOOS != "windows" {
 		return "", errors.New("Terminal-Bench 需要 Windows WSL2")
 	}
-	input, err := json.Marshal(map[string]any{"controller": controller, "adapter": adapter, "action": action, "request": request, "connection": connection})
+	message := map[string]any{"controller": controller, "adapter": adapter, "action": action, "request": request, "connection": connection}
+	if action == "start" {
+		message["liveUsage"] = liveUsage
+	}
+	input, err := json.Marshal(message)
 	if err != nil {
 		return "", err
 	}

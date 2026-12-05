@@ -1,38 +1,4 @@
-/**
- * __tests__/views/WorkspacePage.webplane.test.ts — Web 会话平面（WebPlane）页面级测试（C2/C4）
- * ---------------------------------------------------------------------------
- * 验证：
- *   · TUI 会话（pi/agy）默认视图策略：
- *     - webui available → 默认展示 Web 会话平面（WebPlaneView），隐藏外层 ComposerBar 与 KeyTray，
- *       显示「Web 平面」徽标，大厅返回键；
- *     - webui probing → 展示 Web 平面加载态，隐藏 ComposerBar；
- *     - webui unavailable / unknown → 自动回退终端仿真（RawTerminalView），显示「终端仿真」徽标，展示 KeyTray；
- *   · 路由视图切换（?view=webplane / ?view=timeline / ?view=terminal）：
- *     - ?view=webplane 显式渲染 Web 会话平面，隐藏外层 ComposerBar；
- *     - ?view=timeline 切换到结构化时间线，显示外层 ComposerBar（无按键托盘）；
- *     - ?view=terminal 切换到终端仿真，显示外层 ComposerBar 与按键托盘；
- *   · 菜单三面切换：
- *     - webui available 时，在终端/时间线菜单中均提供「切换至 Web 平面视图」入口；
- *     - webui unavailable 时，隐藏「切换至 Web 平面视图」入口；
- *     - 在 Web 平面视图中，菜单提供切至终端仿真和时间线选项；
- *   · 状态降级与迁移：
- *     - probing → available 变化时自动进入 Web 会话平面；
- *     - 会话 ended 时 WebPlaneView 显示结束提示，点击切回终端可切到终端面；
- *   · 控制权引导（UX 断层补齐，根因修复 B）：
- *     - control.state !== 'you'（desktop/other/none）且 webuiUrl 存在、会话 running 时
- *       显示「Web 平面输入需要会话控制权」引导条与「接管控制」按钮；
- *     - 点击接管按钮调用 store.acquire；WS control.state 事件驱动变为 you 后引导条消失；
- *     - 非 webplane 视图 / webuiUrl 为空 / 会话非 running 时引导条不出现。
- *   · claudecode 会话 Web 平面入口（design §7.4 / t10 闸门泛化）：
- *     - 探测启用（/webui 端点被命中，泛化前 enabledRef=isTuiCli 不探测）；
- *     - webui available 后菜单出现「切换至 Web 平面视图」入口，点击可进入 Web 平面；
- *     - unavailable 时入口隐藏（webuiAvailable 条件保留），常规菜单行为不变；
- *     - 缺省视图仍结构化时间线（D5：claudecode 不被 available 劫持缺省面）；
- *     - ?view=webplane 深链放行进入 Web 平面；
- *     - 无平面会话（opencode）?view=webplane 深链不放行，回落缺省时间线。
- * ---------------------------------------------------------------------------
- */
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { createPinia, setActivePinia, type Pinia } from 'pinia';
 import { createRouter, createMemoryHistory, type Router } from 'vue-router';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
@@ -99,43 +65,15 @@ vi.mock('../../../src/lib/ws', () => {
   };
 });
 
-// Mock xterm
-const { FakeTerminal, FakeFitAddon } = vi.hoisted(() => {
-  class FakeTerminal {
-    written: string[] = [];
-    cols = 80;
-    rows = 24;
-    dataListeners: ((d: string) => void)[] = [];
-    options: Record<string, unknown>;
-    constructor(options: Record<string, unknown>) {
-      this.options = options;
-    }
-    open(): void {}
-    loadAddon(): void {}
-    write(d: string): void {
-      this.written.push(d);
-    }
-    onData(cb: (d: string) => void) {
-      this.dataListeners.push(cb);
-      return { dispose: () => {} };
-    }
-    scrollLines(): void {}
-    dispose(): void {}
-  }
-  class FakeFitAddon {
-    fit(): void {}
-  }
-  return { FakeTerminal, FakeFitAddon };
-});
-
-vi.mock('@xterm/xterm', () => ({ Terminal: FakeTerminal }));
-vi.mock('@xterm/addon-fit', () => ({ FitAddon: FakeFitAddon }));
-vi.mock('@xterm/xterm/css/xterm.css', () => ({}));
-
 import { useWorkspaceStore } from '../../../src/stores/workspace';
 import WorkspacePage from '../../../src/views/WorkspacePage.vue';
-import WebPlaneView from '../../../src/components/workspace/WebPlaneView.vue';
 import ComposerBar from '../../../src/components/workspace/ComposerBar.vue';
+
+// jsdom 仅提供 dialog 元素，浏览器端的模态焦点与 Esc 由 Playwright 验证。
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+});
 
 const Stub = defineComponent({ template: '<div />' });
 const AppShell = defineComponent({ template: '<router-view />' });
@@ -253,169 +191,43 @@ describe('WorkspacePage Web会话平面集成（C2/C4）', () => {
     vi.restoreAllMocks();
   });
 
-  it('pi 会话在 webui available 时，缺省 query 默认渲染 Web 会话平面且隐藏外层 ComposerBar 与 KeyTray', async () => {
-    mockEndpoints({
-      detail: { cliType: 'pi' },
-      webui: { state: 'available', url: '/webui/sess-1/#/t=token123' },
-    });
-
+  it.each(['pi', 'claudecode', 'codex', 'opencode', 'agy'])('%s 仅呈现会话网页', async cliType => {
+    mockEndpoints({ detail: { cliType }, webui: { state: 'available', url: '/webui/sess-1/#/t=test' } });
     const { wrapper } = await mountWithRoute(pinia);
-
-    // 渲染 Web 会话平面
-    expect(wrapper.find('[data-testid="webplane-host"]').exists()).toBe(true);
-    expect(wrapper.find('.webplane-badge').exists()).toBe(true);
-    expect(wrapper.find('.tui-cli-badge').exists()).toBe(false);
-
-    // 返回按钮为大厅
-    expect(wrapper.find('.back-btn .btn-label').text()).toBe('大厅');
-
-    // 外层 ComposerBar 与 KeyTray 均被隐藏（避免与内置输入台重复）
-    expect(wrapper.find('[data-testid="terminal-key-tray"]').exists()).toBe(false);
+    expect(wrapper.get('iframe').attributes('src')).toContain('/webui/sess-1/?layout=mobile');
+    expect(wrapper.find('.timeline, [data-testid="terminal-host"]').exists()).toBe(false);
     expect(wrapper.findComponent(ComposerBar).exists()).toBe(false);
+    await wrapper.get('.menu-btn').trigger('click');
+    expect(wrapper.get('dialog').text()).not.toMatch(/切换|时间线|诊断视图|终端仿真/);
+    expect(wrapper.get('.back-btn').attributes('aria-label')).toBe('返回会话大厅');
+  });
 
-    // 终端仿真面不渲染
+  it.each(['terminal', 'timeline', 'webplane'])('旧视图参数 %s 同样只显示网页', async view => {
+    mockEndpoints({ webui: { state: 'available', url: '/webui/sess-1/#/t=test' } });
+    const { wrapper } = await mountWithRoute(pinia, { view });
+    expect(wrapper.find('iframe').exists()).toBe(true);
+    expect(wrapper.find('.timeline, [data-testid="terminal-host"]').exists()).toBe(false);
+  });
+
+  it('网页未就绪时可重试，成功后直接进入网页', async () => {
+    let ready = false;
+    mockEndpoints({ webui: () => ready ? { state: 'available', url: '/webui/sess-1/#/t=test' } : { state: 'unavailable' } });
+    const { wrapper } = await mountWithRoute(pinia);
     expect(wrapper.find('[data-testid="terminal-host"]').exists()).toBe(false);
-  });
-
-  it('pi 会话在 webui probing 时，缺省 query 渲染 Web 平面加载态且隐藏 ComposerBar', async () => {
-    mockEndpoints({
-      detail: { cliType: 'pi' },
-      webui: { state: 'probing' },
-    });
-
-    const { wrapper } = await mountWithRoute(pinia);
-
-    // 渲染 probing 加载态
-    expect(wrapper.find('[data-testid="webplane-probing"]').exists()).toBe(true);
-    expect(wrapper.find('.webplane-badge').exists()).toBe(true);
-
-    // 隐藏 ComposerBar
-    expect(wrapper.findComponent(ComposerBar).exists()).toBe(false);
-  });
-
-  it('pi 会话在 webui unavailable 时，缺省 query 回退终端仿真面，Composer 与 KeyTray 正常渲染（现状不回归）', async () => {
-    mockEndpoints({
-      detail: { cliType: 'pi' },
-      webui: { state: 'unavailable' },
-    });
-
-    const { wrapper } = await mountWithRoute(pinia);
-
-    // 回退到终端仿真面
-    expect(wrapper.find('[data-testid="terminal-host"]').exists()).toBe(true);
-    expect(wrapper.find('.tui-cli-badge').exists()).toBe(true);
-    expect(wrapper.find('.webplane-badge').exists()).toBe(false);
-
-    // 终端模式 ComposerBar 与 KeyTray 存在
-    expect(wrapper.find('[data-testid="terminal-key-tray"]').exists()).toBe(true);
-  });
-
-  it('显式带有 ?view=webplane 路由时直接渲染 Web 平面', async () => {
-    mockEndpoints({
-      detail: { cliType: 'pi' },
-      webui: { state: 'available', url: '/webui/sess-1/#/t=token123' },
-    });
-
-    const { wrapper } = await mountWithRoute(pinia, { view: 'webplane' });
-
-    expect(wrapper.find('[data-testid="webplane-host"]').exists()).toBe(true);
-    expect(wrapper.findComponent(ComposerBar).exists()).toBe(false);
-  });
-
-  it('显式带有 ?view=timeline 路由时切换至时间线，Composer 显示且禁用 KeyTray', async () => {
-    mockEndpoints({
-      detail: { cliType: 'pi' },
-      webui: { state: 'available', url: '/webui/sess-1/#/t=token123' },
-    });
-
-    const { wrapper } = await mountWithRoute(pinia, { view: 'timeline' });
-
-    expect(wrapper.find('.timeline').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="webplane-host"]').exists()).toBe(false);
-    expect(wrapper.findComponent(ComposerBar).exists()).toBe(true);
-    expect(wrapper.find('[data-testid="terminal-key-tray"]').exists()).toBe(false);
-    expect(wrapper.find('.back-btn .btn-label').text()).toBe('返回终端面');
-  });
-
-  it('显式带有 ?view=terminal 路由时进入终端仿真面，即使 webui available 也不自动顶替', async () => {
-    mockEndpoints({
-      detail: { cliType: 'pi' },
-      webui: { state: 'available', url: '/webui/sess-1/#/t=token123' },
-    });
-
-    const { wrapper } = await mountWithRoute(pinia, { view: 'terminal' });
-
-    expect(wrapper.find('[data-testid="terminal-host"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="webplane-host"]').exists()).toBe(false);
-    expect(wrapper.find('[data-testid="terminal-key-tray"]').exists()).toBe(true);
-  });
-
-  it('webui available 时，菜单支持三面互相切换', async () => {
-    mockEndpoints({
-      detail: { cliType: 'pi' },
-      webui: { state: 'available', url: '/webui/sess-1/#/t=token123' },
-    });
-
-    const { wrapper, router } = await mountWithRoute(pinia);
-
-    // 打开菜单
-    const menuBtn = wrapper.find('.menu-btn');
-    await menuBtn.trigger('click');
-
-    const menuItems = wrapper.findAll('.menu-item').map((i) => i.text());
-    // 当前处于 webplane 视图，菜单应包含切换至终端与时间线选项
-    expect(menuItems).toContain('切换至终端仿真视图');
-    expect(menuItems).toContain('切换至时间线视图');
-    expect(menuItems).toContain('返回会话大厅');
-
-    // 点击切换至终端仿真视图
-    const toTerminalBtn = wrapper.findAll('.menu-item').find((b) => b.text().includes('切换至终端仿真视图'));
-    await toTerminalBtn?.trigger('click');
+    ready = true;
+    await wrapper.get('[data-testid="webplane-unavailable"] button').trigger('click');
     await flushPromises();
-
-    expect(router.currentRoute.value.query.view).toBe('terminal');
+    expect(wrapper.find('iframe').exists()).toBe(true);
   });
 
-  it('webui unavailable 时，菜单隐藏 Web 平面入口', async () => {
-    mockEndpoints({
-      detail: { cliType: 'pi' },
-      webui: { state: 'unavailable' },
-    });
-
-    const { wrapper } = await mountWithRoute(pinia);
-
-    const menuBtn = wrapper.find('.menu-btn');
-    await menuBtn.trigger('click');
-
-    const menuItems = wrapper.findAll('.menu-item').map((i) => i.text());
-    expect(menuItems).not.toContain('切换至 Web 平面视图');
-    expect(menuItems).toContain('切换至时间线视图');
-  });
-
-  it('会话 ended 状态迁移时，WebPlaneView 出现会话已结束提示栏，点击切回终端正常跳转', async () => {
-    mockEndpoints({
-      detail: { cliType: 'pi' },
-      webui: { state: 'available', url: '/webui/sess-1/#/t=token123' },
-    });
-
-    const { wrapper, router } = await mountWithRoute(pinia, { view: 'webplane' });
-
-    expect(wrapper.find('[data-testid="webplane-host"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="webplane-ended-bar"]').exists()).toBe(false);
-
-    // 在 WebPlaneView 上直接验证 ended 栏触发
-    const webplane = wrapper.findComponent(WebPlaneView);
-    expect(webplane.exists()).toBe(true);
-
-    // 触发 switch-to-terminal 事件
-    webplane.vm.$emit('switchToTerminal');
+  it('会话结束后仍显示最后的网页并禁用交互', async () => {
+    mockEndpoints({ webui: { state: 'available', url: '/webui/sess-1/#/t=test' } });
+    const { wrapper, store } = await mountWithRoute(pinia);
+    store.sessionState = 'stopped';
     await flushPromises();
-
-    expect(router.currentRoute.value.query.view).toBe('terminal');
+    expect(wrapper.get('[data-testid="webplane-ended-bar"]').text()).toContain('会话已结束');
+    expect(wrapper.get('iframe').attributes('inert')).toBeDefined();
   });
-
-  // --- 控制权引导（UX 断层补齐，根因修复 B）：iframe 内 POST /api/input 需要会话
-  //     控制权，Web 平面视图隐藏外层 ComposerBar，视图内补显式提示 + 一键接管 ---
 
   it('Web 平面视图 + control 非 you（desktop）时显示控制权引导条与接管按钮，副行提示桌面端正在控制', async () => {
     mockEndpoints({
@@ -521,18 +333,6 @@ describe('WorkspacePage Web会话平面集成（C2/C4）', () => {
     );
   });
 
-  it('非 webplane 视图（terminal）即使 control 非 you 也不显示引导条', async () => {
-    mockEndpoints({
-      detail: { cliType: 'pi', control: { state: 'desktop' } },
-      webui: { state: 'available', url: '/webui/sess-1/#/t=token123' },
-    });
-
-    const { wrapper } = await mountWithRoute(pinia, { view: 'terminal' }, { attachedControl: { state: 'desktop' } });
-
-    expect(wrapper.find('[data-testid="terminal-host"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="webplane-control-hint"]').exists()).toBe(false);
-  });
-
   it('webuiUrl 为空（probing 探测中）时不显示引导条', async () => {
     mockEndpoints({
       detail: { cliType: 'pi', control: { state: 'desktop' } },
@@ -575,118 +375,4 @@ describe('WorkspacePage Web会话平面集成（C2/C4）', () => {
     expect(wrapper.find('[data-testid="webplane-control-hint"]').exists()).toBe(false);
   });
 
-  // --- claudecode 会话（design §7.4 / t10：WorkspacePage Web 平面闸门泛化） ---
-  // 上方 pi 用例为既有回归锚（R13：闸门泛化不得误伤 pi/agy 的缺省视图与菜单策略）。
-
-  describe('claudecode 会话 Web 平面入口（§7.4/t10）', () => {
-    it('claudecode 会话启用 Web 平面探测（/webui 端点被命中），缺省视图仍结构化时间线', async () => {
-      const fetchMock = mockEndpoints({
-        detail: { cliType: 'claudecode', title: 'Claude Code Session' },
-        webui: { state: 'available', url: '/webui/sess-1/#/t=token123' },
-      });
-
-      const { wrapper } = await mountWithRoute(pinia);
-
-      // 探测 enable：泛化前 enabledRef=isTuiCli=false，composable 直接不探测。
-      // 探测链为异步（detail 水合 → enabledRef 翻转 → 首轮 poll），waitFor 轮询断言。
-      await vi.waitFor(
-        () => {
-          expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/webui'))).toBe(true);
-        },
-        { timeout: 5000, interval: 50 },
-      );
-
-      // 缺省视图仍时间线（D5 取舍：claudecode 即使 available 也不劫持缺省面）
-      expect(wrapper.find('.timeline').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="webplane-host"]').exists()).toBe(false);
-      expect(wrapper.find('[data-testid="terminal-host"]').exists()).toBe(false);
-      // 非诊断视图、非 TUI 会话：三枚徽标均不出现
-      expect(wrapper.find('.diagnostic-badge').exists()).toBe(false);
-      expect(wrapper.find('.tui-cli-badge').exists()).toBe(false);
-      expect(wrapper.find('.webplane-badge').exists()).toBe(false);
-    });
-
-    it('claudecode 会话 webui available 后菜单出现「切换至 Web 平面视图」入口，点击进入 Web 平面', async () => {
-      mockEndpoints({
-        detail: { cliType: 'claudecode', title: 'Claude Code Session' },
-        webui: { state: 'available', url: '/webui/sess-1/#/t=token123' },
-      });
-
-      const { wrapper, router } = await mountWithRoute(pinia);
-
-      await wrapper.find('.menu-btn').trigger('click');
-
-      // available 后入口可见（webuiAvailable 条件保留；探测首轮可晚于挂载，轮询等待）
-      await vi.waitFor(
-        () => {
-          expect(wrapper.findAll('.menu-item').map((i) => i.text())).toContain('切换至 Web 平面视图');
-        },
-        { timeout: 5000, interval: 50 },
-      );
-
-      const toWebPlane = wrapper
-        .findAll('.menu-item')
-        .find((b) => b.text().includes('切换至 Web 平面视图'));
-      await toWebPlane?.trigger('click');
-      await flushPromises();
-
-      expect(router.currentRoute.value.query.view).toBe('webplane');
-      await vi.waitFor(
-        () => {
-          expect(wrapper.find('[data-testid="webplane-host"]').exists()).toBe(true);
-        },
-        { timeout: 5000, interval: 50 },
-      );
-      // Web 平面徽标（闸门泛化后对 claudecode 生效）
-      expect(wrapper.find('.webplane-badge').exists()).toBe(true);
-      expect(wrapper.findComponent(ComposerBar).exists()).toBe(false);
-    });
-
-    it('claudecode 会话 webui unavailable 时菜单隐藏 Web 平面入口，常规菜单行为不变', async () => {
-      mockEndpoints({
-        detail: { cliType: 'claudecode', title: 'Claude Code Session' },
-        webui: { state: 'unavailable' },
-      });
-
-      const { wrapper } = await mountWithRoute(pinia);
-
-      await wrapper.find('.menu-btn').trigger('click');
-
-      // probing/unavailable 均隐藏（webuiAvailable 条件保留）；诊断视图入口原样
-      const menuItems = wrapper.findAll('.menu-item').map((i) => i.text());
-      expect(menuItems).not.toContain('切换至 Web 平面视图');
-      expect(menuItems).toContain('原始终端诊断视图');
-    });
-
-    it('claudecode ?view=webplane 深链直接进入 Web 平面（放行以 webPlaneCapable 为准）', async () => {
-      mockEndpoints({
-        detail: { cliType: 'claudecode', title: 'Claude Code Session' },
-        webui: { state: 'available', url: '/webui/sess-1/#/t=token123' },
-      });
-
-      const { wrapper } = await mountWithRoute(pinia, { view: 'webplane' });
-
-      await vi.waitFor(
-        () => {
-          expect(wrapper.find('[data-testid="webplane-host"]').exists()).toBe(true);
-        },
-        { timeout: 5000, interval: 50 },
-      );
-      expect(wrapper.find('.webplane-badge').exists()).toBe(true);
-      expect(wrapper.findComponent(ComposerBar).exists()).toBe(false);
-    });
-
-    it('无平面会话（opencode）?view=webplane 深链不放行：回落缺省时间线，不渲染不可用降级卡', async () => {
-      mockEndpoints({
-        detail: { cliType: 'opencode', title: 'OpenCode Session' },
-        webui: { state: 'available', url: '/webui/sess-1/#/t=token123' },
-      });
-
-      const { wrapper } = await mountWithRoute(pinia, { view: 'webplane' });
-
-      expect(wrapper.find('.timeline').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="webplane-host"]').exists()).toBe(false);
-      expect(wrapper.find('[data-testid="webplane-unavailable"]').exists()).toBe(false);
-    });
-  });
 });

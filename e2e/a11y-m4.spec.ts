@@ -1,3 +1,4 @@
+import { serveWebPlane } from './helpers/webplane'
 // e2e/a11y-m4.spec.ts — M4-A 移动适配与 a11y 全量审计（Chromium-only）
 // ---------------------------------------------------------------------------
 // 范围：PG-01/02/03/04 四页 + 关键组件的无障碍与移动适配门禁。
@@ -25,7 +26,6 @@ import { expect, test, type Page, type Route } from '@playwright/test'
 import { AxeBuilder } from '@axe-core/playwright'
 
 const BASE = '**/api/remote/v1'
-const GUIDE_KEY = 'amagi.pg03.guide.dismissed'
 
 // ---------------------------------------------------------------------------
 // 夹具（形状逐字段对齐既有 PG spec；M0-03 冻结契约）
@@ -161,10 +161,9 @@ async function mountPg02(page: Page) {
  *  实证约束（M4-A 调试记录）：routeWebSocket 在页面已加载后注册不拦截后续
  *  WS（连接直发 dev server → 失败重连 → 芯片卡「连接中」）；多阶段同页测试
  *  （PG-01→02→03）必须在首个 goto 前调用本函数。
- *  dismissGuide=true（默认）预置 E-09 引导已关闭；false 保留首次引导态
- *  （M4-R3 谛听 M4-006：窄屏首次 Guide 态的纵向可达性必须真实覆盖）。 */
-async function preparePg03Mocks(page: Page, { dismissGuide = true }: { dismissGuide?: boolean } = {}) {
-  if (dismissGuide) await page.addInitScript((key) => localStorage.setItem(key, '1'), GUIDE_KEY)
+ */
+async function preparePg03Mocks(page: Page, cliType = 'claudecode') {
+  await serveWebPlane(page, cliType)
   await page.routeWebSocket('**/ws/v1', (ws) => {
     ws.onMessage((msg) => {
       const frame = JSON.parse(String(msg)) as Record<string, unknown>
@@ -175,7 +174,7 @@ async function preparePg03Mocks(page: Page, { dismissGuide = true }: { dismissGu
     fulfillJson(route, 200, {
       id: 'sess-1',
       title: 'Claude Code · a11y-demo',
-      cliType: 'claudecode',
+      cliType,
       state: 'running',
       control: { state: 'you' },
       lastActivityAt: new Date().toISOString(),
@@ -187,7 +186,7 @@ async function preparePg03Mocks(page: Page, { dismissGuide = true }: { dismissGu
   )
 }
 
-/** PG-03：进入工作区主面（时间线 + Composer + 五层芯片）。
+/** PG-03：进入工作区主面（时间线、输入区与会话状态）。
  *  已加载页面用真实 SPA hash 导航（page.goto 纯 hash 变化在无 hash 起始 URL
  *  时不触发导航——Playwright 同文档语义）；未加载页面（about:blank）走 goto。
  *  SPA 导航同时是「路由切换焦点管理」的真实触发路径。
@@ -201,7 +200,7 @@ async function mountPg03(page: Page, query = '') {
     await page.goto(`/#/workspace/sess-1${query}`)
   }
   await expect(page).toHaveURL(new RegExp(`#/workspace/sess-1`))
-  await expect(page.locator('.status-chips')).toContainText('连接：已连接', { timeout: 10_000 })
+  await expect(page.getByTestId('webplane-frame')).toBeVisible()
 }
 
 // ---------------------------------------------------------------------------
@@ -257,35 +256,17 @@ async function expectHeaderControlsInViewport(page: Page) {
  *  只查左右缘，180×800 首次 Guide 态停止按钮垂直落出视口（bottom=852>800）
  *  仍全绿假阴性；文档不可滚时 bottom 检查尤为关键。 */
 async function expectBottomControlsInViewport(page: Page) {
-  const results = await page.evaluate(() => {
-    const vw = document.documentElement.clientWidth
-    const vh = document.documentElement.clientHeight
-    const selectors = ['.composer button', '.composer textarea', '.composer input', '.new-output-pill', '.mono-diagnostic']
-    const controls: { sel: string; label: string; left: number; right: number; top: number; bottom: number }[] = []
-    for (const sel of selectors) {
-      for (const el of document.querySelectorAll<HTMLElement>(sel)) {
-        const style = getComputedStyle(el)
-        if (style.display === 'none' || style.visibility === 'hidden') continue
-        const rect = el.getBoundingClientRect()
-        if (rect.width === 0 && rect.height === 0) continue
-        controls.push({
-          sel,
-          label: el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 12) ?? '',
-          left: Math.round(rect.left * 100) / 100,
-          right: Math.round(rect.right * 100) / 100,
-          top: Math.round(rect.top * 100) / 100,
-          bottom: Math.round(rect.bottom * 100) / 100,
-        })
-      }
-    }
-    return { vw, vh, controls }
-  })
-  expect(results.controls.length, '底部控件枚举非空（Composer 至少含输入区/按钮）').toBeGreaterThan(0)
-  for (const c of results.controls) {
-    expect(c.left, `${c.sel} "${c.label}" 左缘 ${c.left} ≥ 0`).toBeGreaterThanOrEqual(0)
-    expect(c.right, `${c.sel} "${c.label}" 右缘 ${c.right} ≤ 视口宽 ${results.vw}`).toBeLessThanOrEqual(results.vw)
-    expect(c.top, `${c.sel} "${c.label}" 顶缘 ${c.top} ≥ 0`).toBeGreaterThanOrEqual(0)
-    expect(c.bottom, `${c.sel} "${c.label}" 底缘 ${c.bottom} ≤ 视口高 ${results.vh}`).toBeLessThanOrEqual(results.vh)
+  const frame = page.frameLocator('iframe')
+  await expect(frame.locator('#input-send')).toBeVisible()
+  const controls = frame.locator('.input-dock button:visible, .input-dock textarea:visible')
+  const viewport = page.viewportSize()!
+  for (const item of await controls.all()) {
+    const box = await item.boundingBox()
+    expect(box).not.toBeNull()
+    expect(box!.x).toBeGreaterThanOrEqual(0)
+    expect(box!.y).toBeGreaterThanOrEqual(0)
+    expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width + 1)
+    expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height + 1)
   }
 }
 
@@ -344,21 +325,22 @@ test.describe('M4-A axe（wcag2a/aa，critical/serious 零容忍）', () => {
     expect(consoleErrors).toEqual([])
   })
 
-  test('PG-03 会话工作区（时间线 + Composer + 控制条）', async ({ page }) => {
+  test('PG-03 会话工作区（会话网页 + 输入和控制条）', async ({ page }) => {
     await preparePg03Mocks(page)
     const consoleErrors = watchConsole(page)
     await mountPg03(page)
-    await expect(page.locator('.composer-input')).toBeVisible()
+    await expect(page.frameLocator('iframe').getByRole('textbox', {name:'会话输入框'})).toBeVisible()
     await expectNoSeriousAxeViolations(page, 'PG-03 工作区')
     expect(consoleErrors).toEqual([])
   })
 
-  test('PG-04 原始终端诊断视图（xterm 网格 + 同一 Composer）', async ({ page }) => {
-    await preparePg03Mocks(page)
+  test('Codex 网页的命令键和输入区', async ({ page }) => {
+    await preparePg03Mocks(page, 'codex')
     const consoleErrors = watchConsole(page)
     await mountPg03(page, '?view=terminal')
-    await expect(page.locator('.xterm-rows')).toContainText('a11y demo output line', { timeout: 15_000 })
-    await expectNoSeriousAxeViolations(page, 'PG-04 诊断视图')
+    await expect(page.frameLocator('iframe').getByRole('textbox',{name:'会话输入框'})).toBeVisible()
+    await expect(page).not.toHaveURL(/view=terminal/)
+    await expectNoSeriousAxeViolations(page, '旧终端书签进入会话网页')
     expect(consoleErrors).toEqual([])
   })
 })
@@ -378,12 +360,13 @@ test.describe('M4-A 44px 触控目标（运行时测量，权威判定）', () =
     expect(await measureTouchTargets(page), 'PG-02 菜单展开').toEqual([])
 
     await mountPg03(page)
-    await expect(page.locator('.composer-input')).toBeVisible()
+    await expect(page.frameLocator('iframe').getByRole('textbox', {name:'会话输入框'})).toBeVisible()
     expect(await measureTouchTargets(page), 'PG-03 工作区').toEqual([])
 
     await mountPg03(page, '?view=terminal')
-    await expect(page.locator('.xterm-rows')).toContainText('a11y demo output line', { timeout: 15_000 })
-    expect(await measureTouchTargets(page), 'PG-04 诊断视图').toEqual([])
+    await expect(page.frameLocator('iframe').getByRole('textbox',{name:'会话输入框'})).toBeVisible()
+    await expect(page).not.toHaveURL(/view=terminal/)
+    expect(await measureTouchTargets(page), '旧终端书签进入会话网页').toEqual([])
   })
 })
 
@@ -393,13 +376,13 @@ test.describe('M4-A 横屏紧凑模式（800×360）', () => {
   test('PG-03 横屏：头部/底部紧凑、主区优先、无横向溢出', async ({ page }) => {
     await preparePg03Mocks(page)
     await mountPg03(page)
-    await expect(page.locator('.composer-input')).toBeVisible()
+    await expect(page.frameLocator('iframe').getByRole('textbox', {name:'会话输入框'})).toBeVisible()
     await expectNoHorizontalOverflow(page)
-    // 紧凑断言：头部 ≤60px 高（竖屏 ~60+），时间线保有主区高度。
+    // 紧凑断言：头部 ≤60px 高（竖屏 ~60+），会话网页保有主区高度。
     const headerBox = await page.locator('.workspace-header').boundingBox()
     expect(headerBox!.height).toBeLessThanOrEqual(60)
-    const timelineBox = await page.locator('.timeline').boundingBox()
-    expect(timelineBox!.height).toBeGreaterThan(80)
+    const frameBox = await page.getByTestId('webplane-frame').boundingBox()
+    expect(frameBox!.height).toBeGreaterThan(80)
     await page.screenshot({ path: 'test-results/m4a-pg03-landscape.png', fullPage: false })
   })
 
@@ -422,7 +405,7 @@ test.describe('M4-A 软键盘 VisualViewport（模拟断言；iOS/Android 真机
   test('PG-03：--vvh 变量接入，视口收缩时 Composer 跟随保持可达', async ({ page }) => {
     await preparePg03Mocks(page)
     await mountPg03(page)
-    await expect(page.locator('.composer-input')).toBeVisible()
+    await expect(page.frameLocator('iframe').getByRole('textbox', {name:'会话输入框'})).toBeVisible()
     // 变量已写入（初始=全高）。
     const vvh0 = await page.evaluate(() => document.documentElement.style.getPropertyValue('--vvh'))
     expect(Number.parseInt(vvh0)).toBeGreaterThan(700)
@@ -436,11 +419,12 @@ test.describe('M4-A 软键盘 VisualViewport（模拟断言；iOS/Android 真机
     // 布局跟随：页面容器收缩，Composer 仍在可视区内。
     const pageBox = await page.locator('.workspace-page').boundingBox()
     expect(pageBox!.height).toBeLessThanOrEqual(430)
-    const composerBox = await page.locator('.composer').boundingBox()
+    const composerBox = await page.frameLocator('iframe').locator('.input-dock').boundingBox()
     expect(composerBox!.y + composerBox!.height).toBeLessThanOrEqual(425)
     // 输入聚焦（软键盘真实触发源）后 Composer 不被挤出。
-    await page.locator('.composer-input').focus()
-    await expect(page.locator('.composer-send')).toBeVisible()
+    await page.frameLocator('iframe').getByRole('textbox', {name:'会话输入框'}).fill('第一行\n第二行')
+    await expect(page.frameLocator('iframe').locator('#input-send')).toBeInViewport()
+    await expect(page.frameLocator('iframe').getByRole('textbox', {name:'会话输入框'})).toBeFocused()
     await page.screenshot({ path: 'test-results/m4a-pg03-keyboard-sim.png', fullPage: false })
   })
 })
@@ -485,17 +469,17 @@ test.describe('M4-A live region / 焦点 / 读屏路径', () => {
     await expect(page.locator('.lobby-title')).toBeFocused()
 
     await mountPg03(page)
-    await expect(page.locator('.status-chips[role="status"][aria-live="polite"]')).toBeVisible()
+    await expect(page.locator('.session-meta[role="status"][aria-live="polite"]')).toBeVisible()
     await expect(page.locator('.workspace-title')).toBeFocused()
   })
 
-  test('PG-03 菜单：打开焦点进首项、Esc 关闭焦点回触发钮', async ({ page }) => {
+  test('PG-03 会话选项：打开焦点进关闭按钮、Esc 关闭焦点回触发钮', async ({ page }) => {
     await preparePg03Mocks(page)
     await mountPg03(page)
     await page.locator('.menu-btn').click()
-    await expect(page.locator('.menu-panel [role="menuitem"]').first()).toBeFocused()
+    await expect(page.locator('.sheet-close')).toBeFocused()
     await page.keyboard.press('Escape')
-    await expect(page.locator('.menu-panel')).toHaveCount(0)
+    await expect(page.locator('.menu-panel')).toBeHidden()
     await expect(page.locator('.menu-btn')).toBeFocused()
   })
 
@@ -530,7 +514,7 @@ test.describe('M4-A 截图证据（360 竖 / 320 回流 / 800×360 横）', () =
     await mountPg01(page)
     await page.screenshot({ path: 'test-results/m4a-pg01-360.png', fullPage: false })
     await mountPg03(page)
-    await expect(page.locator('.composer-input')).toBeVisible()
+    await expect(page.frameLocator('iframe').getByRole('textbox', {name:'会话输入框'})).toBeVisible()
     await page.screenshot({ path: 'test-results/m4a-pg03-360.png', fullPage: false })
 
     // 320×800 窄回流
@@ -541,7 +525,7 @@ test.describe('M4-A 截图证据（360 竖 / 320 回流 / 800×360 横）', () =
     await expect(page.locator('.diagnosis-title')).toHaveText('这台设备还没有配对')
     await page.screenshot({ path: 'test-results/m4a-pg01-320.png', fullPage: false })
     await mountPg03(page)
-    await expect(page.locator('.composer-input')).toBeVisible()
+    await expect(page.frameLocator('iframe').getByRole('textbox', {name:'会话输入框'})).toBeVisible()
     await page.screenshot({ path: 'test-results/m4a-pg03-320.png', fullPage: false })
 
     // 800×360 横屏紧凑
@@ -587,7 +571,7 @@ test.describe('M4-A reduced-motion / 200% 缩放', () => {
     await expect(page.locator('.session-card').first()).toBeVisible()
 
     await mountPg03(page)
-    await expect(page.locator('.composer-input')).toBeVisible()
+    await expect(page.frameLocator('iframe').getByRole('textbox', {name:'会话输入框'})).toBeVisible()
     await expectNoHorizontalOverflow(page)
     // header 控件完整在视口内（flex 溢出被裁不产生文档级横向滚动——scrollWidth
     // 检测在此为盲，逐控件量几何右缘；M4-R1 实测 PG-04 menu-btn 曾溢出 18px）。
@@ -596,90 +580,82 @@ test.describe('M4-A reduced-motion / 200% 缩放', () => {
     // 裁切；oracle 不得只查 input 可见）——Composer 全部按钮/输入区逐控件量左右缘。
     await expectBottomControlsInViewport(page)
 
-    // PG-04 诊断视图（M4-R1 补全，谛听 M4-006）：xterm 字符栅格为固定 cell 几何，
+    // 旧终端书签进入会话网页（M4-R1 补全，谛听 M4-006）：xterm 字符栅格为固定 cell 几何，
     // 等效视口法下栅格不缩放（真实双指缩放会整体放大 canvas，模拟层无法代表）。
     // 本断言范围为页面骨架：诊断视图 header/Composer/控件无横向溢出且可达；
     // 栅格文本的放大阅读由 PG-03 结构化主阅读面承担（上述 PG-03 断言已覆盖 reflow），
     // 真机双指缩放下的栅格表现归 M4-C 物理验证。
     await mountPg03(page, '?view=terminal')
-    await expect(page.locator('.xterm-rows')).toContainText('a11y demo output line', { timeout: 15_000 })
+    await expect(page.frameLocator('iframe').getByRole('textbox',{name:'会话输入框'})).toBeVisible()
+    await expect(page).not.toHaveURL(/view=terminal/)
     await expectNoHorizontalOverflow(page)
-    await expect(page.locator('.composer-input')).toBeVisible()
+    await expect(page.frameLocator('iframe').getByRole('textbox', {name:'会话输入框'})).toBeVisible()
     await expectHeaderControlsInViewport(page)
     await expectBottomControlsInViewport(page)
     await page.screenshot({ path: 'test-results/m4a-pg04-200pct.png', fullPage: false })
   })
 
-  test('底部控件边界三宽度（180/240/320）：PG-03/PG-04 Composer 全部控件几何完整', async ({ page }) => {
+  test('底部控件边界三宽度（180/240/320）：工作区与旧书签网页输入 全部控件几何完整', async ({ page }) => {
     // M4-R2 谛听 M4-006：断言扩展为全部底部控件 × 三档窄宽度，截图留证读图。
     await preparePg03Mocks(page)
     for (const width of [180, 240, 320]) {
       await page.setViewportSize({ width, height: 800 })
       await mountPg03(page)
-      await expect(page.locator('.composer-input')).toBeVisible()
+      await expect(page.frameLocator('iframe').getByRole('textbox', {name:'会话输入框'})).toBeVisible()
       await expectNoHorizontalOverflow(page)
       await expectBottomControlsInViewport(page)
       await page.screenshot({ path: `test-results/m4a-pg03-bottom-${width}.png`, fullPage: false })
 
       await mountPg03(page, '?view=terminal')
-      await expect(page.locator('.xterm-rows')).toContainText('a11y demo output line', { timeout: 15_000 })
+      await expect(page.frameLocator('iframe').getByRole('textbox',{name:'会话输入框'})).toBeVisible()
+    await expect(page).not.toHaveURL(/view=terminal/)
       await expectNoHorizontalOverflow(page)
-      await expect(page.locator('.composer-input')).toBeVisible()
+      await expect(page.frameLocator('iframe').getByRole('textbox', {name:'会话输入框'})).toBeVisible()
       await expectBottomControlsInViewport(page)
       await page.screenshot({ path: `test-results/m4a-pg04-bottom-${width}.png`, fullPage: false })
     }
   })
 })
 
-test.describe('M4-R3 E-09 Guide 首次态 × 窄屏（谛听 M4-006 R3）', () => {
-  test('Guide 未 dismiss 首次态 180/240/320：Guide 内部滚动不挤压 Composer，关闭后恢复保持', async ({ page }) => {
-    // M4-R3 谛听 M4-006：既有窄屏用例全部预置 guide.dismissed=1，绕过首次
-    // Guide 高内容状态——真实产品 180×800 首次态停止按钮 bottom=852>800 且
-    // 文档不可滚。本用例保留首次引导态，断言 Guide 与 Composer 纵向共存。
-    await preparePg03Mocks(page, { dismissGuide: false })
-    const consoleErrors = watchConsole(page)
-    for (const width of [180, 240, 320]) {
-      await page.setViewportSize({ width, height: 800 })
-      if (page.url().startsWith('http')) {
-        // 上一轮已 dismiss（localStorage=1）：清除并整页重载，恢复首次引导态。
-        await page.evaluate((key) => localStorage.removeItem(key), GUIDE_KEY)
-        await page.reload()
-      }
-      await mountPg03(page)
-
-      // Guide 在位且可交互。
-      const guide = page.locator('.guide-card')
-      await expect(guide).toBeVisible()
-      await expect(page.locator('.composer-input')).toBeVisible()
-      await expectNoHorizontalOverflow(page)
-      // 底部全部控件四边均在视口内（含停止运行；文档不可滚时 bottom 关键）。
-      await expectBottomControlsInViewport(page)
-      // 关闭钮本身在视口内（Guide 可关闭）。
-      const closeBox = await page.locator('.guide-close').boundingBox()
-      expect(closeBox, 'guide-close boundingBox 非空').not.toBeNull()
-      expect(closeBox!.y, 'guide-close 顶缘 ≥ 0').toBeGreaterThanOrEqual(0)
-      expect(closeBox!.y + closeBox!.height, `guide-close 底缘 ≤ 800`).toBeLessThanOrEqual(800)
-      // Guide 内容超出时可内部滚动（收缩让位于 Composer，不是把 Composer 挤出去）。
-      const guideGeo = await guide.evaluate((el) => {
-        const before = el.scrollTop
-        el.scrollTop = el.scrollHeight
-        const scrolled = el.scrollTop
-        el.scrollTop = before
-        return { scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, canScroll: scrolled > before }
-      })
-      if (guideGeo.scrollHeight > guideGeo.clientHeight) {
-        expect(guideGeo.canScroll, 'Guide 内容超出时必须可内部滚动').toBe(true)
-      }
-      await page.screenshot({ path: `test-results/m4a-pg03-guide-${width}.png`, fullPage: false })
-
-      // 关闭 Guide 后恢复：引导消失、Composer 保持四边在视口、关闭状态持久化。
-      await page.locator('.guide-close').click()
-      await expect(guide).toHaveCount(0)
-      await expect(page.locator('.composer-input')).toBeVisible()
-      await expectBottomControlsInViewport(page)
-      expect(await page.evaluate((key) => localStorage.getItem(key), GUIDE_KEY)).toBe('1')
-      await page.screenshot({ path: `test-results/m4a-pg03-guide-dismissed-${width}.png`, fullPage: false })
+test('首次进入会话与打开选项：窄屏正文占比、网页输入和会话选项', async ({ page }) => {
+  await preparePg03Mocks(page)
+  for (const width of [180, 240, 320, 390]) {
+    await page.setViewportSize({ width, height: 800 })
+    await mountPg03(page)
+    await expectBottomControlsInViewport(page)
+    await expectNoHorizontalOverflow(page)
+    await expect(page.locator('.guide-card')).toBeHidden()
+    const frameBox = await page.getByTestId('webplane-frame').boundingBox()
+    expect(frameBox!.height / 800).toBeGreaterThan(0.78)
+    await page.getByRole('button', { name: '更多操作' }).click()
+    await expect(page.getByRole('button', {name:'停止运行'})).toBeVisible()
+    await expect(page.getByRole('dialog')).not.toContainText(/诊断视图|时间线视图/)
+    await page.getByRole('button', { name: '关闭会话选项' }).click()
+    await expect(page.locator('.menu-panel')).toBeHidden()
+  }
+})
+test('内嵌网页在手机铺设对应肤色，桌面透出宿主背景', async ({page}) => {
+  await preparePg03Mocks(page)
+  await mountPg03(page)
+  const iframe = page.getByTestId('webplane-frame')
+  const frame = page.frameLocator('iframe')
+  const headings = frame.getByRole('heading', {name:'Build result'})
+  for (const layout of ['mobile','desktop']) {
+    for (const skin of ['dark','light']) {
+      await iframe.evaluate((node, options) => {
+        const element = node as HTMLIFrameElement
+        const url = new URL(element.src)
+        url.searchParams.set('layout', options.layout)
+        url.searchParams.set('skin', options.skin)
+        element.src = url.href
+      }, {layout,skin})
+      await expect(headings).toBeVisible()
+      const html = frame.locator('html')
+      if (skin === 'light') await expect(html).toHaveClass(/webui-embedded-light/)
+      else await expect(html).not.toHaveClass(/webui-embedded-light/)
+      const background = layout === 'desktop' ? 'rgba(0, 0, 0, 0)' :
+        skin === 'light' ? 'rgb(251, 251, 253)' : 'rgb(27, 27, 31)'
+      await expect(html).toHaveCSS('background-color', background)
     }
-    expect(consoleErrors).toEqual([])
-  })
+  }
 })

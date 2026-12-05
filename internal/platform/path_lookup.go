@@ -26,23 +26,13 @@ func ControlDarwinBaselinePATH(dirs []string) (restore func()) {
 
 var pathLookupUserHomeDir = os.UserHomeDir
 var darwinSystemApplicationsDir = "/Applications"
+var windowsCodexBundle = registeredWindowsCodexCLI
 
 func resolveExecutableWithEnvForOS(osName string, command string, env []string) (string, string) {
-	if resolved := resolveCommandPathForOS(osName, command, env); resolved != "" {
-		if osName == "darwin" && shouldPreferDarwinCodexAppBundle(command, resolved) {
-			if bundled := resolveDarwinCodexAppBundle(command, env); bundled != "" {
-				return bundled, "app-bundle"
-			}
-		}
-		if isAbsoluteOrExplicitPath(command) {
-			return resolved, "explicit-path"
-		}
-		return resolved, "path-search"
+	if resolved, source := resolveControlledCLI(osName, command, env); resolved != "" {
+		return resolved, source
 	}
 	if osName == "darwin" {
-		if resolved := resolveDarwinCodexAppBundle(command, env); resolved != "" {
-			return resolved, "app-bundle"
-		}
 		if resolved := resolveCommandViaShellFallback(command, env, nil); resolved != "" {
 			return resolved, "fallback"
 		}
@@ -53,6 +43,104 @@ func resolveExecutableWithEnvForOS(osName string, command string, env []string) 
 		}
 	}
 	return "", "missing"
+}
+
+// Shared by version checks, direct launches and embedded session resolution.
+func resolveControlledCLI(osName, command string, env []string) (string, string) {
+	resolved := resolveCommandPathForOS(osName, command, env)
+	if isAbsoluteOrExplicitPath(command) {
+		return resolved, "explicit-path"
+	}
+	if strings.EqualFold(command, "codex") {
+		switch osName {
+		case "windows":
+			if resolved == "" || isWindowsCodexInstallPath(resolved, env) {
+				if bundle := windowsCodexBundle(); bundle != "" {
+					return bundle, "app-bundle"
+				}
+			}
+			if isWindowsPackagedCodex(resolved) {
+				return resolved, "app-bundle"
+			}
+		case "darwin":
+			dir := filepath.Dir(resolved)
+			app := filepath.Base(filepath.Dir(filepath.Dir(dir)))
+			if filepath.Base(dir) == "Resources" && filepath.Base(filepath.Dir(dir)) == "Contents" &&
+				(app == "Codex.app" || app == "ChatGPT.app") {
+				return resolved, "app-bundle"
+			}
+			if resolved == "" || shouldPreferDarwinCodexAppBundle(command, resolved) {
+				if bundle := resolveDarwinCodexAppBundle(command, env); bundle != "" {
+					return bundle, "app-bundle"
+				}
+			}
+		}
+	}
+	if osName == "windows" && strings.EqualFold(command, "agy") {
+		if local := envValue(env, "LOCALAPPDATA"); resolved == "" && filepath.IsAbs(local) {
+			path := filepath.Join(local, "agy", "bin", "agy.exe")
+			if fileExists(path) {
+				return path, "agy-install-dir"
+			}
+		}
+		for _, desktop := range WindowsAntigravityDesktopDirs(env) {
+			bundled := filepath.Join(desktop, "resources", "bin", "agy.exe")
+			if strings.EqualFold(resolved, bundled) || (resolved == "" && fileExists(bundled)) {
+				return bundled, "app-bundle"
+			}
+		}
+	}
+	if resolved != "" {
+		return resolved, "path-search"
+	}
+	return "", "missing"
+}
+
+func isWindowsCodexInstallPath(path string, env []string) bool {
+	dir := filepath.Dir(path)
+	for _, known := range windowsNPMGlobalPrefixCandidates(env) {
+		if strings.EqualFold(dir, known) {
+			return true
+		}
+	}
+	// Node version managers also install global shims beside node_modules.
+	if fileExists(filepath.Join(dir, "node_modules", "@openai", "codex", "package.json")) {
+		return true
+	}
+	for _, key := range []string{"USERPROFILE", "HOME"} {
+		if home := envValue(env, key); home != "" && strings.EqualFold(dir, filepath.Join(home, ".local", "bin")) {
+			return true
+		}
+	}
+	return isWindowsPackagedCodex(path)
+}
+
+func isWindowsPackagedCodex(path string) bool {
+	parent := filepath.Dir(filepath.Dir(filepath.Dir(path)))
+	pkg := strings.ToLower(filepath.Base(parent))
+	return strings.EqualFold(filepath.Base(filepath.Dir(parent)), "WindowsApps") &&
+		strings.HasPrefix(pkg, "openai.codex_") && strings.HasSuffix(pkg, "__2p2nqsd0c76g0") &&
+		strings.EqualFold(path, filepath.Join(parent, "app", "resources", "codex.exe"))
+}
+
+// WindowsAntigravityDesktopDirs lists verified desktop installations. Some
+// versions ship only the language server and need a separate terminal client.
+func WindowsAntigravityDesktopDirs(env []string) []string {
+	var dirs []string
+	for _, key := range []string{"LOCALAPPDATA", "ProgramFiles"} {
+		root := envValue(env, key)
+		if !filepath.IsAbs(root) {
+			continue
+		}
+		if key == "LOCALAPPDATA" {
+			root = filepath.Join(root, "Programs")
+		}
+		dir := filepath.Join(root, "antigravity")
+		if fileExists(filepath.Join(dir, "Antigravity.exe")) {
+			dirs = append(dirs, dir)
+		}
+	}
+	return dirs
 }
 
 // shouldPreferDarwinCodexAppBundle identifies installation paths that commonly

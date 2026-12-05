@@ -27,7 +27,7 @@ const router = createRouter({
       meta: { bare: true },
     },
     {
-      // PG-03 会话工作区本体（M2-C）：内容转化阅读面（Timeline/Composer/ControlBar）。
+      // 所有 Harness 直接打开会话网页。
       path: '/workspace/:sessionId',
       name: 'workspace',
       component: WorkspacePage,
@@ -40,13 +40,12 @@ const router = createRouter({
       redirect: '/settings',
     },
     {
-      // 旧版终端深链统一迁移到 v1 工作区诊断视图。旧 TerminalPage 使用的
-      // /ws/terminal 兼容通道现为 input-only，继续挂载会导致远程页面无输出。
+      // 旧版终端书签进入同一个网页工作区。
       path: '/terminal/:sessionId',
       redirect: (to) => ({
         name: 'workspace',
         params: { sessionId: to.params.sessionId },
-        query: { ...to.query, view: 'terminal' },
+        query: to.query,
       }),
     },
     {
@@ -67,6 +66,14 @@ const router = createRouter({
       component: SettingsPage,
     },
   ],
+})
+
+router.beforeEach(to => {
+  if (to.name === 'workspace' && 'view' in to.query) {
+    const query = { ...to.query }
+    delete query.view
+    return { name: 'workspace', params: to.params, query, hash: to.hash, replace: true }
+  }
 })
 
 export default router

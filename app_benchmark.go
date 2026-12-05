@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"amagi-codebox/internal/benchmark"
+	"amagi-codebox/internal/config"
 )
 
 // Local desktop facades. Credentials are resolved here, never returned to Vue.
@@ -22,7 +23,6 @@ func (a *App) BenchmarkOverview() (string, error) {
 	return benchmark.Call("overview", candidates, nil)
 }
 func (a *App) SyncBenchmarkCatalog() (string, error)      { return benchmark.Call("sync", nil, nil) }
-func (a *App) GetBenchmarkRun(id string) (string, error)  { return benchmark.Call("detail", id, nil) }
 func (a *App) StopBenchmarkRun(id string) (string, error) { return benchmark.Call("stop", id, nil) }
 
 func (a *App) StartBenchmarkRun(plan benchmark.Plan) (string, error) {
@@ -34,6 +34,9 @@ func (a *App) StartBenchmarkRun(plan benchmark.Plan) (string, error) {
 		return "", err
 	}
 	if plan.Mode == "compare" {
+		if plan.Agents == nil {
+			plan.Agents = []string{"pi", "amagi"}
+		}
 		connection.Peers = map[string]*benchmark.Connection{}
 		for _, agent := range plan.Agents {
 			preset := plan.AgentPresets[agent]
@@ -51,6 +54,9 @@ func (a *App) StartBenchmarkRun(plan benchmark.Plan) (string, error) {
 }
 
 func (a *App) benchmarkConnection(keyName string) (*benchmark.Connection, error) {
+	if a.Secrets == nil || !a.Secrets.Ready() {
+		return nil, fmt.Errorf("CodeBox 凭据库尚未就绪，请检查 Provider Center 后重试")
+	}
 	bucket, scopedKey, scoped := strings.Cut(keyName, "::")
 	if !scoped || (bucket != "openai" && bucket != "anthropic") {
 		bucket, scoped = "openai", false
@@ -90,13 +96,9 @@ func (a *App) benchmarkConnection(keyName string) (*benchmark.Connection, error)
 			}
 			provider = bucket
 		}
-		format := "openai-completions"
-		if provider == "anthropic" {
-			format = "anthropic-messages"
-		} else if provider != "openai" {
+		format := benchmarkFormat(provider, p)
+		if format == "" {
 			return nil, fmt.Errorf("预设未配置兼容 API")
-		} else if p.OpenAI != nil && p.OpenAI.EffectiveWireAPI() == "responses" {
-			format = "openai-responses"
 		}
 		key, _ := a.getProviderAPIKeyWithLegacyCandidates(preset.Provider, []string{provider})
 		if key == "" || settings.Model == "" {
@@ -115,9 +117,35 @@ func (a *App) benchmarkConnection(keyName string) (*benchmark.Connection, error)
 	return nil, fmt.Errorf("所选预设已不存在")
 }
 
+func benchmarkFormat(protocol string, provider *config.Provider) string {
+	switch protocol {
+	case "anthropic":
+		return "anthropic-messages"
+	case "openai":
+		if provider.OpenAI != nil && provider.OpenAI.EffectiveWireAPI() == "responses" {
+			return "openai-responses"
+		}
+		return "openai-completions"
+	default:
+		return ""
+	}
+}
+
 func (a *App) BenchmarkArtifact(id, job, trial, kind string) (string, error) {
 	return benchmark.Call("artifact", map[string]string{"id": id, "job": job, "trial": trial, "kind": kind}, nil)
 }
 
 func (a *App) InstallBenchmarkRuntime() (string, error) { return benchmark.Call("install", nil, nil) }
 func (a *App) UpdateBenchmarkRuntime() (string, error)  { return benchmark.Call("update", nil, nil) }
+
+func (a *App) SetBenchmarkRegistryProxy(proxy string) (string, error) {
+	return benchmark.Call("registry-proxy", proxy, nil)
+}
+
+func (a *App) SetBenchmarkContainerProxy(proxy string) (string, error) {
+	return benchmark.Call("container-proxy", proxy, nil)
+}
+
+func (a *App) SetBenchmarkRegistryMirror(host string) (string, error) {
+	return benchmark.Call("registry-mirror", host, nil)
+}

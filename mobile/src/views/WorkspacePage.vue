@@ -1,30 +1,14 @@
 <script setup lang="ts">
-/**
- * WorkspacePage — PG-03 会话工作区本体（M2-C）+ PG-04 诊断视图（M2-D）
- * ---------------------------------------------------------------------------
- * 权威依据：Task Contract M2-C/M2-D + CHG-20260801-05（内容转化唯一主形态；
- * 原始终端降级为按需诊断视图——路由 ?view=terminal，菜单进入、非默认、
- * 非并列 tab；显式「停止运行」按钮；禁 KeyTray）。
- * 组成：header（返回/标题/菜单）→ E-09 引导 → StatusBar 五层（复用 M2-B）
- * → ControlBar → TimelineView（结构化主面）或 RawTerminalView（诊断面）
- * → ComposerBar（两面同一组件，权限语义不变——P-04）。
- * ---------------------------------------------------------------------------
- */
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useWorkspaceStore } from '../stores/workspace';
-import StatusBar from '../components/lobby/StatusBar.vue';
+import { KNOWN_CLI_TYPES } from '../lib/contract';
+import { cliLabel } from '../stores/lobby';
 import ConfirmDialog from '../components/lobby/ConfirmDialog.vue';
-import TimelineView from '../components/workspace/TimelineView.vue';
-import ComposerBar from '../components/workspace/ComposerBar.vue';
 import ControlBar from '../components/workspace/ControlBar.vue';
 import ContinuityBanner from '../components/workspace/ContinuityBanner.vue';
-import GuideCard from '../components/workspace/GuideCard.vue';
-import RawTerminalView from '../components/workspace/RawTerminalView.vue';
 import WebPlaneView from '../components/workspace/WebPlaneView.vue';
 import { useSessionWebUI } from '../composables/useSessionWebUI';
-
-const GUIDE_DISMISSED_KEY = 'amagi.pg03.guide.dismissed';
 
 const route = useRoute();
 const router = useRouter();
@@ -32,90 +16,13 @@ const store = useWorkspaceStore();
 
 const sessionId = computed(() => String(route.params.sessionId ?? ''));
 
-// --- E-09 引导（首次进入；关闭状态 localStorage，不含敏感信息） ---
-const guideVisible = ref(false);
-try {
-  guideVisible.value = localStorage.getItem(GUIDE_DISMISSED_KEY) !== '1';
-} catch {
-  guideVisible.value = true;
-}
-
-function dismissGuide(): void {
-  guideVisible.value = false;
-  try {
-    localStorage.setItem(GUIDE_DISMISSED_KEY, '1');
-  } catch {
-    /* 存储不可用时仅本次会话有效 */
-  }
-}
-
-// --- 会话形态分支（P1-A）：pi/agy 为全屏 TUI，默认进入终端仿真面；其余 CLI 维持结构化时间线 ---
-const isTuiCli = computed(() => {
-  const cli = store.detail?.cliType;
-  return cli === 'pi' || cli === 'agy';
-});
-
-// --- Web 平面能力闸门（design §7.4 / t10）：Web 会话平面入口不再绑定 TUI 形态。
-// pi 的平面由 CLI 扩展进程宿主提供；claudecode 的平面由 CodeBox 进程内
-// claudewebui server 提供（服从同一 /webui 探测契约）；opencode/codex 无平面。
-// 取舍：本闸门只放行「显式入口」——探测 enable、「切换至 Web 平面视图」菜单项、
-// Web 平面徽标与 ?view=webplane 深链；**缺省视图策略不变**（claudecode 仍时间线，
-// 见 activeView 内 D5 注释），避免恒 available 的内置平面劫持既有主阅读面。 ---
-const webPlaneCapable = computed(() => store.detail?.cliType === 'pi' || store.detail?.cliType === 'claudecode');
-
-// --- Web 会话平面探测与轮询（C2/C4）：仅针对具备平面的会话（pi/claudecode，
-// §7.4；composable 本体 appType 无关，enabled=false 时不探测） ---
-const {
-  state: webuiState,
-  url: webuiUrl,
-  isAvailable: webuiAvailable,
-  refresh: refreshWebUI,
-} = useSessionWebUI(sessionId, webPlaneCapable);
-
-export type WorkspaceView = 'timeline' | 'terminal' | 'webplane';
-
-// 若显式带有 ?view=terminal 则进入终端面；?view=timeline 则进入时间线；?view=webplane 则进入 Web 平面
-// （深链放行以 webPlaneCapable 为准，§7.4：无平面会话 opencode/codex 不放行，回落缺省视图）；
-// 缺省时：
-//   - 非 TUI CLI（claudecode/opencode/codex）：默认结构化时间线（R3）
-//     · claudecode 虽具备 Web 平面，缺省仍时间线（D5 取舍：内置平面恒 available，
-//       不得劫持既有主阅读面）——仅经菜单项或 ?view=webplane 深链显式进入。
-//   - TUI CLI（pi/agy）：默认视图策略：
-//     - webui available → webplane
-//     - probing → webplane（显示加载态，0.5–1s 轮询）
-//     - unavailable/unknown → terminal（终端仿真，现状不回归）
-const activeView = computed<WorkspaceView>(() => {
-  const queryView = route.query.view;
-  if (queryView === 'terminal') return 'terminal';
-  if (queryView === 'timeline') return 'timeline';
-  if (queryView === 'webplane' && webPlaneCapable.value) return 'webplane';
-
-  // 缺省分支刻意保持 isTuiCli（而非 webPlaneCapable）判定：闸门泛化不改变缺省视图。
-  if (!isTuiCli.value) {
-    return 'timeline';
-  }
-
-  if (webuiState.value === 'available' || webuiState.value === 'probing') {
-    return 'webplane';
-  }
-  return 'terminal';
-});
-
-const isTerminalView = computed(() => activeView.value === 'terminal');
-const isWebPlaneView = computed(() => activeView.value === 'webplane');
-const isTimelineView = computed(() => activeView.value === 'timeline');
-
-// --- Web 平面控制权引导（UX 断层补齐）：iframe 内 POST /api/input 需要会话控制权
-// （写面控制门，设备未持权恒 403 control.forbidden），而该视图隐藏外层
-// ComposerBar（页面自带输入台）——视图内补显式提示 + 一键接管入口。 ---
-// 条件：Web 平面视图 + webui 有 URL + 会话 running + 本设备未持控制权。
-// acquire 成功后由 WS control.state 事件驱动 state==='you'，条件自然失效消失。
-const webplaneControlHintVisible = computed(
-  () =>
-    isWebPlaneView.value &&
-    !!webuiUrl.value &&
-    store.sessionState === 'running' &&
-    store.control.state !== 'you',
+const canProbe = computed(() => store.sessionState !== 'removed' && store.sessionState !== 'unavailable' &&
+  KNOWN_CLI_TYPES.some(type => type === store.detail?.cliType));
+const running = computed(() => store.sessionState === 'running');
+const { state: webuiState, url: webuiUrl, refresh: refreshWebUI } = useSessionWebUI(sessionId, canProbe, running);
+const ended = computed(() => webuiState.value === 'ended' || store.sessionState === 'stopped' || store.sessionState === 'exited');
+const webplaneControlHintVisible = computed(() =>
+  !!webuiUrl.value && !ended.value && store.sessionState === 'running' && store.control.state !== 'you',
 );
 
 // 三态副行文案（对齐 store.writeBlockReason 既有风格：desktop/other/none 细分）
@@ -125,79 +32,14 @@ const webplaneControlHintDetail = computed<string>(() => {
   return '当前无人持有控制权';
 });
 
-// 诊断视图语义：仅非 TUI CLI 主动开启终端网格时标记为「诊断视图」（PG-04 回归保持）
-const isDiagnostic = computed(() => !isTuiCli.value && isTerminalView.value);
-const menuOpen = ref(false);
-const menuBtnRef = ref<HTMLButtonElement | null>(null);
-const menuPanelRef = ref<HTMLElement | null>(null);
+const sheet = ref<HTMLDialogElement | null>(null);
 
-// M4-A 焦点管理：菜单打开 → 焦点进首项；Esc/点选关闭 → 焦点回触发钮。
-watch(menuOpen, async (open) => {
-  if (open) {
-    await nextTick();
-    menuPanelRef.value?.querySelector<HTMLElement>('.menu-item')?.focus();
-  } else {
-    menuBtnRef.value?.focus();
-  }
-});
-
-function onMenuKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') {
-    event.stopPropagation();
-    menuOpen.value = false;
-  }
+function openMenu(): void {
+  sheet.value?.showModal();
 }
 
-function openDiagnostic(): void {
-  menuOpen.value = false;
-  void router.push({
-    name: 'workspace',
-    params: { sessionId: sessionId.value },
-    query: { view: 'terminal' },
-  });
-}
-
-function switchToWebPlane(): void {
-  menuOpen.value = false;
-  void router.push({
-    name: 'workspace',
-    params: { sessionId: sessionId.value },
-    query: { view: 'webplane' },
-  });
-}
-
-function switchToTimeline(): void {
-  menuOpen.value = false;
-  void router.push({
-    name: 'workspace',
-    params: { sessionId: sessionId.value },
-    query: { view: 'timeline' },
-  });
-}
-
-function switchToTerminal(): void {
-  menuOpen.value = false;
-  void router.push({
-    name: 'workspace',
-    params: { sessionId: sessionId.value },
-    query: { view: 'terminal' },
-  });
-}
-
-/** 返回主阅读面（结构化面）：优先历史回退（与 Android 返回键同语义）；
- * 深链无历史时 replace 去掉 view 参数。 */
-function leaveDiagnostic(): void {
-  menuOpen.value = false;
-  if (window.history.length > 1 && window.history.state?.back) {
-    router.back();
-  } else {
-    void router.replace({ name: 'workspace', params: { sessionId: sessionId.value } });
-  }
-}
-
-/** 诊断视图 fit 后的真实网格上报（与主面同一 sendResize 路径，PR-04 不变）。 */
-function onTerminalGridResize(cols: number, rows: number): void {
-  store.sendResize(cols, rows);
+function closeMenu(): void {
+  if (sheet.value?.open) sheet.value.close();
 }
 
 // --- 停止运行（显式按钮 → PG-06 确认） ---
@@ -216,6 +58,7 @@ onUnmounted(() => {
   store.close();
 });
 watch(sessionId, (id, prev) => {
+  closeMenu();
   if (id && id !== prev) void store.open(id);
 });
 
@@ -227,35 +70,21 @@ watch(
   },
 );
 
-// --- resize：附着后上报终端尺寸（近似网格；窗口变化去抖重发） ---
-let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+const title = computed(() => store.detail?.title ?? sessionId.value);
 
-function reportResize(): void {
-  // 终端仿真面由 xterm fit 上报真实网格；Web 平面自理；主时间线面维持近似换算，二者不重复上报。
-  if (isTerminalView.value || isWebPlaneView.value) return;
-  const cols = Math.max(20, Math.round(window.innerWidth / 8.2));
-  const rows = Math.max(6, Math.round(window.innerHeight / 18));
-  store.sendResize(cols, rows);
-}
-
-function onWindowResize(): void {
-  if (resizeTimer) clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(reportResize, 250);
-}
-
-watch(
-  () => store.wsState,
-  (state) => {
-    if (state === 'attached') reportResize();
-  },
-);
-onMounted(() => window.addEventListener('resize', onWindowResize));
-onUnmounted(() => {
-  window.removeEventListener('resize', onWindowResize);
-  if (resizeTimer) clearTimeout(resizeTimer);
+const contextLabel = computed(() => {
+  const detail = store.detail;
+  if (!detail) return '';
+  const folder = detail.workdir?.split(/[\\/]/).filter(Boolean).pop();
+  return [cliLabel(detail.cliType), folder].filter(Boolean).join(' · ');
 });
 
-const title = computed(() => store.detail?.title ?? sessionId.value);
+const headerStatus = computed(() => {
+  const layers = store.statusLayers;
+  return layers.find(layer => layer.tone === 'danger')
+    ?? layers.find(layer => layer.tone === 'warning')
+    ?? layers.find(layer => layer.key === 'connection' && layer.tone !== 'ok');
+});
 
 // --- M3-C NoticeStack 优先级（design §7）：P0 fatal > P1 lastError > P2 E-07 > P3 degraded ---
 // M3-008：优先级不仅计算还实际控制渲染——P1/P3 横幅按 noticeLevel 互斥，
@@ -263,162 +92,54 @@ const title = computed(() => store.detail?.title ?? sessionId.value);
 // dismiss 后若状态仍有效则由 v-if 条件自然恢复（store 状态不被压制方改变）。
 const noticeLevel = computed(() => store.primaryNotice);
 
-// E-07「跳到缺口」：滚动到首个原位缺口标记。
-const timelineRef = ref<InstanceType<typeof TimelineView> | null>(null);
-
-function jumpToGap(): void {
-  const id = store.firstGapEntryId;
-  if (id) timelineRef.value?.scrollToItem(id);
-}
 </script>
 
 <template>
   <div class="workspace-page">
     <header class="workspace-header">
-      <!-- 页面返回按钮：
-           1. 诊断面（非 TUI CLI 临时查看终端）：返回主阅读面；
-           2. TUI 会话（pi/agy）切到时间线时：返回终端面；
-           3. 默认主面（非 TUI 在时间线，或 TUI 在终端/Web 平面）：返回会话大厅 -->
-      <button
-        v-if="isDiagnostic"
-        type="button"
-        class="back-btn back-btn--primary"
-        @click="leaveDiagnostic"
-      >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="15 18 9 12 15 6" />
-        </svg>
-        <span class="btn-label">返回主阅读面</span>
+      <button type="button" class="back-btn" aria-label="返回会话大厅" @click="router.replace({ name: 'lobby' })">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
       </button>
-      <button
-        v-else-if="isTuiCli && isTimelineView"
-        type="button"
-        class="back-btn back-btn--primary"
-        @click="switchToTerminal"
-      >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="15 18 9 12 15 6" />
-        </svg>
-        <span class="btn-label">返回终端面</span>
-      </button>
-      <button
-        v-else
-        type="button"
-        class="back-btn"
-        aria-label="返回会话大厅"
-        @click="router.replace({ name: 'lobby' })"
-      >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="15 18 9 12 15 6" />
-        </svg>
-        <span class="btn-label">大厅</span>
-      </button>
-      <h1 class="workspace-title">
-        <span class="title-text">{{ title }}</span>
-        <span v-if="isDiagnostic" class="diagnostic-badge">诊断视图</span>
-        <span v-else-if="isTuiCli && isTerminalView" class="tui-cli-badge">终端仿真</span>
-        <span v-else-if="webPlaneCapable && isWebPlaneView" class="webplane-badge">Web 平面</span>
-      </h1>
-      <div class="menu-wrap" @keydown="onMenuKeydown">
-        <button ref="menuBtnRef" type="button" class="menu-btn" aria-label="更多操作" aria-haspopup="menu" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="5" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="12" cy="19" r="1" />
-          </svg>
-        </button>
-        <div v-if="menuOpen" ref="menuPanelRef" class="menu-panel" role="menu" aria-label="会话操作菜单">
-          <!-- TUI 会话 (pi/agy) 菜单项：三面切换（Web 平面/时间线/终端），webui 非 available 时隐藏 Web 平面入口 -->
-          <template v-if="isTuiCli">
-            <button
-              v-if="webuiAvailable && activeView !== 'webplane'"
-              type="button"
-              class="menu-item"
-              role="menuitem"
-              @click="switchToWebPlane"
-            >
-              切换至 Web 平面视图
-            </button>
-            <button
-              v-if="activeView !== 'terminal'"
-              type="button"
-              class="menu-item"
-              role="menuitem"
-              @click="switchToTerminal"
-            >
-              {{ activeView === 'webplane' ? '切换至终端仿真视图' : '返回终端仿真视图' }}
-            </button>
-            <button
-              v-if="activeView !== 'timeline'"
-              type="button"
-              class="menu-item"
-              role="menuitem"
-              @click="switchToTimeline"
-            >
-              切换至时间线视图
-            </button>
-            <button
-              type="button"
-              class="menu-item"
-              role="menuitem"
-              @click="router.replace({ name: 'lobby' })"
-            >
-              返回会话大厅
-            </button>
-          </template>
-
-          <!-- 常规 CLI 会话 (claudecode/opencode/codex) 保持原有菜单行为；
-               claudecode（webPlaneCapable，§7.4/t10）额外获得「切换至 Web 平面视图」入口，
-               webuiAvailable 条件保留——非 available（WSL/外部终端/开关关闭等降级）不显示 -->
-          <template v-else>
-            <button
-              v-if="webPlaneCapable && webuiAvailable && activeView !== 'webplane'"
-              type="button"
-              class="menu-item"
-              role="menuitem"
-              @click="switchToWebPlane"
-            >
-              切换至 Web 平面视图
-            </button>
-            <button
-              v-if="!isTerminalView"
-              type="button"
-              class="menu-item"
-              role="menuitem"
-              @click="openDiagnostic"
-            >
-              原始终端诊断视图
-            </button>
-            <button
-              v-else
-              type="button"
-              class="menu-item"
-              role="menuitem"
-              @click="router.replace({ name: 'lobby' })"
-            >
-              返回会话大厅
-            </button>
-          </template>
+      <div class="heading">
+        <h1 class="workspace-title">{{ title }}</h1>
+        <div class="session-meta" role="status" aria-live="polite">
+          <span v-if="headerStatus" class="state-indicator" :data-tone="headerStatus.tone">{{ headerStatus.text }}</span>
+          <span class="session-context">{{ contextLabel }}</span>
         </div>
       </div>
+      <ControlBar
+        :control="store.control"
+        :busy="store.wsState !== 'attached' || noticeLevel === 'fatal'"
+        :webplane-hint="webplaneControlHintVisible ? webplaneControlHintDetail : null"
+        @acquire="store.acquire()" @release="store.release()"
+      />
+      <button v-if="store.sessionState === 'running' && store.control.state === 'you'" type="button" class="menu-btn" aria-label="更多操作" aria-haspopup="dialog" @click="openMenu">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+      </button>
     </header>
 
-    <GuideCard v-if="guideVisible && !isTerminalView && !isWebPlaneView && !store.loading && !store.loadError" @dismiss="dismissGuide" @open-diagnostic="openDiagnostic" />
+    <dialog ref="sheet" class="menu-panel" aria-labelledby="options-title" @click.self="closeMenu">
+      <div class="sheet-body">
+        <div class="sheet-head">
+          <h2 id="options-title">会话选项</h2>
+          <button type="button" class="sheet-close" aria-label="关闭会话选项" autofocus @click="closeMenu">×</button>
+        </div>
+        <button v-if="store.sessionState === 'running' && store.control.state === 'you'" type="button"
+          class="menu-item" @click="closeMenu(); stopConfirmOpen = true">停止运行</button>
+      </div>
+    </dialog>
 
-    <StatusBar :layers="store.statusLayers" :suppress-auto-expand="isWebPlaneView" />
-
-    <ControlBar
-      :control="store.control"
-      :notice="noticeLevel === 'fatal' ? null : store.controlNotice"
-      :busy="store.wsState !== 'attached' || noticeLevel === 'fatal'"
-      @acquire="store.acquire()"
-      @release="store.release()"
-      @dismiss-notice="store.controlNotice = null"
-    />
+    <div v-if="noticeLevel !== 'fatal' && store.controlNotice" class="banner" :class="store.controlNotice.kind === 'conflict' ? 'banner--danger' : 'banner--warning'" role="status"
+      data-testid="control-notice" data-e="e06" :data-kind="store.controlNotice.kind" :data-control-state="store.controlNotice.controlState">
+      <span class="banner-body">{{ store.controlNotice.text }}</span>
+      <button type="button" class="banner-action" aria-label="关闭提示" @click="store.controlNotice = null">关闭</button>
+    </div>
 
     <!-- E-07 ContinuityBanner（design §7：ControlBar 之后；P0/P1 压制时隐藏） -->
     <ContinuityBanner
       v-if="store.recoveryEpisode && noticeLevel === 'recovery'"
       :episode="store.recoveryEpisode"
-      @jump-gap="jumpToGap"
+      :show-gap="false"
       @dismiss="store.dismissRecovery()"
     />
 
@@ -455,111 +176,26 @@ function jumpToGap(): void {
       <button type="button" class="banner-action" @click="router.replace({ name: 'lobby' })">返回大厅</button>
     </div>
 
-    <!-- 主阅读面：结构化内容转化时间线（其余 CLI 默认，或 pi/agy 切换至此） -->
-    <TimelineView
-      v-if="activeView === 'timeline'"
-      ref="timelineRef"
-      :items="store.timelineItems"
-      :output-version="store.latestSeq"
-      :can-answer="store.canWrite"
-      :can-control="store.control.state === 'you'"
-      :stopping="store.stopping"
-      :filling-gap-ids="store.fillingGapIds"
-      @answer="(input: string) => store.sendAnswer(input)"
-      @stop="stopConfirmOpen = true"
-      @fill-gap="(id: string) => store.requestGapFill(id)"
-      @open-diagnostic="openDiagnostic"
-    />
-
-    <!-- 终端仿真面：xterm 仿真网格（pi/agy 默认主面，其余 CLI 诊断面） -->
-    <RawTerminalView
-      v-else-if="activeView === 'terminal'"
-      :subscribe="store.subscribeRawOutput"
-      :ws-attached="store.wsState === 'attached'"
-      :readonly="!store.canWrite"
-      :readonly-reason="store.writeBlockReason"
-      @resize="onTerminalGridResize"
-      @data="(data: string) => store.sendRaw(data)"
-    />
-
-    <!-- Web 会话平面：嵌入 webui 页面（pi/agy 默认/首选，C2/C4；claudecode 仅显式进入，§7.4） -->
-    <template v-else-if="activeView === 'webplane'">
-      <!-- 控制权引导条（条幅在上、iframe 在下，不遮挡 iframe 输入台；
-           接管为显式用户动作，失败走 store 既有 controlNotice 展示） -->
-      <div
-        v-if="webplaneControlHintVisible"
-        class="banner banner--warning webplane-control-hint"
-        role="status"
-        aria-label="Web 平面控制权提示"
-        data-testid="webplane-control-hint"
-      >
-        <div class="banner-body">
-          <strong>Web 平面输入需要会话控制权</strong>
-          <span>{{ webplaneControlHintDetail }}</span>
-        </div>
-        <button
-          type="button"
-          class="banner-action"
-          data-testid="webplane-acquire-btn"
-          @click="store.acquire()"
-        >
-          接管控制
-        </button>
-      </div>
-      <!-- probing 探测加载态（0.5–1s 轮询中） -->
-      <div
-        v-if="webuiState === 'probing'"
-        class="webplane-probing"
-        role="status"
-        data-testid="webplane-probing"
-      >
-        <div class="webplane-spinner" aria-hidden="true" />
-        <span>正在连接 Web 会话平面…</span>
-      </div>
-      <!-- Web 会话平面 iframe 宿主 -->
+    <template v-if="store.detail && !store.authLost && !store.loadError && store.sessionState !== 'removed'">
       <WebPlaneView
-        v-else-if="webuiUrl"
-        :url="webuiUrl"
-        :session-id="sessionId"
-        :ended="webuiState === 'ended'"
-        @retry="refreshWebUI"
-        @switch-to-terminal="switchToTerminal"
-        @switch-to-timeline="switchToTimeline"
+        v-if="webuiUrl" :key="sessionId" :url="webuiUrl" :session-id="sessionId"
+        :ended="ended" @retry="refreshWebUI"
       />
-      <!-- 显式进入 ?view=webplane 但不可用时的降级提示 -->
-      <div
-        v-else
-        class="webplane-unavailable-card"
-        role="alert"
-        data-testid="webplane-unavailable"
-      >
-        <strong>Web 会话平面当前不可用</strong>
-        <span>pi webui 服务未就绪或未安装对应插件。</span>
-        <button type="button" class="fallback-btn" @click="switchToTerminal">
-          切换至终端仿真
-        </button>
+      <div v-else-if="ended" class="webplane-unavailable-card" role="status" data-testid="webplane-ended">
+        <strong>会话已结束</strong>
+        <button type="button" class="fallback-btn" @click="router.replace({ name: 'lobby' })">返回大厅</button>
+      </div>
+      <div v-else-if="webuiState === 'probing'" class="webplane-probing" role="status" data-testid="webplane-probing">
+        <div class="webplane-spinner" aria-hidden="true" />
+        <span>正在连接会话网页…</span>
+      </div>
+      <div v-else class="webplane-unavailable-card" role="status" data-testid="webplane-unavailable">
+        <strong>会话网页暂不可用</strong>
+        <span v-if="store.detail.cliType === 'pi'">请确认桌面端已为此会话加载 amagi-pi 插件。</span>
+        <span v-else-if="store.detail.cliType === 'claudecode'">请确认桌面端已为此会话启用 Claude Code Web 视图。</span>
+        <button type="button" class="fallback-btn" @click="refreshWebUI">重新连接</button>
       </div>
     </template>
-
-    <!-- Composer：两面同一组件/同一 store 过滤路径；terminalMode 激活 KeyTray；
-         Web 会话平面内隐藏外层 ComposerBar 与 KeyTray（页面自带输入台，避免双输入台） -->
-    <ComposerBar
-      v-if="activeView !== 'webplane'"
-      :draft="store.draft"
-      :sending="store.sending"
-      :stopping="store.stopping"
-      :can-write="store.canWrite"
-      :can-control="store.control.state === 'you'"
-      :block-reason="store.writeBlockReason"
-      :history="store.commandHistory"
-      :outbox="store.outboxView"
-      :terminal-mode="activeView === 'terminal'"
-      @update:draft="(v: string) => (store.draft = v)"
-      @send="store.sendDraft()"
-      @stop="stopConfirmOpen = true"
-      @reuse="(t: string) => store.reuseCommand(t)"
-      @special-key="(seq: string) => store.sendRaw(seq)"
-    />
 
     <!-- 停止运行确认（PG-06 复用 M2-B ConfirmDialog） -->
     <ConfirmDialog
@@ -574,6 +210,31 @@ function jumpToGap(): void {
   </div>
 </template>
 
+<style>
+/* 会话阅读页与其确认弹层共用深色面板。 */
+:root:has(.workspace-page) {
+  /* The sandboxed pages supply their own dark palette and transparent canvas.
+     Chromium requires matching document color schemes for that transparency. */
+  color-scheme: normal;
+  --VT-canvas: #0c0d0f;
+  --VT-surface: #202124;
+  --VT-surface-raised: #2a2c30;
+  --VT-border: #373a3e;
+  --VT-border-strong: #797d84;
+  --VT-text: #f1f2f3;
+  --VT-text-secondary: #a6aab1;
+  --VT-text-disabled: #858990;
+  --VT-secondary: var(--VT-text-secondary);
+  --VT-gap: var(--VT-text-secondary);
+  --VT-accent: #61caff;
+  --VT-accent-strong: #62c9ff;
+  --VT-success: #86d2a3;
+  --VT-warning: #e8bb7a;
+  --VT-danger: #ff9995;
+  --VT-control: #8ad8ff;
+}
+</style>
+
 <style scoped>
 .workspace-page {
   display: flex;
@@ -587,121 +248,94 @@ function jumpToGap(): void {
 }
 
 .workspace-header {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
-  /* M4-A safe-area：顶部刘海 + 横屏左右 */
-  padding-top: calc(8px + env(safe-area-inset-top, 0px));
-  padding-left: calc(12px + env(safe-area-inset-left, 0px));
-  padding-right: calc(12px + env(safe-area-inset-right, 0px));
+  padding: calc(6px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) 6px calc(12px + env(safe-area-inset-left, 0px));
 }
-
-.back-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  min-height: 44px;
-  padding: 0 12px 0 6px;
-  border: 1px solid var(--VT-border-strong);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--VT-text);
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.back-btn:focus-visible {
-  outline: 2px solid var(--VT-accent);
-  outline-offset: 2px;
-}
-
-@media (hover: hover) {
-  .back-btn:hover {
-    background: var(--VT-surface-raised);
-  }
-}
-
-.workspace-title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 17px;
-  font-weight: 700;
-}
-
-.title-text {
-  min-width: 0;
+.heading { flex: 1; min-width: 0; }
+.workspace-title, .session-context, .state-indicator {
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
-
-.menu-wrap {
-  position: relative;
-  flex-shrink: 0;
-}
-
-.menu-btn {
-  display: inline-flex;
+.workspace-title { font-size: 16px; font-weight: 650; line-height: 1.4; }
+.session-meta {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
-  border: 1px solid var(--VT-border-strong);
-  border-radius: 8px;
-  background: transparent;
+  gap: 6px;
+  height: 18px;
+  color: var(--VT-text-secondary);
+  font-size: 12px;
+}
+.session-meta { overflow: hidden; }
+.session-meta > span { white-space: nowrap; }
+.session-context { flex: 1; min-width: 0; }
+.state-indicator { min-width: 0; max-width: 75%; }
+.state-indicator[data-tone="warning"] { color: var(--VT-warning); }
+.state-indicator[data-tone="danger"] { color: var(--VT-danger); }
+.session-context:not(:empty)::before { content: '· '; }
+
+.back-btn, .menu-btn, .sheet-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--VT-border);
+  background: var(--VT-surface);
   color: var(--VT-text);
   cursor: pointer;
 }
-
-.menu-btn:focus-visible {
-  outline: 2px solid var(--VT-accent);
-  outline-offset: 2px;
-}
-
 .menu-panel {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 4px);
-  z-index: 20;
-  min-width: 200px;
-  padding: 6px;
-  background: var(--VT-surface);
+  min-height: 44px;
+  position: fixed;
+  inset: auto 0 0;
+  margin: 0 auto;
+  width: min(100%, 480px);
+  max-width: 100%;
+  max-height: min(85dvh, calc(var(--vvh, 100dvh) - 12px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--VT-border);
-  border-radius: 10px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  border-radius: 24px 24px 0 0;
+  color: var(--VT-text);
+  background: var(--VT-surface);
 }
-
+.menu-panel::backdrop { background: rgb(0 0 0 / 58%); }
+.sheet-body {
+  padding: 4px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+.sheet-body::before {
+  display: block;
+  content: '';
+  margin: 4px auto;
+  width: 36px;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--VT-border-strong);
+}
+.sheet-head { display: flex; align-items: center; justify-content: space-between; }
+.sheet-head h2 { font-size: 17px; }
+.sheet-close { background: transparent; border: 0; font-size: 24px; }
 .menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   width: 100%;
   min-height: 44px;
-  padding: 6px 10px;
-  border: none;
-  border-radius: 8px;
+  padding: 8px 14px;
+  border: 0;
   background: transparent;
   color: var(--VT-text);
-  font-size: 14px;
   text-align: left;
   cursor: pointer;
 }
-
-@media (hover: hover) {
-  .menu-item:hover {
-    background: var(--VT-surface-raised);
-  }
-}
-
-.menu-item:focus-visible {
-  outline: 2px solid var(--VT-accent);
-  outline-offset: 2px;
-}
-
+.menu-item + .menu-item { border-top: 1px solid var(--VT-border); }
+.menu-item::after { content: '›'; color: var(--VT-text-secondary); }
+.menu-item:focus-visible { outline-offset: -3px; }
 .banner {
   display: flex;
   align-items: center;
@@ -767,61 +401,6 @@ function jumpToGap(): void {
 .banner-action:focus-visible {
   outline: 2px solid var(--VT-accent);
   outline-offset: 2px;
-}
-
-/* PG-04 诊断视图身份标识与返回入口 */
-.back-btn--primary {
-  background: var(--VT-accent-strong);
-  border-color: var(--VT-accent-strong);
-  color: var(--VT-canvas);
-}
-
-@media (hover: hover) {
-  .back-btn--primary:hover {
-    background: var(--VT-accent-strong);
-    opacity: 0.92;
-  }
-}
-
-.diagnostic-badge {
-  display: inline-block;
-  flex-shrink: 0;
-  padding: 2px 8px;
-  border: 1px solid var(--VT-accent-strong);
-  border-radius: 999px;
-  color: var(--VT-accent-strong);
-  font-size: 11px;
-  font-weight: 600;
-  vertical-align: middle;
-}
-
-.tui-cli-badge {
-  display: inline-block;
-  flex-shrink: 0;
-  padding: 2px 8px;
-  border: 1px solid var(--VT-accent-strong);
-  border-radius: 999px;
-  color: var(--VT-accent-strong);
-  font-size: 11px;
-  font-weight: 600;
-  vertical-align: middle;
-}
-
-.webplane-badge {
-  display: inline-block;
-  flex-shrink: 0;
-  padding: 2px 8px;
-  border: 1px solid var(--VT-control);
-  border-radius: 999px;
-  color: var(--VT-control);
-  font-size: 11px;
-  font-weight: 600;
-  vertical-align: middle;
-}
-
-.webplane-control-hint {
-  /* 引导条与 iframe 之间收紧间距，内容区让位输入台；左右沿用 banner safe-area */
-  margin-bottom: 0;
 }
 
 .webplane-probing {
@@ -900,54 +479,7 @@ function jumpToGap(): void {
   outline-offset: 2px;
 }
 
-/* M4-R1：超窄逻辑视口（≤240px，含 200% 缩放等效 180px）header 防裁切。
-   实测（谛听 M4-006 补全覆盖后浮出）：诊断面 back-btn「返回主阅读面」自然宽
-   ~126px + menu-btn 44px 在 180px 下溢出右缘 18px——flex 溢出被裁不产生文档
-   级横向滚动，scrollWidth 检测为盲。优先级：返回动作 > 菜单 > 标题；诊断身份
-   由主色返回钮与菜单项承担，badge 让位隐藏；btn-label ellipsis 保底。 */
-@media (max-width: 240px) {
-  .workspace-header {
-    gap: 6px;
-    padding-left: calc(8px + env(safe-area-inset-left, 0px));
-    padding-right: calc(8px + env(safe-area-inset-right, 0px));
-  }
-  .back-btn {
-    flex-shrink: 1;
-    min-width: 44px;
-    overflow: hidden;
-  }
-  .back-btn .btn-label {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .diagnostic-badge,
-  .tui-cli-badge,
-  .webplane-badge {
-    display: none;
-  }
-}
-
-/* M4-A 横屏紧凑模式：矮视口（手机横屏 ≤500px）头部/横幅压缩，
-   主阅读面与时间线优先占高；竖屏与桌面不受影响。 */
-@media (orientation: landscape) and (max-height: 500px) {
-  .workspace-header {
-    padding-top: calc(4px + env(safe-area-inset-top, 0px));
-    padding-bottom: 4px;
-  }
-  .back-btn {
-    min-height: 44px;
-    padding-top: 0;
-    padding-bottom: 0;
-  }
-  .workspace-title {
-    font-size: 15px;
-  }
-  .banner {
-    margin-top: 4px;
-    margin-bottom: 4px;
-    padding: 6px 12px;
-  }
+@media (max-width: 260px) {
+  .workspace-header { gap: 2px; padding-inline: 2px; }
 }
 </style>

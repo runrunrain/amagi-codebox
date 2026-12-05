@@ -51,7 +51,7 @@ func resolveExecutable(commandName string) resolveResult {
 		if source == "ambient-path" && !systemPATHOk {
 			pathState = PathStateCodeboxPATH
 		}
-		if source == "app-bundle" {
+		if source == "app-bundle" && (!systemPATHOk || !sameNormalizedPath(pathFromLookPath, resolved.Path)) {
 			pathState = PathStateOutsidePATH
 		}
 		return resolveResult{
@@ -176,6 +176,8 @@ func cliCommandNamesForTool(tool CLITool) []string {
 		return []string{"codex"}
 	case ToolPi:
 		return []string{"pi"}
+	case ToolAgy:
+		return []string{"agy"}
 	default:
 		return nil
 	}

@@ -56,7 +56,7 @@
  * ---------------------------------------------------------------------------
  */
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse as parseSfc } from '@vue/compiler-sfc'
 import { baseParse } from '@vue/compiler-dom'
@@ -303,7 +303,7 @@ const all = []
 const crossErrors = []
 for (const file of files) {
   const content = readFileSync(file, 'utf8')
-  const rel = relative(ROOT, file)
+  const rel = relative(ROOT, file).split(sep).join('/')
   const { descriptor, errors } = parseSfc(content, { filename: rel })
   if (errors.length > 0) {
     crossErrors.push(`${rel}: compiler-sfc 解析错误 ${errors.map((e) => e.message).join('; ')}`)

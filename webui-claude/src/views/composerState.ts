@@ -99,6 +99,7 @@ export interface ComposerDeps {
    */
   busy(): boolean
   ended(): boolean
+  bracketedPaste?(): boolean
   /** 聚焦输入框（宿主桥插入后调用）。 */
   focusInput(): void
   /** 草稿同步；缺省按同一 transport/loc/token 构造（测试可注入）。 */
@@ -123,6 +124,7 @@ export interface Composer {
   insertText(text: string): void
   /** POST /api/input {text, submit:true}；成功后清空输入与服务端草稿。 */
   submit(): Promise<void>
+  sendKey(text: string): Promise<boolean>
   /** POST /api/interrupt {}（仅 busy 态）。 */
   interrupt(): Promise<void>
   /** 挂载恢复草稿；恢复期间用户已编辑则放弃覆盖。 */
@@ -137,6 +139,8 @@ export function createComposer(deps: ComposerDeps): Composer {
 
   // 草稿恢复竞态守卫：GET 在途时用户已动过输入框，则不拿旧草稿覆盖。
   let touched = false
+  let disposed = false
+  let writes = Promise.resolve()
 
   const st = reactive({
     text: '',
@@ -156,14 +160,17 @@ export function createComposer(deps: ComposerDeps): Composer {
   const errorText = computed(() => (st.error === null ? null : sendErrorText(st.error)))
 
   function post(path: string, body: unknown): Promise<JsonResponse> {
-    return deps.transport.fetchJson(base.api(path), {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${deps.token()}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(body),
+    const token = deps.token()
+    const write = writes.then(() => {
+      if (disposed || deps.ended() || token !== deps.token()) throw new Error('Session changed')
+      return deps.transport.fetchJson(base.api(path), {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
     })
+    writes = write.then(() => {}, () => {})
+    return write
   }
 
   function setText(next: string): void {
@@ -212,12 +219,15 @@ export function createComposer(deps: ComposerDeps): Composer {
     async submit(): Promise<void> {
       if (!canSubmit.value) return
       st.sending = true
+      const text = st.text
       try {
-        const res = await post('api/input', { text: st.text, submit: true })
+        const res = await post('api/input', { text, submit: true, bracketedPaste: deps.bracketedPaste?.() || undefined })
         if (res.status === 200) {
-          st.text = ''
+          if (st.text === text) {
+            st.text = ''
+            draft.schedule('')
+          }
           st.error = null
-          draft.schedule('') // 空串即清除服务端草稿
           return
         }
         st.error = classifySendError(res)
@@ -225,6 +235,18 @@ export function createComposer(deps: ComposerDeps): Composer {
         st.error = 'other' // 网络异常：文本保留，可重试
       } finally {
         st.sending = false
+      }
+    },
+
+    async sendKey(text: string): Promise<boolean> {
+      if (deps.ended() || disposed) return false
+      try {
+        const res = await post('api/input', { text, submit: false })
+        st.error = res.status === 200 ? null : classifySendError(res)
+        return res.status === 200
+      } catch {
+        st.error = 'other'
+        return false
       }
     },
 
@@ -248,6 +270,7 @@ export function createComposer(deps: ComposerDeps): Composer {
     },
 
     dispose(): void {
+      disposed = true
       draft.dispose()
     },
   }

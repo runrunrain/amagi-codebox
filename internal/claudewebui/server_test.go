@@ -17,9 +17,56 @@ import (
 	"time"
 
 	"amagi-codebox/internal/appmeta/claude"
+	"amagi-codebox/internal/pty"
 )
 
 const testToken = "0123456789abcdef0123456789abcdef"
+
+func TestTerminalUnavailableWithoutPTY(t *testing.T) {
+	tp := newTestPlane(t, nil)
+	res := doReq(t, "GET", tp.baseURL+"/api/terminal", "", authed(nil))
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatalf("GET /api/terminal without PTY returned %d", res.StatusCode)
+	}
+}
+
+func TestNativeScreenPlane(t *testing.T) {
+	for _, appType := range []string{"codex", "opencode", "agy"} {
+		t.Run(appType, func(t *testing.T) {
+			tp := newTestPlane(t, func(cfg *PlaneConfig) {
+				cfg.AppType = appType
+				cfg.ReadOutput = func(after int64) (pty.OutputWindow, error) {
+					if after != 7 {
+						return pty.OutputWindow{}, fmt.Errorf("unexpected cursor %d", after)
+					}
+					return pty.OutputWindow{V: 1, Cursor: 10, Cols: 80, Rows: 24, Data: []byte("abc")}, nil
+				}
+			})
+			var info infoResponse
+			decodeJSON(t, doReq(t, "GET", tp.baseURL+"/api/info", "", authed(nil)), &info)
+			if info.AppType != appType {
+				t.Fatalf("wrong harness: %s", info.AppType)
+			}
+			url := tp.baseURL + "/api/terminal?after=7"
+			if res := doReq(t, "GET", url, "", nil); res.StatusCode != http.StatusUnauthorized {
+				t.Fatalf("unauthenticated screen read: %d", res.StatusCode)
+			}
+			var frame pty.OutputWindow
+			decodeJSON(t, doReq(t, "GET", url, "", authed(nil)), &frame)
+			if frame.Cursor != 10 || string(frame.Data) != "abc" {
+				t.Fatalf("wrong output: %+v", frame)
+			}
+			res := postInput(t, tp, `{"text":"\u001b[A","submit":false}`, nil)
+			if res.StatusCode != http.StatusOK || lastWrite(t, tp.input).data != "\x1b[A" {
+				t.Fatal("native selection key was not preserved")
+			}
+			res = postInput(t, tp, `{"text":"first\nsecond","submit":true,"bracketedPaste":true}`, nil)
+			if res.StatusCode != http.StatusOK || lastWrite(t, tp.input).data != "\x1b[200~first\nsecond\x1b[201~\r" {
+				t.Fatal("multiline paste and its submission must remain a single ordered input")
+			}
+		})
+	}
+}
 
 // testPlane 是一个已启动的真实 plane（Manager 落临时目录日志）。
 type testPlane struct {

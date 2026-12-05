@@ -53,7 +53,8 @@ type launchExecutorDeps struct {
 	// claudeWebUI 是 remote 创建/重启 embedded claude 会话的 Web 平面接线
 	//（claude-webui design §5.4）。nil = 未接线（测试），claude 会话照常
 	// 启动、只是 commit 后不起数据面 server 也不注册 tracker（平面 unknown）。
-	claudeWebUI claudeWebUILaunchPlane
+	claudeWebUI   claudeWebUILaunchPlane
+	terminalWebUI func(string, session.AppType, int)
 	// claudePlaneLog 是 claude Web 平面链路的可选日志接缝（nil 安全）：端口/
 	// token 预分配失败与数据面 Start 失败均「仅记日志不阻断启动」，executor
 	// 不直接持有 logging.Service（对齐 supplyLog 的窄接缝纪律）。
@@ -1039,7 +1040,8 @@ func effectHasPartialOwnership(effect launchplan.PreparedEffect) bool {
 }
 
 // commitWebUIPlane 在启动 commit 后发布 Web 平面（Abort 路径不会调用本
-// 方法，零调用零残留）。两分支按 AppType 互斥：
+// 方法，零调用零残留）。按 AppType 选择数据源：
+//   - codex/opencode/agy：为已提交的 PTY 启动原生终端网页。
 //   - pi（remote-webui-plane，对齐桌面 LaunchPiSession）：PTY 启动成功后
 //     RegisterSession，供 /session/{id}/webui 探测与 /webui/{sid} 反向代理
 //     消费；注入失败（port=0/token=""）仍注册——走注册表回退发现。
@@ -1049,6 +1051,13 @@ func effectHasPartialOwnership(effect launchplan.PreparedEffect) bool {
 //     对齐桌面 §5.3-2 降级）→ RegisterTracker（注册端口用 Start 返回的
 //     boundPort）。
 func (e *ptyStartEffect) commitWebUIPlane() {
+	switch appType := session.AppType(e.spec.AppType); appType {
+	case session.AppTypeCodex, session.AppTypeOpenCode, session.AppTypeAgy:
+		if e.deps.terminalWebUI != nil && e.start.PID > 0 {
+			e.deps.terminalWebUI(e.sessionID, appType, e.start.PID)
+		}
+		return
+	}
 	if e.claudePlane != nil && e.deps.claudeWebUI != nil && e.start.PID > 0 {
 		e.deps.claudeWebUI.RecordClaudeSessionID(e.sessionID, e.claudePlane.claudeSessionID)
 		boundPort, err := e.deps.claudeWebUI.Start(claudewebui.PlaneConfig{

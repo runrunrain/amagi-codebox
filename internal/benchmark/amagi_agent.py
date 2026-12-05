@@ -4,7 +4,22 @@ from pathlib import Path
 from harbor.agents.installed.pi import Pi
 
 
-class AmagiPi(Pi):
+class CachedPi(Pi):
+    async def install(self, environment):
+        probe = await environment.exec(
+            command="export PATH=/opt/codebox-pi/bin:$PATH; test -x /opt/codebox-pi/bin/node && pi --version",
+        )
+        if probe.return_code != 0 or (probe.stdout or "").strip() != self._version or self.mcp_servers:
+            await super().install(environment)
+            return
+        # Harbor's Pi adapter sources this file before each command.
+        await self.exec_as_agent(environment, """
+            mkdir -p "$HOME/.nvm"
+            printf '%s\\n' 'export PATH=/opt/codebox-pi/bin:$PATH' >> "$HOME/.nvm/nvm.sh"
+        """)
+
+
+class AmagiPi(CachedPi):
     @staticmethod
     def name():
         return "amagi-pi"
@@ -23,7 +38,7 @@ class AmagiPi(Pi):
             mkdir -p "$dir"
             tar xzf /tmp/codebox-amagi.tar.gz -C "$dir"
             cd "$dir"
-            npm ci --omit=dev
+            npm ci --omit=dev --no-audit --no-fund
             for agent_dir in "$HOME/.pi/agent" /tmp/harbor-pi-agent; do
                 mkdir -p "$agent_dir"
                 PI_CODING_AGENT_DIR="$agent_dir" pi install "$dir"

@@ -446,6 +446,12 @@ export function SessionListDirectories(arg1:string,arg2:string):Promise<string>;
 
 export function SetAgentCLIEnabled(arg1:boolean):Promise<void>;
 
+export function SetBenchmarkContainerProxy(arg1:string):Promise<string>;
+
+export function SetBenchmarkRegistryMirror(arg1:string):Promise<string>;
+
+export function SetBenchmarkRegistryProxy(arg1:string):Promise<string>;
+
 export function SetClaudeAccountRotation(arg1:boolean,arg2:number,arg3:string):Promise<void>;
 
 export function SetEnvVar(arg1:string,arg2:string):Promise<void>;

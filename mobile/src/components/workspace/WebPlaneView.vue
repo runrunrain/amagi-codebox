@@ -1,16 +1,16 @@
 <script setup lang="ts">
 /**
- * WebPlaneView — pi/agy Web 会话平面 iframe 宿主视图（C2/C4）
+ * WebPlaneView — Harness Web 会话平面 iframe 宿主视图（C2/C4）
  * ---------------------------------------------------------------------------
  * 权威依据：冻结契约 C1/C2/C4；参考桌面 WebPlaneHost.vue。
  *
  * 核心特征：
- *   · iframe 嵌入经 remote server 代理的 pi webui 页面；
+ *   · iframe 嵌入经 remote server 代理的 Harness 网页；
  *   · sandbox="allow-scripts allow-forms"（同桌面端，不放行 allow-same-origin，
  *     opaque origin 跨源隔离是安全设计属性；allow-forms 放行内置输入台提交）；
  *   · Phase 状态机：loading → loaded | error；
  *   · 10s 看门狗超时兜底：移动端/网络拒连时如实进入 error 态，不无限转圈；
- *   · 会话结束态（ended）：保留最后画面 + 浮动 bar 提示「会话已结束」与切回动作；
+ *   · 会话结束态（ended）：保留最后画面 + 浮动 bar 提示「会话已结束」；
  *   · open-url 桥：页面内链接经 postMessage 上抛，校验 capability token 后开外链
  *     （跨仓契约 v2.7.4；守卫纯函数在 lib/openUrlBridge，见该文件与实现报告）；
  *   · 视觉适配：VT 语义令牌、safe-area 边距、无障碍可访问名与无障碍反馈。
@@ -35,25 +35,20 @@ const props = withDefaults(
 const emit = defineEmits<{
   error: [sessionId: string];
   retry: [sessionId: string];
-  switchToTerminal: [];
-  switchToTimeline: [];
 }>();
 
 type WebPlanePhase = 'loading' | 'loaded' | 'error';
 
 const phase = ref<WebPlanePhase>('loading');
-// 浅色嵌入变体：移动端是浅色应用（iframe 背后铺 --VT-canvas 浅底），向 pi webui
-// 页面 query 携带 skin=light —— 页面命中后叠加 webui-embedded-light（深色文字+
-// 浅色半透明面板）。老版本 webui（不认识该参数）自然忽略，行为不劣化；
-// fragment 契约（#/t=<token>）不动。插入点在 # 前，避免污染 fragment。
-function withLightSkin(url: string): string {
+// 标明移动端宿主，内置 Web 平面据此压缩重复导航与输入区。
+function withMobileLayout(url: string): string {
   const hashIdx = url.indexOf('#');
   const base = hashIdx === -1 ? url : url.slice(0, hashIdx);
   const hash = hashIdx === -1 ? '' : url.slice(hashIdx);
   const sep = base.includes('?') ? '&' : '?';
-  return `${base}${sep}skin=light${hash}`;
+  return `${base}${sep}layout=mobile${hash}`;
 }
-const frameSrc = ref(withLightSkin(props.url));
+const frameSrc = ref(withMobileLayout(props.url));
 const frameKey = ref(0);
 
 /**
@@ -102,22 +97,18 @@ function onFrameError(): void {
 
 function handleRetry(): void {
   emit('retry', props.sessionId);
-  if (frameSrc.value === withLightSkin(props.url)) {
+  if (frameSrc.value === withMobileLayout(props.url)) {
     phase.value = 'loading';
     frameKey.value++;
     armWatchdog();
   }
 }
 
-function onSwitchToTerminal(): void {
-  emit('switchToTerminal');
-}
-
 watch(
   () => props.url,
   (newUrl) => {
     if (!newUrl) return;
-    frameSrc.value = withLightSkin(newUrl);
+    frameSrc.value = withMobileLayout(newUrl);
     phase.value = 'loading';
     frameKey.value++;
     armWatchdog();
@@ -142,6 +133,7 @@ onBeforeUnmount(() => {
     <iframe
       v-if="frameSrc"
       :key="frameKey"
+      :inert="ended"
       class="web-plane-frame"
       :src="frameSrc"
       sandbox="allow-scripts allow-forms"
@@ -153,7 +145,7 @@ onBeforeUnmount(() => {
 
     <!-- 加载中遮罩 -->
     <div
-      v-if="phase === 'loading'"
+      v-if="!ended && phase === 'loading'"
       class="plane-overlay"
       role="status"
       data-testid="webplane-loading"
@@ -164,7 +156,7 @@ onBeforeUnmount(() => {
 
     <!-- 加载失败遮罩 -->
     <div
-      v-else-if="phase === 'error'"
+      v-else-if="!ended && phase === 'error'"
       class="plane-overlay plane-overlay--error"
       role="alert"
       data-testid="webplane-error"
@@ -177,7 +169,7 @@ onBeforeUnmount(() => {
         </svg>
       </div>
       <strong class="plane-error-title">Web 会话平面加载失败</strong>
-      <span class="plane-error-desc">pi webui 服务不可达或页面加载超时</span>
+      <span class="plane-error-desc">会话网页服务不可达或页面加载超时</span>
       <div class="plane-error-actions">
         <button
           type="button"
@@ -185,13 +177,6 @@ onBeforeUnmount(() => {
           @click="handleRetry"
         >
           重试
-        </button>
-        <button
-          type="button"
-          class="plane-btn"
-          @click="onSwitchToTerminal"
-        >
-          切回终端
         </button>
       </div>
     </div>
@@ -204,13 +189,6 @@ onBeforeUnmount(() => {
       data-testid="webplane-ended-bar"
     >
       <span class="ended-badge">会话已结束</span>
-      <button
-        type="button"
-        class="plane-btn-sm"
-        @click="onSwitchToTerminal"
-      >
-        切回终端
-      </button>
     </div>
   </div>
 </template>
@@ -228,12 +206,15 @@ onBeforeUnmount(() => {
 }
 
 .web-plane-frame {
+  /* The embedded amagi-pi document uses the browser's default color scheme.
+     Match it at the frame boundary so Chromium paints its transparent canvas. */
+  color-scheme: normal;
   flex: 1;
   width: 100%;
   height: 100%;
   min-height: 0;
   border: none;
-  background: transparent;
+  background: var(--VT-canvas);
 }
 
 .plane-overlay {
@@ -318,7 +299,7 @@ onBeforeUnmount(() => {
 .plane-btn--primary {
   background: var(--VT-accent);
   border-color: var(--VT-accent-strong);
-  color: #FFFFFF;
+  color: var(--VT-canvas);
 }
 
 .plane-ended-bar {
@@ -343,21 +324,6 @@ onBeforeUnmount(() => {
   color: var(--VT-text-secondary);
 }
 
-.plane-btn-sm {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 32px;
-  padding: 0 10px;
-  font-size: 12px;
-  font-weight: 600;
-  border-radius: 6px;
-  border: 1px solid var(--VT-border-strong);
-  background: var(--VT-surface);
-  color: var(--VT-text);
-  cursor: pointer;
-  touch-action: manipulation;
-}
 
 @media (prefers-reduced-motion: reduce) {
   .plane-spinner {

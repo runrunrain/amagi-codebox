@@ -160,6 +160,7 @@ describe('composer 状态机三态', () => {
     composer.setText('hi')
     const p1 = composer.submit()
     const p2 = composer.submit()
+    await Promise.resolve()
     expect(transport.posts()).toHaveLength(1)
     resolveInput(OK)
     await Promise.all([p1, p2])
@@ -172,6 +173,28 @@ describe('composer 状态机三态', () => {
 // ---------------------------------------------------------------------------
 
 describe('composer 提交字节流', () => {
+  it('orders terminal keys and multiline submissions and preserves newly typed drafts', async () => {
+    const { composer, transport } = makeComposer({ bracketedPaste: () => true })
+    let release!: (r: JsonResponse) => void
+    transport.handler = () => new Promise(resolve => { release = resolve })
+    const first = composer.sendKey('/')
+    composer.setText('first\nsecond')
+    const submit = composer.submit()
+    composer.setText('next')
+    const enter = composer.sendKey('\r')
+    await Promise.resolve()
+    expect(transport.posts()).toHaveLength(1)
+    transport.handler = () => OK
+    release(OK)
+    await Promise.all([first, submit, enter])
+    expect(transport.posts().map(post => JSON.parse(post.init!.body!))).toEqual([
+      { text: '/', submit: false },
+      { text: 'first\nsecond', submit: true, bracketedPaste: true },
+      { text: '\r', submit: false },
+    ])
+    expect(composer.text).toBe('next')
+  })
+
   it('桌面形态：POST /api/input，Bearer + 精确 JSON 体（submit 键由服务端追加 \\r）', async () => {
     const { composer, transport } = makeComposer()
     composer.setText('你好，claude')

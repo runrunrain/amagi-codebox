@@ -27,7 +27,7 @@ function fmt(n: number): string {
   flex-wrap: wrap;
   gap: 4px 12px;
   font-size: 11px;
-  color: var(--plane-text-dim);
+  color: var(--secondary);
   font-family: var(--mono);
 }
 </style>

@@ -22,9 +22,48 @@ import (
 	"amagi-codebox/internal/appmeta/claude"
 	"amagi-codebox/internal/claudewebui"
 	"amagi-codebox/internal/platform"
+	"amagi-codebox/internal/pty"
 	"amagi-codebox/internal/remote"
 	"amagi-codebox/internal/remote/contract"
+	"amagi-codebox/internal/session"
+	"amagi-codebox/internal/webui"
 )
+
+// startTerminalWebPlane is shared by desktop launches and committed remote
+// creates/restarts. The native screen comes from this PTY, including WSL PTYs.
+func (a *App) startTerminalWebPlane(sessionID string, appType session.AppType, pid int) {
+	if a.Pty == nil || a.WebUI == nil || a.ClaudeWebUI == nil || a.Sessions == nil {
+		return
+	}
+	a.terminalPlaneMu.Lock()
+	defer a.terminalPlaneMu.Unlock()
+	sess, err := a.Sessions.Get(sessionID)
+	if err != nil || sess.Status != session.StatusRunning || sess.PID != pid {
+		return // A short-lived or superseded run may exit before publication.
+	}
+	if err := a.openTerminalWebPlane(sessionID, appType, pid); err != nil && a.Log != nil {
+		a.Log.Warn("webui", "会话网页启动失败", err.Error())
+	}
+}
+
+func (a *App) openTerminalWebPlane(sessionID string, appType session.AppType, pid int) error {
+	read, err := a.Pty.BindOutputReader(sessionID)
+	if err != nil {
+		return err
+	}
+	token, err := webui.GenerateToken()
+	if err != nil {
+		return err
+	}
+	port, err := a.ClaudeWebUI.Start(claudewebui.PlaneConfig{
+		SessionID: sessionID, AppType: string(appType), PID: pid, Token: token, ReadOutput: read,
+	}, appClaudeInputPort{a: a})
+	if err != nil {
+		return err
+	}
+	a.WebUI.RegisterSession(sessionID, pid, port, token)
+	return nil
+}
 
 // startClaudeWebPlane 为一个 embedded claude 会话启动 Web 平面（LaunchSession
 // 在 SetPID 之后调用，design §5.3-2）。port/token 是启动前预分配的材料（见
@@ -65,7 +104,12 @@ func (a *App) startClaudeWebPlane(sessionID, claudeSID string, spec platform.Res
 		transcriptRoot = root
 	}
 
+	var menuOutput pty.OutputReader
+	if a.Pty != nil {
+		menuOutput, _ = a.Pty.BindOutputReader(sessionID)
+	}
 	boundPort, err := a.ClaudeWebUI.Start(claudewebui.PlaneConfig{
+		ReadOutput:      menuOutput,
 		SessionID:       sessionID,
 		ClaudeSessionID: claudeSID,
 		WorkDir:         spec.WorkDir,
@@ -90,6 +134,23 @@ func (a *App) startClaudeWebPlane(sessionID, claudeSID string, spec platform.Res
 // 退出 goroutine app.go:4025）。用于 PTY 退出 goroutine、removeWebUITracker、
 // SetRunTerminalCleanup 与 SetPostRemoveCleanup 四处收尾点。
 func (a *App) stopClaudeWebPlane(sessionID string) {
+	a.terminalPlaneMu.Lock()
+	defer a.terminalPlaneMu.Unlock()
+	a.stopWebPlaneLocked(sessionID)
+}
+
+func (a *App) stopWebPlaneForRun(sessionID string, runEpoch uint64) {
+	a.terminalPlaneMu.Lock()
+	defer a.terminalPlaneMu.Unlock()
+	// A restart can commit and publish its listener after the old exit was
+	// observed but before its cleanup callback gets scheduled.
+	snap, err := a.Sessions.LifecycleSnapshotByID(sessionID)
+	if err == nil && snap.Revisions.Run == runEpoch {
+		a.stopWebPlaneLocked(sessionID)
+	}
+}
+
+func (a *App) stopWebPlaneLocked(sessionID string) {
 	if a.ClaudeWebUI != nil {
 		a.ClaudeWebUI.Stop(sessionID)
 	}

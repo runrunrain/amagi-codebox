@@ -1,339 +1,90 @@
-// e2e/workspace-real.spec.ts — M2-INT PG-03 真服务器全链 E2E（Chromium-only，无 route mock）
-// ---------------------------------------------------------------------------
-// 与 workspace-pg03.spec.ts（Playwright routeWebSocket 全 mock）的区别：
-//   本 spec **不注册任何 page.route**，REST/WS 全部由 e2e/harness/remote-server
-//   拉起的真实 Go Server 应答。M2-INT harness 已装配真实 RemoteSessionAdapter
-//   （ControlRuntime/Catalog/Streams/Journal + 真实 gate），故 v1 session REST
-//   index 2-9 + /ws/v1 全激活。页面从真服务器同源伺服（mobile/dist），Cookie /
-//   Origin / Host / WS 升级 / 因果投递全是真实行为。
-//
-// fake CLI 边界（如实声明）：harness 的 resolver/launch seam 指向确定性 fake CLI
-// （不查找真实二进制、不启动真实进程）。会话生命周期（gate/catalog/stream/journal）
-// 与 WS 因果投递链全真实；输出由控制面经真实 SessionStreamStore + SessionEventHub
-// （与生产 H1→pump 同一目的地）注入。真实四类 CLI 本机端到端（真二进制→真 PTY→
-// 完整 run-observation 路径）属 M4/最终验收，本 spec 不伪证。
-//
-// 覆盖：
-//   a. 真实配对 → 大厅真 list（控制面造的会话可见）→ PG-03 attach 真 WS
-//   b. backfill 渲染（attach 前注入的历史帧经真实 replay 窗口）
-//   c. Composer 发 input（真 WS input 帧 → 真 gate DoDevicePTY）
-//   d. fake CLI 回输出（控制面注入 → 真实因果 drain → 七类组件真实帧转化）
-//   e. stop/restart 边界真实渲染
-//   f. 观察者（第二 device）写拒绝 vs 控制者成功对照
-//   g. revoke 后 1008 device_revoked 真实踢出（CG-01 符号）
-//   h. console 无 error + 关键态截图
-// ---------------------------------------------------------------------------
-
-import { expect, test, type Browser, type Page } from '@playwright/test'
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import * as fs from 'node:fs'
-import * as os from 'node:os'
-import * as path from 'node:path'
+import { expect, test } from '@playwright/test'
 import { ERROR_CODE_AUTH_REVOKED } from '../mobile/src/lib/contract'
+import {
+  ctl, enterWorkspace, freshDevicePage, pairBrowser, startHarness, stopHarness, watchConsole,
+  type CreatedSession, type RawIO,
+} from './helpers/harness'
 
-const REPO_ROOT = path.resolve(__dirname, '..')
-const MOBILE_DIST = path.join(REPO_ROOT, 'mobile', 'dist')
-const HARNESS_MODULE = './e2e/harness/remote-server'
-const GUIDE_KEY = 'amagi.pg03.guide.dismissed'
+test.describe('移动工作区与真实远程代理（确定性 Codex 进程夹具）', () => {
+  let harness: Awaited<ReturnType<typeof startHarness>>
 
-interface HarnessInfo {
-  origin: string
-  controlOrigin: string
-}
+  test.beforeEach(async () => { harness = await startHarness({ codexWeb: true }) })
+  test.afterEach(async () => { if (harness) await stopHarness(harness.proc) })
 
-let harnessBinPromise: Promise<string> | null = null
-
-function buildHarness(): Promise<string> {
-  if (!harnessBinPromise) {
-    harnessBinPromise = Promise.resolve().then(() => {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'amagi-e2e-harness-bin-'))
-      const bin = path.join(dir, 'remote-server')
-      execFileSync('go', ['build', '-o', bin, HARNESS_MODULE], { cwd: REPO_ROOT, stdio: 'pipe' })
-      return bin
-    })
-  }
-  return harnessBinPromise
-}
-
-async function startHarness(): Promise<{ proc: ChildProcess; info: HarnessInfo }> {
-  const bin = await buildHarness()
-  const proc = spawn(bin, ['-web-root', MOBILE_DIST], { stdio: ['ignore', 'pipe', 'pipe'] })
-  let stderr = ''
-  proc.stderr?.on('data', (chunk) => {
-    stderr += String(chunk)
+  test('首访能读取既有输出，持续接收更新，并通过 Web 输入写入会话', async ({page}) => {
+    const { info } = harness
+    const created = await ctl<CreatedSession>(info, 'POST', '/control/session', { cliType: 'codex' })
+    const session = '/control/session/' + created.sessionId
+    await ctl(info, 'POST', session + '/output', {text: 'retained output\r\n'})
+    await pairBrowser(page, info, '移动控制器')
+    await enterWorkspace(page, info, created.sessionId, created.title)
+    const frame = page.frameLocator('iframe')
+    const screen = frame.locator('.xterm-accessibility-tree')
+    await expect(screen).toContainText('retained output')
+    await ctl(info, 'POST', session + '/output', {text: 'live output\r\n'})
+    await expect(screen).toContainText('live output')
+    await page.getByRole('button', {name: '接管控制'}).click()
+    const box = frame.getByRole('textbox', {name: '会话输入框'})
+    await box.fill('npm test')
+    await box.press('Enter')
+    await expect(box).toHaveValue('')
+    await expect.poll(async () => (await ctl<RawIO>(info, 'GET', session + '/raw-io')).writeBytes).toBeGreaterThan('npm test'.length)
   })
-  const info = await new Promise<HarnessInfo>((resolve, reject) => {
-    let buf = ''
-    const timer = setTimeout(() => reject(new Error(`harness ready timeout; stderr:\n${stderr}`)), 30_000)
-    proc.on('exit', (code) => {
-      clearTimeout(timer)
-      reject(new Error(`harness exited early (code ${code}); stderr:\n${stderr}`))
-    })
-    proc.stdout?.on('data', (chunk) => {
-      buf += String(chunk)
-      const line = buf.split('\n').find((l) => l.startsWith('HARNESS_READY '))
-      if (line) {
-        clearTimeout(timer)
-        resolve(JSON.parse(line.slice('HARNESS_READY '.length)) as HarnessInfo)
+
+  test('停止并确认后保留最后的会话画面，重新启动后恢复交互', async ({page}) => {
+    const { info } = harness
+    const created = await ctl<CreatedSession>(info, 'POST', '/control/session', {cliType:'codex'})
+    await pairBrowser(page, info, '移动重启设备')
+    await enterWorkspace(page, info, created.sessionId, created.title)
+    await page.getByRole('button', {name: '接管控制'}).click()
+    await page.getByRole('button', {name: '更多操作'}).click()
+    await page.getByRole('button', {name: '停止运行'}).click()
+    await page.locator('.confirm-dialog').getByRole('button', {name:'停止运行'}).click()
+    await expect(page.getByTestId('webplane-ended-bar')).toBeVisible()
+    await expect(page.getByTestId('webplane-frame')).toHaveAttribute('inert', '')
+    const restart = await page.evaluate(async id => {
+      const response = await fetch('/api/remote/v1/sessions/' + id + '/restart', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({confirm: true}),
+      })
+      return response.status
+    }, created.sessionId)
+    expect(restart).toBe(200)
+    await expect(page.getByTestId('webplane-ended-bar')).toHaveCount(0)
+    await expect(page.frameLocator('iframe').getByRole('textbox', {name:'会话输入框'})).toBeVisible()
+  })
+
+  test('两台已配对设备同时读取输出，只有控制者可以提交输入', async ({browser}) => {
+    const { info } = harness
+    const created = await ctl<CreatedSession>(info, 'POST', '/control/session', {cliType: 'codex'})
+    const session = '/control/session/' + created.sessionId
+    const a = await freshDevicePage(browser)
+    const b = await freshDevicePage(browser)
+    try {
+      await pairBrowser(a, info, '设备 A')
+      await enterWorkspace(a, info, created.sessionId, created.title)
+      await a.getByRole('button', {name:'接管控制'}).click()
+      await expect(a.getByRole('button', {name:'释放控制权'})).toBeVisible()
+      await pairBrowser(b, info, '设备 B')
+      await enterWorkspace(b, info, created.sessionId, created.title)
+      await expect(b.getByTestId('webplane-control-hint')).toContainText('设备 A')
+      const observer = b.frameLocator('iframe')
+      const box = observer.getByRole('textbox', {name:'会话输入框'})
+      await box.fill('blocked')
+      await box.press('Enter')
+      await expect(observer.getByRole('alert')).toBeVisible()
+      await expect(box).toHaveValue('blocked')
+      expect((await ctl<RawIO>(info, 'GET', session + '/raw-io')).writeCount).toBe(0)
+      await ctl(info, 'POST', session + '/output', {text:'shared broadcast'})
+      for (const device of [a,b]) {
+        await expect(device.frameLocator('iframe').locator('.xterm-accessibility-tree')).toContainText('shared broadcast')
       }
-    })
-  })
-  return { proc, info }
-}
-
-async function stopHarness(proc: ChildProcess): Promise<void> {
-  if (proc.exitCode !== null) return
-  proc.kill('SIGTERM')
-  await new Promise<void>((resolve) => {
-    const timer = setTimeout(() => {
-      proc.kill('SIGKILL')
-      resolve()
-    }, 5_000)
-    proc.on('exit', () => {
-      clearTimeout(timer)
-      resolve()
-    })
-  })
-}
-
-/** 控制面调用（测试侧桌面用户/fake-CLI 动作等价物；返回真实服务端投影）。 */
-async function ctl<T = unknown>(
-  info: HarnessInfo,
-  method: 'GET' | 'POST',
-  p: string,
-  body?: unknown,
-): Promise<T> {
-  const res = await fetch(`${info.controlOrigin}${p}`, {
-    method,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  if (!res.ok) {
-    throw new Error(`control ${method} ${p} -> ${res.status}: ${await res.text()}`)
-  }
-  return (await res.json()) as T
-}
-
-interface PairingWindow {
-  generation: number
-  code: string
-  expiresAt: string
-  addressRequired: boolean
-}
-
-interface CreatedSession {
-  sessionId: string
-  title: string
-  state: string
-  cliType: string
-}
-
-function watchConsole(page: Page): string[] {
-  const errors: string[] = []
-  page.on('console', (msg) => {
-    if (msg.type() !== 'error') return
-    if (msg.text().startsWith('Failed to load resource')) return
-    errors.push(msg.text())
-  })
-  page.on('pageerror', (err) => errors.push(String(err)))
-  return errors
-}
-
-async function freshDevicePage(browser: Browser): Promise<Page> {
-  const useOptions = test.info().project.use
-  const context = await browser.newContext({
-    viewport: useOptions.viewport,
-    isMobile: useOptions.isMobile,
-    hasTouch: useOptions.hasTouch,
-  })
-  return context.newPage()
-}
-
-/** 真实配对一台浏览器设备（深链 code + expiresAt），落在大厅。
- * P2-D 夹具迁移：与 e2e/helpers/harness.ts 同步——深链配对码已由产品
- * 自动完成配对（beginAutomaticPairing，v1.3.09 起），「完成配对」点击
- * 不再发生；改为测试侧拦截 pairing/complete 改写设备名（装配缝），
- * 配对 POST 仍全真链。 */
-async function pairBrowser(page: Page, info: HarnessInfo, deviceName: string): Promise<void> {
-  const win = await ctl<PairingWindow>(info, 'POST', '/pairing-window')
-  let rewritten = false
-  await page.route('**/api/remote/v1/pairing/complete', (route) => {
-    const body = route.request().postDataJSON() as { code?: string; deviceName?: string }
-    body.deviceName = deviceName
-    rewritten = true
-    return route.continue({ postData: JSON.stringify(body) })
-  })
-  await page.goto(
-    `${info.origin}/#/connect?code=${encodeURIComponent(win.code)}&expiresAt=${encodeURIComponent(win.expiresAt)}`,
-  )
-  await expect(page).toHaveURL(/#\/lobby$/, { timeout: 15_000 })
-  expect(rewritten).toBe(true)
-}
-
-/** 七类内容转化组件的演示输出（与 workspace-pg03.spec.ts 同源脚本）。 */
-const SEVEN_KINDS: string[] = [
-  'Do you want to run this command?\n❯ 1. Yes\n  2. No\n',
-  'Pick a color scheme:\n1. Solarized\n2. Nord\n',
-  Array.from({ length: 15 }, (_, i) => `build output line ${i + 1}`).join('\n') + '\n',
-  'Bash(npm run build)\n⎿  compiled in 4.2s\n',
-  'Error: ECONNREFUSED 127.0.0.1:3000\n',
-  '⠋ Building project…\n',
-  'plain terminal output line\n',
-]
-
-test.describe('M2-INT PG-03 真服务器全链 E2E', () => {
-  let harness: { proc: ChildProcess; info: HarnessInfo }
-
-  test.beforeEach(async () => {
-    harness = await startHarness()
-  })
-
-  test.afterEach(async () => {
-    await stopHarness(harness.proc)
-  })
-
-  test('a–d. 真配对→真 list→真 WS attach→live 七类组件真实帧转化 + Composer input', async ({
-    page,
-  }, testInfo) => {
-    const consoleErrors = watchConsole(page)
-    await page.addInitScript((key: string) => localStorage.setItem(key, '1'), GUIDE_KEY)
-    const { info } = harness
-
-    // 控制面造会话（真实 REST，走完整 gate/catalog/stream）。此时 stream 为空→
-    // detail.latestSeq=0，首 attach 传 omitted lastSeq（拿全量历史=空）。
-    const created = await ctl<CreatedSession>(info, 'POST', '/control/session', { cliType: 'claudecode' })
-    expect(created.sessionId).toBeTruthy()
-
-    // 真实配对 → 大厅真 list（控制面造的会话可见）。
-    await pairBrowser(page, info, 'E2E 真链·设备A')
-    await expect(page.locator('.session-card', { hasText: created.title })).toBeVisible()
-    await page.locator('.session-card', { hasText: created.title }).click()
-    await expect(page).toHaveURL(new RegExp(`#/workspace/${created.sessionId}$`))
-
-    // 真 WS attach（同源 Cookie 自动携带；真实升级 + 因果 attach）。
-    await expect(page.locator('.workspace-title')).toHaveText(created.title)
-    await expect(page.locator('.status-bar')).toContainText('连接：已连接', { timeout: 8_000 })
-    await expect(page.locator('.status-bar')).toContainText('授权：已授权')
-    await expect(page.locator('.status-bar')).toContainText('会话：运行中')
-    await page.screenshot({ path: 'test-results/ws-real-attached.png', fullPage: false })
-
-    // 获取控制权（真 REST acquire；首 attach 控制=none，须显式获取才能写）。
-    await page.getByRole('button', { name: '获取控制权' }).click()
-    await expect(page.locator('.control-bar')).toContainText('你正在控制')
-
-    // live：attach 后注入七类输出，全部经真实因果 drain（SessionEventHub → 订阅队列 →
-    // socket）。至少权限确认/错误/进度三类真实帧转化 + 其余四类补齐。
-    for (const text of SEVEN_KINDS) {
-      await ctl(info, 'POST', `/control/session/${created.sessionId}/output`, { text })
+    } finally {
+      await Promise.all([a.context().close(), b.context().close()])
     }
-    await expect(page.locator('.prompt-action')).toBeVisible()
-    await expect(page.locator('.prompt-action .prompt-btn')).toHaveCount(2)
-    await expect(page.locator('.option-card')).toBeVisible()
-    await expect(page.locator('.option-card .option-btn')).toHaveCount(2)
-    await expect(page.locator('.fold-block')).toBeVisible()
-    await expect(page.locator('.fold-block .fold-count')).toContainText('15 行')
-    await expect(page.locator('.tool-card')).toBeVisible()
-    await expect(page.locator('.tool-card .tool-title')).toContainText('Bash')
-    await expect(page.locator('.error-card')).toBeVisible()
-    await expect(page.locator('.error-card .error-next')).toContainText('下一步')
-    await expect(page.locator('.progress-card')).toBeVisible()
-    await expect(page.locator('.progress-card .progress-stop')).toHaveText('停止运行')
-    await expect(page.locator('.mono-block').last()).toContainText('plain terminal output line')
-
-    // Composer 发 input（真 WS input 帧 → 真 gate DoDevicePTY）。
-    await page.locator('.composer-input').fill('npm test')
-    await page.locator('.composer-send').click()
-    await expect(page.locator('.user-message')).toContainText('npm test')
-
-    // fake CLI 回输出（控制面注入 → 真实因果 drain → error-card 转化）。
-    await ctl(info, 'POST', `/control/session/${created.sessionId}/output`, {
-      text: 'Error: build failed in 3.1s\n',
-    })
-    await expect(page.locator('.error-card').last()).toContainText('build failed')
-
-    await expect(page.locator('.status-bar')).toContainText('控制：你正在控制')
-    await page.screenshot({ path: 'test-results/ws-real-seven-components.png', fullPage: false })
-    expect(consoleErrors).toEqual([])
-  })
-
-  test('e. stop 真实态切换 + 重启边界真实渲染', async ({ page }, testInfo) => {
-    const consoleErrors = watchConsole(page)
-    await page.addInitScript((key: string) => localStorage.setItem(key, '1'), GUIDE_KEY)
-    const { info } = harness
-
-    const created = await ctl<CreatedSession>(info, 'POST', '/control/session', { cliType: 'claudecode' })
-    await pairBrowser(page, info, 'E2E 边界·设备')
-    await page.locator('.session-card', { hasText: created.title }).click()
-    await expect(page.locator('.status-bar')).toContainText('连接：已连接', { timeout: 8_000 })
-    await expect(page.locator('.status-bar')).toContainText('会话：运行中')
-    // 获取控制权（stop 须控制者）。
-    await page.getByRole('button', { name: '获取控制权' }).click()
-    await expect(page.locator('.control-bar')).toContainText('你正在控制')
-
-    // stop：真 WS 控制者点显式按钮 → PG-06 确认 → 真 REST stop → 真实态切换。
-    await page.locator('.composer-stop').click()
-    const dialog = page.locator('.confirm-dialog')
-    await expect(dialog).toBeVisible()
-    await dialog.getByRole('button', { name: '停止运行' }).click()
-    await expect(page.locator('.status-bar')).toContainText('会话：已停止')
-    await page.screenshot({ path: 'test-results/ws-real-stopped.png', fullPage: false })
-
-    // 重启边界：控制面经真实 M2/H3 路径注入 session.state(restartBoundary) 帧 → 原位渲染。
-    await ctl(info, 'POST', `/control/session/${created.sessionId}/boundary`)
-    const marker = page.locator('.boundary-marker')
-    await expect(marker).toBeVisible()
-    await expect(marker).toContainText('会话已重启')
-    await page.screenshot({ path: 'test-results/ws-real-boundary.png', fullPage: false })
-    expect(consoleErrors).toEqual([])
-  })
-
-  test('f. 观察者（第二 device）写拒绝 vs 控制者成功对照', async ({ browser }, testInfo) => {
-    const { info } = harness
-    const created = await ctl<CreatedSession>(info, 'POST', '/control/session', { cliType: 'claudecode' })
-
-    // 设备 A：配对 → attach → 获取控制权（真 REST acquire）。
-    const pageA = await freshDevicePage(browser)
-    const consoleErrorsA = watchConsole(pageA)
-    await pageA.addInitScript((key: string) => localStorage.setItem(key, '1'), GUIDE_KEY)
-    await pairBrowser(pageA, info, 'E2E 观察·控制者A')
-    await pageA.locator('.session-card', { hasText: created.title }).click()
-    await expect(pageA.locator('.status-bar')).toContainText('连接：已连接', { timeout: 8_000 })
-    await expect(pageA.locator('.control-bar')).toContainText('无人控制')
-    await pageA.getByRole('button', { name: '获取控制权' }).click()
-    await expect(pageA.locator('.control-bar')).toContainText('你正在控制')
-    // 控制者：Composer 可用。
-    await expect(pageA.locator('.composer-input')).toBeEnabled()
-
-    // 设备 B：第二台真实配对设备 → attach → 观察者（控制权在 A）。
-    const pageB = await freshDevicePage(browser)
-    const consoleErrorsB = watchConsole(pageB)
-    await pageB.addInitScript((key: string) => localStorage.setItem(key, '1'), GUIDE_KEY)
-    await pairBrowser(pageB, info, 'E2E 观察·观察者B')
-    await pageB.locator('.session-card', { hasText: created.title }).click()
-    await expect(pageB.locator('.status-bar')).toContainText('连接：已连接', { timeout: 8_000 })
-    // 观察者投影：控制权在 A（other + A 的设备名）。
-    await expect(pageB.locator('.control-bar')).toContainText('控制')
-    await expect(pageB.locator('.composer-input')).toBeDisabled()
-    await expect(pageB.locator('.composer-block-reason')).toContainText('控制权在')
-    await pageB.screenshot({ path: 'test-results/ws-real-observer-disabled.png', fullPage: false })
-
-    // 控制者注入输出 → 观察者也经真实因果订阅收到（两设备同会话广播）。
-    await ctl(info, 'POST', `/control/session/${created.sessionId}/output`, {
-      text: 'Error: shared broadcast\n',
-    })
-    await expect(pageA.locator('.error-card').last()).toContainText('shared broadcast')
-    await expect(pageB.locator('.error-card').last()).toContainText('shared broadcast')
-
-    await pageA.screenshot({ path: 'test-results/ws-real-controller-enabled.png', fullPage: false })
-    expect(consoleErrorsA).toEqual([])
-    expect(consoleErrorsB).toEqual([])
-    await pageA.context().close()
-    await pageB.context().close()
   })
 
   test('g. revoke 后 1008 device_revoked 真实踢出（CG-01 符号）', async ({ page, context }, testInfo) => {
     const consoleErrors = watchConsole(page)
-    await page.addInitScript((key: string) => localStorage.setItem(key, '1'), GUIDE_KEY)
     const { info } = harness
 
     // CG-01 (M-008): capture the REAL WS frames to assert that the typed
@@ -342,6 +93,7 @@ test.describe('M2-INT PG-03 真服务器全链 E2E', () => {
     const wsFramesReceived: { payload: string; at: number }[] = []
     let wsCloseAt = 0
     page.on('websocket', (ws) => {
+      if (new URL(ws.url()).pathname !== '/ws/v1') return
       ws.on('framereceived', (frame) => {
         wsFramesReceived.push({ payload: String(frame.payload), at: Date.now() })
       })
@@ -365,10 +117,9 @@ test.describe('M2-INT PG-03 真服务器全链 E2E', () => {
       }
     })
 
-    const created = await ctl<CreatedSession>(info, 'POST', '/control/session', { cliType: 'claudecode' })
+    const created = await ctl<CreatedSession>(info, 'POST', '/control/session', { cliType: 'codex' })
     await pairBrowser(page, info, 'E2E 撤销·待踢设备')
-    await page.locator('.session-card', { hasText: created.title }).click()
-    await expect(page.locator('.status-bar')).toContainText('连接：已连接', { timeout: 8_000 })
+    await enterWorkspace(page, info, created.sessionId, created.title)
 
     // 控制面撤销该浏览器设备（桌面撤销动作等价物）。
     interface DeviceEntry {

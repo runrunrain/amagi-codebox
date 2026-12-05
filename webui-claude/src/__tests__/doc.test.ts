@@ -4,6 +4,7 @@
  * wireRecord。
  */
 import { describe, expect, it } from 'vitest'
+import { watchEffect, nextTick } from 'vue'
 import type { TranscriptRecord } from '../data/source'
 import { createStreamDoc, type ToolStatus } from '../state/doc'
 
@@ -28,6 +29,16 @@ function statuses(doc: ReturnType<typeof createStreamDoc>): Map<string, ToolStat
 }
 
 describe('uuid 幂等 upsert', () => {
+  it('notifies the Markdown renderer when a record updates in place', async () => {
+    const doc = createStreamDoc()
+    doc.applyRecords([assistantMsg('a', { text: 'partial' })])
+    const texts: (string | undefined)[] = []
+    const stop = watchEffect(() => { texts.push(doc.messages[0].text) })
+    doc.applyRecords([assistantMsg('a', { text: 'completed' })])
+    await nextTick()
+    stop()
+    expect(texts).toEqual(['partial', 'completed'])
+  })
   it('同一记录重复到达不产生重复消息，字段以最新为准', () => {
     const doc = createStreamDoc()
     const rec = userMsg('u1', '第一版')

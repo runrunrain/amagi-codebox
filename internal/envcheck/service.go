@@ -293,6 +293,10 @@ func (s *Service) populateCanInstall(status *CheckStatus) {
 		status.InstallBlockedReason = "请使用 Google Antigravity CLI 官方安装程序"
 		return
 	}
+	if status.Tool == ToolCodex && status.PathSource == "app-bundle" {
+		status.InstallBlockedReason = "此 CLI 随 Codex 桌面端更新"
+		return
+	}
 	npmAvailable, npmResolvedErr := s.ensureNPMAvailabilityCached()
 
 	// Compute per-method install availability for Claude Code.
@@ -434,7 +438,7 @@ func (s *Service) CheckLatestVersion(tool CLITool) (latestVersion string, err er
 }
 
 func (s *Service) enrichWithLatestVersion(status *CheckStatus) {
-	if status == nil || status.Tool == ToolAgy || !status.Installed || strings.TrimSpace(status.Version) == "" {
+	if status == nil || status.Tool == ToolAgy || status.PathSource == "app-bundle" || !status.Installed || strings.TrimSpace(status.Version) == "" {
 		return
 	}
 	latestVersion, err := s.CheckLatestVersion(status.Tool)

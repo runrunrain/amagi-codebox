@@ -987,6 +987,7 @@ func (a *App) LaunchCodexSession(modelName string, providerID string, mode strin
 		}
 		authorityCommitted = true
 		a.Sessions.SetPID(sess.ID, pid)
+		a.startTerminalWebPlane(sess.ID, session.AppTypeCodex, pid)
 		a.Log.Info("session", "Codex PTY进程已启动", fmt.Sprintf("id=%s pid=%d", sess.ID, pid))
 
 		go func(id string) {
@@ -1524,6 +1525,7 @@ func (a *App) LaunchAgySession(modelName, providerID, mode, workDir, shellPath s
 		}
 		authorityCommitted = true
 		a.Sessions.SetPID(sess.ID, pid)
+		a.startTerminalWebPlane(sess.ID, session.AppTypeAgy, pid)
 		a.Log.Info("session", "agy PTY进程已启动", fmt.Sprintf("id=%s pid=%d", sess.ID, pid))
 
 		go func(id string) {
@@ -1823,6 +1825,7 @@ launchCommon:
 		}
 		authorityCommitted = true
 		a.Sessions.SetPID(sess.ID, pid)
+		a.startTerminalWebPlane(sess.ID, session.AppTypeOpenCode, pid)
 		a.Log.Info("session", "OpenCode PTY进程已启动", fmt.Sprintf("id=%s pid=%d", sess.ID, pid))
 
 		go func(id string) {

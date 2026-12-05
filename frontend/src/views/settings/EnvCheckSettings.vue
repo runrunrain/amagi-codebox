@@ -276,7 +276,7 @@
           on acceptance. Claude keeps its per-method uninstall.
         -->
         <AppButton
-          v-if="isAgentCLITool(activeCard.key) && activeCard.status?.installed"
+          v-if="isAgentCLITool(activeCard.key) && activeCard.status?.installed && activeCard.status.pathSource !== 'app-bundle'"
           variant="ghost"
           size="small"
           :disabled="activeCard.isOperating || checking || !!runningOperation || writeBusy"
@@ -288,7 +288,7 @@
 
       <!-- 安装阻断原因：canInstall=false 时完整展示后端 installBlockedReason，
            避免用户对着置灰按钮猜原因。 -->
-      <div v-if="activeCard.installBlockedReason" class="install-blocked-hint">
+      <div v-if="activeCard.installBlockedReason && !(activeCard.key === 'agy' && activeCard.status?.installed)" class="install-blocked-hint">
         {{ activeCard.installBlockedReason }}
       </div>
     </div>
@@ -671,6 +671,7 @@ const activeCard = computed<CardView | null>(() => {
 })
 
 function pathStateLabel(status: envcheck.CheckStatus): string {
+  if (status.pathSource === 'app-bundle') return '桌面端内置 CLI'
   if (status.pathState && PATH_STATE_MAP[status.pathState]) {
     return PATH_STATE_MAP[status.pathState].label
   }
@@ -690,6 +691,7 @@ function installMethodLabel(method: string): string {
 }
 
 function pathStateClass(status: envcheck.CheckStatus): string {
+  if (status.pathSource === 'app-bundle') return 'text-success'
   if (status.pathState && PATH_STATE_MAP[status.pathState]) {
     return PATH_STATE_MAP[status.pathState].cls
   }

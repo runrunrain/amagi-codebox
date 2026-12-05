@@ -3,7 +3,7 @@
  * TimelineView — PG-03 内容转化时间线（§6 Timeline 虚拟滚动组件契约）
  * ---------------------------------------------------------------------------
  * · @tanstack/vue-virtual 虚拟滚动（动态测高 measureElement）；
- * · 七类内容转化组件 + 用户指令（coral 左边条）+ 边界/缺口标记原位渲染；
+ * · 七类内容转化组件 + 用户指令（右侧气泡）+ 边界/缺口标记原位渲染；
  * · 滚动跟随：贴底时自动跟随新输出；离底时显示「新输出」pill（点击回底）；
  * · 应答/停止/补齐/诊断入口事件上行给 store/page，本组件不直接写网络。
  * ---------------------------------------------------------------------------
@@ -142,9 +142,9 @@ function measureRow(el: unknown): void {
         :data-seq="items[vItem.index]?.kind === 'boundary' ? (items[vItem.index] as { seq: number }).seq : undefined"
       >
         <template v-if="items[vItem.index]">
-          <!-- 用户指令：coral 左边条 + outbox 结算 chip（M3-C） -->
+          <!-- 用户指令：右侧气泡 + outbox 结算 chip（M3-C） -->
           <div v-if="items[vItem.index].kind === 'user'" class="user-message">
-            <span class="user-tag">你</span>
+            <span class="sr-only">你</span>
             <span class="user-text">{{ (items[vItem.index] as { text: string }).text }}</span>
             <span
               v-if="deliveryChip(items[vItem.index])"
@@ -219,7 +219,7 @@ function measureRow(el: unknown): void {
   top: 0;
   left: 0;
   width: 100%;
-  padding: 4px 12px;
+  padding: 3px max(18px, env(safe-area-inset-right)) 3px max(18px, env(safe-area-inset-left));
   box-sizing: border-box;
 }
 
@@ -244,58 +244,37 @@ function measureRow(el: unknown): void {
 }
 
 .user-message {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 10px 12px;
-  background: var(--VT-surface);
-  border: 1px solid var(--VT-border);
-  border-left: 4px solid var(--VT-accent);
-  border-radius: 10px;
+  width: fit-content;
+  max-width: 84%;
+  margin: 6px 0 8px auto;
+  padding: 10px 14px;
+  border-radius: 18px 18px 5px 18px;
+  background: #123446;
+  color: #daf2ff;
 }
-
-.user-tag {
-  flex-shrink: 0;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--VT-accent-strong);
-  line-height: 1.5;
-  padding-top: 1px;
-}
-
 .user-text {
-  font-size: 14px;
-  color: var(--VT-text);
+  font-size: 16px;
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
 .user-delivery {
-  flex-shrink: 0;
-  align-self: center;
-  margin-left: auto;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--VT-border);
+  display: block;
+  margin-top: 4px;
+  text-align: right;
   font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
 }
-
 .user-delivery--sending {
-  border-color: var(--VT-warning);
   color: var(--VT-warning);
 }
 
 .user-delivery--settled {
-  border-color: var(--VT-success);
   color: var(--VT-success);
 }
 
 .user-delivery--halted,
 .user-delivery--unknown {
-  border-color: var(--VT-danger);
   color: var(--VT-danger);
 }
 

@@ -144,7 +144,7 @@ function upsertAll(byUuid: Map<string, DocEntry>, doc: StreamDoc, records: Trans
       msg.usage = rec.usage
       existing.rec = rec
     } else {
-      const entry: DocEntry = { msg: toMessage(rec), rec }
+      const entry: DocEntry = { msg: reactive(toMessage(rec)), rec }
       byUuid.set(rec.uuid, entry)
       doc.messages.push(entry.msg)
     }

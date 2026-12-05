@@ -34,12 +34,12 @@ import {
   type CreatedSession,
   type RawIO,
 } from './helpers/harness'
+import { sendProtocolResize } from './helpers/session-protocol'
 import { installWsRelay } from './helpers/network'
 
 type HarnessHandle = Awaited<ReturnType<typeof startHarness>>
 
 const GRACE_SECONDS = 2.5 // 缩短 grace 到可观测窗口（design §7.2 / C-004；harness set-grace endpoint）
-const RESIZE_DEBOUNCE_MS = 250 // WorkspacePage onWindowResize 去抖
 
 /** 捕获某 page 上 WS 接收的服务端帧（control.state / output 等），用于事件序列 oracle。 */
 function captureServerFrames(page: Page): { type: string; raw: string }[] {
@@ -57,18 +57,11 @@ function captureServerFrames(page: Page): { type: string; raw: string }[] {
   return frames
 }
 
-/** 触发设备终端 resize 上报（viewport 变化 → onWindowResize → 去抖 → sendResize）。 */
-async function triggerResize(page: Page, w: number, h: number): Promise<void> {
-  await page.setViewportSize({ width: w, height: h })
-  // 去抖窗口 + 网络往返余量。
-  await page.waitForTimeout(RESIZE_DEBOUNCE_MS + 350)
-}
-
 test.describe('M3-INT 多设备并发 + 几何仲裁（真 harness，真 WS）', () => {
   let harness: HarnessHandle
 
   test.beforeEach(async () => {
-    harness = await startHarness()
+    harness = await startHarness({codexWeb:true})
   })
   test.afterEach(async () => {
     await stopHarness(harness.proc)
@@ -79,7 +72,7 @@ test.describe('M3-INT 多设备并发 + 几何仲裁（真 harness，真 WS）',
     const consoleErrors: string[] = []
     // 缩短 grace，使「grace 内拒绝 / 过期可申」可在 wall-clock 内验证。
     await ctl(info, 'POST', '/control/grace-duration', { seconds: GRACE_SECONDS })
-    const created = await ctl<CreatedSession>(info, 'POST', '/control/session', { cliType: 'claudecode' })
+    const created = await ctl<CreatedSession>(info, 'POST', '/control/session', { cliType: 'codex' })
 
     // —— 1. 双设备同时观察 ——
     const pageA = await freshDevicePage(browser)
@@ -92,17 +85,17 @@ test.describe('M3-INT 多设备并发 + 几何仲裁（真 harness，真 WS）',
     await enterWorkspace(pageA, info, created.sessionId, created.title)
     await enterWorkspace(pageB, info, created.sessionId, created.title)
     // 两端初始均为 observer（无人控制）。
-    await expect(pageA.locator('.control-bar')).toContainText('无人控制')
-    await expect(pageB.locator('.control-bar')).toContainText('无人控制')
+    await expect(pageA.locator('.control-bar')).toContainText('当前无人持有控制权')
+    await expect(pageB.locator('.control-bar')).toContainText('当前无人持有控制权')
 
     // —— 2. 设备 A acquire 控制 ——
-    await pageA.getByRole('button', { name: '获取控制权' }).click()
+    await pageA.getByRole('button', { name: '接管控制' }).click()
     await expect(pageA.locator('.control-bar')).toContainText('你正在控制')
-    await expect(pageA.locator('.composer-input')).toBeEnabled()
+    await expect(pageA.getByRole('button', {name:'释放控制权'})).toBeVisible()
 
     // —— 3. 设备 B 写拒绝（含原因）：B 是 observer，composer 禁用 + 原因 ——
-    await expect(pageB.locator('.composer-input')).toBeDisabled()
-    await expect(pageB.locator('.composer-block-reason')).toContainText('控制权在')
+    await expect(pageB.getByTestId('webplane-control-hint')).toBeVisible()
+    await expect(pageB.getByTestId('webplane-control-hint')).toContainText('控制权在')
     // B 的 control-bar 显示控制权在 A（other + A 设备名）。
     await expect(pageB.locator('.control-bar')).toContainText('控制')
 
@@ -114,15 +107,15 @@ test.describe('M3-INT 多设备并发 + 几何仲裁（真 harness，真 WS）',
     await expect(notice).toHaveAttribute('data-kind', 'lost')
     await expect(notice).toHaveAttribute('data-control-state', 'desktop')
     await expect(notice).toContainText('桌面端已收回控制权')
-    await expect(pageA.locator('.composer-input')).toBeDisabled()
-    await expect(pageA.locator('.control-bar')).toContainText('桌面端控制中')
+    await expect(pageA.getByTestId('webplane-control-hint')).toBeVisible()
+    await expect(pageA.locator('.control-bar')).toContainText('桌面端正在控制')
     // B 也看到控制权转 desktop（observer 投影同步）。
-    await expect(pageB.locator('.control-bar')).toContainText('桌面端控制中')
+    await expect(pageB.locator('.control-bar')).toContainText('桌面端正在控制')
 
     // —— 5. 设备重新申请：desktop-release → holder=none → A 重申成功 ——
     await ctl(info, 'POST', `/control/session/${created.sessionId}/desktop-release`)
-    await expect(pageA.locator('.control-bar')).toContainText('无人控制', { timeout: 5_000 })
-    await pageA.getByRole('button', { name: '获取控制权' }).click()
+    await expect(pageA.locator('.control-bar')).toContainText('当前无人持有控制权', { timeout: 5_000 })
+    await pageA.getByRole('button', { name: '接管控制' }).click()
     await expect(pageA.locator('.control-bar')).toContainText('你正在控制')
 
     // —— 6. 几何冲突（两端不同尺寸 resize 仲裁）：A controller resize vs B observer resize ——
@@ -130,14 +123,14 @@ test.describe('M3-INT 多设备并发 + 几何仲裁（真 harness，真 WS）',
     // 的 attach resize 已 commit）。读当前 resizeCount 作为基线。
     let io = await ctl<RawIO>(info, 'GET', `/control/session/${created.sessionId}/raw-io`)
     const resizeBaseA = io.resizeCount
-    // A（controller）改视口 → sendResize → 服务端 commit（A 仍 you）。
-    await triggerResize(pageA, 380, 760)
+    // A（controller）提交协议 resize → 服务端 commit（A 仍 you）。
+    await sendProtocolResize(pageA, 95, 38)
     await expect.poll(async () => (await ctl<RawIO>(info, 'GET', `/control/session/${created.sessionId}/raw-io`)).resizeCount, {
       timeout: 5_000,
     }).toBeGreaterThan(resizeBaseA)
     const afterA = await ctl<RawIO>(info, 'GET', `/control/session/${created.sessionId}/raw-io`)
-    // B（observer）改视口 → sendResize → 服务端拒（非 controller）→ resizeCount 不增。
-    await triggerResize(pageB, 340, 700)
+    // B（observer）提交协议 resize → 服务端拒（非 controller）→ resizeCount 不增。
+    await sendProtocolResize(pageB, 85, 35)
     await expect.poll(async () => (await ctl<RawIO>(info, 'GET', `/control/session/${created.sessionId}/raw-io`)).resizeCount, {
       timeout: 3_000,
     }).toBe(afterA.resizeCount) // 仅 A 的 resize commit，B 被拒
@@ -148,15 +141,15 @@ test.describe('M3-INT 多设备并发 + 几何仲裁（真 harness，真 WS）',
     //    holder wire state 仍 device）；B 仍 observer，composer 仍禁用 ——
     await closeDevice(pageA)
     // barrier：确认 B 仍处于「控制权在 A」（grace 不发 wire 事件，B 看到的 holder 不变）。
-    await expect(pageB.locator('.composer-input')).toBeDisabled()
+    await expect(pageB.getByTestId('webplane-control-hint')).toBeVisible()
     await expect(pageB.locator('.control-bar')).toContainText('控制')
 
     // —— 8. grace 过期后他设备可申请：服务端 control.state(connection_expired→none) 广播 →
     //    B 控制栏回到「无人控制」→ B acquire 成功 ——
-    await expect(pageB.locator('.control-bar')).toContainText('无人控制', { timeout: Math.round(GRACE_SECONDS * 1000) + 4000 })
-    await pageB.getByRole('button', { name: '获取控制权' }).click()
+    await expect(pageB.locator('.control-bar')).toContainText('当前无人持有控制权', { timeout: Math.round(GRACE_SECONDS * 1000) + 4000 })
+    await pageB.getByRole('button', { name: '接管控制' }).click()
     await expect(pageB.locator('.control-bar')).toContainText('你正在控制')
-    await expect(pageB.locator('.composer-input')).toBeEnabled()
+    await expect(pageB.getByRole('button', {name:'释放控制权'})).toBeVisible()
     await pageB.screenshot({ path: 'test-results/m3-int-choreography-grace-acquire.png', fullPage: false })
     expect(consoleErrors).toEqual([])
     await closeDevice(pageB)
@@ -169,7 +162,7 @@ test.describe('M3-INT 多设备并发 + 几何仲裁（真 harness，真 WS）',
     // 不论 WS/REST 实际顺序如何，主动 release 后都不得出现「控制权已收回」。
     const { info } = harness
     const consoleErrors: string[] = []
-    const created = await ctl<CreatedSession>(info, 'POST', '/control/session', { cliType: 'claudecode' })
+    const created = await ctl<CreatedSession>(info, 'POST', '/control/session', { cliType: 'codex' })
 
     const pageA = await freshDevicePage(browser)
     consoleErrors.push(...watchConsole(pageA))
@@ -179,7 +172,7 @@ test.describe('M3-INT 多设备并发 + 几何仲裁（真 harness，真 WS）',
     const notice = pageA.locator('[data-testid=control-notice]')
 
     // —— 1. 被动收回正对照：acquire → desktop take → E-06 lost/desktop 必须显示 ——
-    await pageA.getByRole('button', { name: '获取控制权' }).click()
+    await pageA.getByRole('button', { name: '接管控制' }).click()
     await expect(pageA.locator('.control-bar')).toContainText('你正在控制')
     await ctl(info, 'POST', `/control/session/${created.sessionId}/desktop-take`)
     await expect(notice).toBeVisible({ timeout: 5_000 })
@@ -189,13 +182,13 @@ test.describe('M3-INT 多设备并发 + 几何仲裁（真 harness，真 WS）',
 
     // —— 2. 主动释放：desktop-release → 重申 → UI 点击「释放控制权」→ 不得出现 E-06 ——
     await ctl(info, 'POST', `/control/session/${created.sessionId}/desktop-release`)
-    await expect(pageA.locator('.control-bar')).toContainText('无人控制', { timeout: 5_000 })
-    await pageA.getByRole('button', { name: '获取控制权' }).click()
+    await expect(pageA.locator('.control-bar')).toContainText('当前无人持有控制权', { timeout: 5_000 })
+    await pageA.getByRole('button', { name: '接管控制' }).click()
     await expect(pageA.locator('.control-bar')).toContainText('你正在控制')
     // 重申后旧 notice 已清除（control.state you → notice=null）。
     await expect(notice).toBeHidden()
     await pageA.getByRole('button', { name: '释放控制权' }).click()
-    await expect(pageA.locator('.control-bar')).toContainText('无人控制', { timeout: 5_000 })
+    await expect(pageA.locator('.control-bar')).toContainText('当前无人持有控制权', { timeout: 5_000 })
     // 等 WS/REST 两种顺序都充分落地后，仍无任何 E-06 收回提示。
     await pageA.waitForTimeout(800)
     await expect(notice).toBeHidden()
@@ -209,7 +202,7 @@ test.describe('M3-INT 多设备并发 + 几何仲裁（真 harness，真 WS）',
   test('C4. A/B 同时 acquire barrier：恰一 200 / 恰一 409，loser 见 E-06 conflict 且 raw=0', async ({ browser }) => {
     const { info } = harness
     const consoleErrors: string[] = []
-    const created = await ctl<CreatedSession>(info, 'POST', '/control/session', { cliType: 'claudecode' })
+    const created = await ctl<CreatedSession>(info, 'POST', '/control/session', { cliType: 'codex' })
 
     const pageA = await freshDevicePage(browser)
     const pageB = await freshDevicePage(browser)
@@ -224,10 +217,10 @@ test.describe('M3-INT 多设备并发 + 几何仲裁（真 harness，真 WS）',
     await enterWorkspace(pageA, info, created.sessionId, created.title)
     await enterWorkspace(pageB, info, created.sessionId, created.title)
     // barrier：两端均 observer 且 acquire 按钮可点（避免 Promise.all 跨页 click 的 actionability 死锁）。
-    await expect(pageA.locator('.control-bar')).toContainText('无人控制')
-    await expect(pageB.locator('.control-bar')).toContainText('无人控制')
-    const btnA = pageA.getByRole('button', { name: '获取控制权' })
-    const btnB = pageB.getByRole('button', { name: '获取控制权' })
+    await expect(pageA.locator('.control-bar')).toContainText('当前无人持有控制权')
+    await expect(pageB.locator('.control-bar')).toContainText('当前无人持有控制权')
+    const btnA = pageA.getByRole('button', { name: '接管控制' })
+    const btnB = pageB.getByRole('button', { name: '接管控制' })
     await expect(btnA).toBeEnabled()
     await expect(btnB).toBeEnabled()
 
@@ -264,9 +257,9 @@ test.describe('M3-INT 多设备并发 + 几何仲裁（真 harness，真 WS）',
     await expect(loserNotice).toBeVisible({ timeout: 5_000 })
     await expect(loserNotice).toHaveAttribute('data-e', 'e06')
     await expect(loserNotice).toHaveAttribute('data-kind', 'conflict')
-    await expect(loser.locator('.composer-input')).toBeDisabled()
+    await expect(loser.getByTestId('webplane-control-hint')).toBeVisible()
     // winner 仍可写；loser input/resize raw=0（未获权，无任何 raw 写入）。
-    await expect(winner.locator('.composer-input')).toBeEnabled()
+    await expect(winner.getByRole('button', {name:'释放控制权'})).toBeVisible()
     const io = await ctl<RawIO>(info, 'GET', `/control/session/${created.sessionId}/raw-io`)
     expect(io.writeCount, 'C4 loser 不得产生任何 raw 写入').toBe(0)
     expect(io.resizeCount, 'C4 双方均未 resize').toBe(0)
@@ -289,7 +282,7 @@ test.describe('M3-INT 多设备并发 + 几何仲裁（真 harness，真 WS）',
   test('C5a. A 持权：desktop passive resize 被拒(R-06)；B observer resize 被拒；仅 A resize commit', async ({ browser }) => {
     const { info } = harness
     const consoleErrors: string[] = []
-    const created = await ctl<CreatedSession>(info, 'POST', '/control/session', { cliType: 'claudecode' })
+    const created = await ctl<CreatedSession>(info, 'POST', '/control/session', { cliType: 'codex' })
 
     const pageA = await freshDevicePage(browser)
     const pageB = await freshDevicePage(browser)
@@ -302,7 +295,7 @@ test.describe('M3-INT 多设备并发 + 几何仲裁（真 harness，真 WS）',
     await pairBrowser(pageB, info, 'C5a·观察者B')
     await enterWorkspace(pageA, info, created.sessionId, created.title)
     await enterWorkspace(pageB, info, created.sessionId, created.title)
-    await pageA.getByRole('button', { name: '获取控制权' }).click()
+    await pageA.getByRole('button', { name: '接管控制' }).click()
     await expect(pageA.locator('.control-bar')).toContainText('你正在控制')
 
     // desktop passive resize：device 持权 → 被拒（design §6.2 R-06，DenyNotController）。
@@ -314,13 +307,13 @@ test.describe('M3-INT 多设备并发 + 几何仲裁（真 harness，真 WS）',
     // A（controller）resize → commit。
     let io = await ctl<RawIO>(info, 'GET', `/control/session/${created.sessionId}/raw-io`)
     const base = io.resizeCount
-    await triggerResize(pageA, 380, 760)
+    await sendProtocolResize(pageA, 95, 38)
     await expect.poll(async () => (await ctl<RawIO>(info, 'GET', `/control/session/${created.sessionId}/raw-io`)).resizeCount, {
       timeout: 5_000,
     }).toBe(base + 1)
     // B（observer）resize → 被拒（非 controller），resizeCount 不再增。
     const afterA = await ctl<RawIO>(info, 'GET', `/control/session/${created.sessionId}/raw-io`)
-    await triggerResize(pageB, 340, 700)
+    await sendProtocolResize(pageB, 85, 35)
     await expect.poll(async () => (await ctl<RawIO>(info, 'GET', `/control/session/${created.sessionId}/raw-io`)).resizeCount, {
       timeout: 3_000,
     }).toBe(afterA.resizeCount)
@@ -335,7 +328,7 @@ test.describe('M3-INT 多设备并发 + 几何仲裁（真 harness，真 WS）',
   test('C5b. A resize defer 到 relay → desktop take 先 commit → release 后 resize 到 server 被 production gate 拒（不 commit）：wire 帧 post-fence 转发、resizeCount 不增、rawResize 仅 [desktop-dims]、A 见 E-06 lost/desktop', async ({ browser }) => {
     const { info } = harness
     const consoleErrors: string[] = []
-    const created = await ctl<CreatedSession>(info, 'POST', '/control/session', { cliType: 'claudecode' })
+    const created = await ctl<CreatedSession>(info, 'POST', '/control/session', { cliType: 'codex' })
 
     const pageA = await freshDevicePage(browser)
     consoleErrors.push(...watchConsole(pageA))
@@ -361,7 +354,7 @@ test.describe('M3-INT 多设备并发 + 几何仲裁（真 harness，真 WS）',
     try {
       await pairBrowser(pageA, info, 'C5b·控制者A')
       await enterWorkspace(pageA, info, created.sessionId, created.title)
-      await pageA.getByRole('button', { name: '获取控制权' }).click()
+      await pageA.getByRole('button', { name: '接管控制' }).click()
       await expect(pageA.locator('.control-bar')).toContainText('你正在控制')
 
       // baseline：A acquire 后的 resizeCount（含 attach 时初始尺寸上报，已透传 commit）。
@@ -372,7 +365,7 @@ test.describe('M3-INT 多设备并发 + 几何仲裁（真 harness，真 WS）',
       const errBefore = serverFrames.filter((f) => f.type === 'error').length
 
       // A 触发 resize（380,760）→ resize 帧到 relay 被 defer（未转发到 server）。
-      await triggerResize(pageA, 380, 760)
+      await sendProtocolResize(pageA, 95, 38)
       // wire 帧 oracle（pre-fence）：resize 被 defer，relay 未 forward（clientToServerForwarded 不增）。
       expect(controller.counts.clientToServerForwarded, 'C5b pre-fence：A resize 被 defer 未 forward').toBe(fwdBefore)
       let ioDeferred = await ctl<RawIO>(info, 'GET', `/control/session/${created.sessionId}/raw-io`)
@@ -386,7 +379,7 @@ test.describe('M3-INT 多设备并发 + 几何仲裁（真 harness，真 WS）',
       await expect(notice).toHaveAttribute('data-e', 'e06')
       await expect(notice).toHaveAttribute('data-kind', 'lost')
       await expect(notice).toHaveAttribute('data-control-state', 'desktop')
-      await expect(pageA.locator('.composer-input')).toBeDisabled()
+      await expect(pageA.getByTestId('webplane-control-hint')).toBeVisible()
 
       // releaseHolds → flush deferred resize 帧 → 到达 server（post-fence）。A 的 WS pair 仍开
       // （未断连），resize 帧经原 pair 送 server。

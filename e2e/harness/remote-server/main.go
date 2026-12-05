@@ -168,6 +168,7 @@ func (r *fakeRemoteLaunchResolver) Probe(_ context.Context, cli contract.CLIType
 type fakeSessionRegistry struct {
 	mu       sync.Mutex
 	sessions map[string]string // sessionID → state（running/stopped/removed）
+	screens  *screenFixture
 }
 
 func newFakeSessionRegistry() *fakeSessionRegistry {
@@ -181,6 +182,9 @@ func (r *fakeSessionRegistry) set(id, state string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.sessions[id] = state
+	if state != "running" && r.screens != nil {
+		r.screens.end(id)
+	}
 }
 
 // fakeLaunchRaw 实现 remote.LaunchRawPort：StartProcess 仅在 registry 记账，
@@ -189,7 +193,12 @@ type fakeLaunchRaw struct {
 	reg *fakeSessionRegistry
 }
 
-func (f fakeLaunchRaw) StartProcess(_ context.Context, sessionID contract.SessionID, _ remote.RemoteLaunchRecipe, _ any, _ *remote.RunObservationPermit) error {
+func (f fakeLaunchRaw) StartProcess(_ context.Context, sessionID contract.SessionID, recipe remote.RemoteLaunchRecipe, _ any, _ *remote.RunObservationPermit) error {
+	if f.reg.screens != nil && recipe.CLIType == contract.CLITypeCodex {
+		if err := f.reg.screens.start(string(sessionID)); err != nil {
+			return err
+		}
+	}
 	f.reg.start(string(sessionID))
 	return nil
 }
@@ -363,6 +372,9 @@ type controlState struct {
 // 回放环；SessionEventHub 预留因果票据并 PublishReserved 投递给已 attach 的
 // WS 订阅者（真实因果 drain loop → socket）。
 func (st *controlState) injectOutput(sessionID contract.SessionID, data []byte) contract.Seq {
+	if st.reg.screens != nil {
+		st.reg.screens.appendOutput(string(sessionID), data)
+	}
 	rt := st.adapter.Runtime()
 	seq := st.adapter.Streams().AppendOutput(sessionID, data)
 	if rt == nil {
@@ -791,6 +803,7 @@ func controlMux(st *controlState) *http.ServeMux {
 
 func main() {
 	webRoot := flag.String("web-root", "", "absolute path to mobile/dist served same-origin by the harness server")
+	codexWeb := flag.Bool("codex-web", false, "serve the built Codex Web view against fixture terminal output")
 	keepConfig := flag.Bool("keep-config", false, "do not remove the temp config dir on shutdown (debug)")
 	flag.Parse()
 
@@ -825,11 +838,15 @@ func main() {
 
 	// --- 生产装配（与 app.go NewApp 同款顺序） ---
 	resolver := platform.NewCLIResolver(platform.CurrentCapabilities())
-	srv := remote.NewServerWithSecurity(0, nil, log, emptyAssets,
+	control := remote.NewControlRuntime(remote.NewSystemClock(), log)
+	fakeReg := newFakeSessionRegistry()
+	var webApp remote.AppInterface
+	if *codexWeb {
+		fakeReg.screens = newScreenFixture(log, control)
+		webApp = fakeReg.screens
+	}
+	srv := remote.NewServerWithSecurity(0, webApp, log, emptyAssets,
 		remote.NewProductionSecurityOptions(configDir, buildHostSummary(resolver)))
-	// AppInterface 传 nil：v1 数据面（pairing/complete、host/summary）与静态
-	// 伺服均不触达 App（server.go 对 s.app 做 nil 守卫）；legacy /api/* 面
-	// 不属于本 E2E 范围，harness 也不向它发请求。
 
 	// --- M2-INT session 接线：真实 RemoteSessionAdapter 装配（TEST-ONLY） ---
 	// 与 app.go NewApp 同款依赖（design §4.2）：ControlRuntime + catalog +
@@ -838,11 +855,9 @@ func main() {
 	// M2-INT 节），不查找真实二进制/不启动真实进程。装配后 v1 session REST
 	// index 2-9 + /ws/v1 全激活（design §4A hardening gate）。
 	homeDir, _ := os.UserHomeDir()
-	control := remote.NewControlRuntime(remote.NewSystemClock(), log)
 	m2Catalog := remote.NewSessionCatalog()
 	m2Streams := remote.NewSessionStreamStore()
 	m2Journal := remote.NewSessionOperationJournal(configDir)
-	fakeReg := newFakeSessionRegistry()
 	fakeRaw := newFakeSessionRaw(fakeReg)
 	m2Adapter := remote.NewRemoteSessionAdapter(
 		control.Gate(), control, m2Catalog, m2Streams, m2Journal,

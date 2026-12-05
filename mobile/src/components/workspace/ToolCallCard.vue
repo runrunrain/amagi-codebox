@@ -66,29 +66,22 @@ const icon = computed(() => {
 </template>
 
 <style scoped>
-.tool-card {
-  background: var(--VT-surface);
-  border: 1px solid var(--VT-border);
-  border-left: 4px solid var(--VT-control);
-  border-radius: 10px;
-  overflow: hidden;
-}
-
 .tool-head {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 44px;
-  padding: 6px 12px;
+  min-height: 26px;
+  padding: 2px 0;
   border: none;
   background: transparent;
-  color: var(--VT-text);
+  color: var(--VT-text-secondary);
   font-size: 13px;
   text-align: left;
 }
 
 .tool-head--toggle {
+  min-height: 44px;
   cursor: pointer;
 }
 
@@ -99,7 +92,7 @@ const icon = computed(() => {
 
 .tool-icon {
   flex-shrink: 0;
-  color: var(--VT-control);
+  color: var(--VT-text-secondary);
 }
 
 .tool-title {
@@ -108,7 +101,7 @@ const icon = computed(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 600;
+  font-weight: 450;
 }
 
 .tool-chevron {

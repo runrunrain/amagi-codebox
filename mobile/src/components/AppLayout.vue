@@ -7,13 +7,9 @@ import ConnectionStatus from './ConnectionStatus.vue'
 const route = useRoute()
 const drawerOpen = ref(false)
 
-const isTerminalView = () => route.name === 'workspace' && route.query.view === 'terminal'
 // M1-D1：PG-01 连接配对页 / PG-02 大厅使用独立壳（VT 浅色、无 legacy 导航）
 const isBareView = () => route.meta.bare === true
 
-// M2-D（PG-04）：workspace 的 ?view=terminal 查询变化是同一会话的呈现切换
-// （结构化主面 ⇄ 诊断视图），必须复用组件实例与 WS attach——按 path 作为 key，
-// query 变化不重挂载；其余页面维持 fullPath 语义（ConnectPage 等依赖重挂载）。
 const routerViewKey = () => (route.name === 'workspace' ? route.path : route.fullPath)
 
 // M4-A：路由切换焦点管理——读屏路径从页首逻辑起点开始（h1 聚焦宣告页面身份），
@@ -35,7 +31,7 @@ watch(
 
 <template>
   <div class="app-layout" :class="{ 'app-layout--bare': isBareView() }">
-    <header v-if="!isTerminalView() && !isBareView()" class="top-bar">
+    <header v-if="!isBareView()" class="top-bar">
       <button class="menu-btn" aria-label="打开导航菜单" :aria-expanded="drawerOpen" @click="drawerOpen = true">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <line x1="3" y1="6" x2="21" y2="6" />
@@ -49,11 +45,11 @@ watch(
 
     <DrawerNav v-if="!isBareView()" v-model:open="drawerOpen" />
 
-    <main ref="contentRef" class="content" :class="{ 'content--terminal': isTerminalView(), 'content--bare': isBareView() }">
+    <main ref="contentRef" class="content" :class="{ 'content--bare': isBareView() }">
       <router-view :key="routerViewKey()" />
     </main>
 
-    <nav v-if="!isTerminalView() && !isBareView()" class="bottom-nav" aria-label="主导航">
+    <nav v-if="!isBareView()" class="bottom-nav" aria-label="主导航">
       <router-link to="/lobby" class="nav-item" active-class="nav-item--active">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <rect x="2" y="3" width="20" height="14" rx="2" />
@@ -143,10 +139,6 @@ watch(
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-}
-
-.content--terminal {
-  overflow: hidden;
 }
 
 .bottom-nav {

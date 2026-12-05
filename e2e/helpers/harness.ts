@@ -8,7 +8,8 @@
 // ---------------------------------------------------------------------------
 
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { expect, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Page } from '@playwright/test'
+import { waitForSessionAttach } from './session-protocol'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -29,7 +30,7 @@ export function buildHarness(): Promise<string> {
   if (!harnessBinPromise) {
     harnessBinPromise = Promise.resolve().then(() => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'amagi-e2e-harness-bin-'))
-      const bin = path.join(dir, 'remote-server')
+      const bin = path.join(dir, process.platform === 'win32' ? 'remote-server.exe' : 'remote-server')
       execFileSync('go', ['build', '-o', bin, HARNESS_MODULE], { cwd: REPO_ROOT, stdio: 'pipe' })
       return bin
     })
@@ -37,9 +38,11 @@ export function buildHarness(): Promise<string> {
   return harnessBinPromise
 }
 
-export async function startHarness(): Promise<{ proc: ChildProcess; info: HarnessInfo }> {
+export async function startHarness({ codexWeb = false } = {}): Promise<{ proc: ChildProcess; info: HarnessInfo }> {
   const bin = await buildHarness()
-  const proc = spawn(bin, ['-web-root', MOBILE_DIST], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const args = ['-web-root', MOBILE_DIST]
+  if (codexWeb) args.push('-codex-web')
+  const proc = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] })
   let stderr = ''
   proc.stderr?.on('data', (chunk) => {
     stderr += String(chunk)
@@ -159,7 +162,8 @@ export function watchConsole(page: Page): string[] {
 export async function freshDevicePage(browser: Browser): Promise<Page> {
   // 读取当前 project 的 use 选项（视口/移动），保持设备页与默认页同视口。
   // 注：test.info() 仅在 test 回调内可用；此处经闭包由调用方传入更稳。
-  const context = await browser.newContext()
+  const { viewport, isMobile, hasTouch } = test.info().project.use
+  const context = await browser.newContext({ viewport, isMobile, hasTouch })
   return context.newPage()
 }
 
@@ -191,7 +195,8 @@ export async function pairBrowser(page: Page, info: HarnessInfo, deviceName: str
 export async function enterWorkspace(page: Page, info: HarnessInfo, sessionId: string, title: string): Promise<void> {
   await page.locator('.session-card', { hasText: title }).click()
   await expect(page).toHaveURL(new RegExp(`#/workspace/${sessionId}$`))
-  await expect(page.locator('.status-bar')).toContainText('连接：已连接', { timeout: 8_000 })
+  await expect(page.getByRole('heading', {name: title})).toBeVisible()
+  await waitForSessionAttach(page)
 }
 
 /** 关闭浏览器设备页及其 context（grace/多设备用例清理）。 */

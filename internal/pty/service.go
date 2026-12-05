@@ -39,6 +39,7 @@ type PtySession struct {
 	outputHistory  []byte     // 最近输出的环形缓冲区，供后加入的 WebSocket 客户端重放
 	historyMu      sync.Mutex // 保护 outputHistory
 	emitSeq        uint64     // monotonic counter incremented per PTY output chunk under historyMu
+	outputBytes    int64      // absolute byte cursor, protected by historyMu
 	currentCols    int        // 当前 PTY 列数
 	currentRows    int        // 当前 PTY 行数
 	runHandle      any        // opaque run identity; passed back to RunEventSink
@@ -541,6 +542,7 @@ func (s *Service) readLoop(sessionID string, ps *PtySession, ctx context.Context
 			// 追加到输出历史缓冲区（供后加入的 WebSocket 客户端重放）
 			ps.historyMu.Lock()
 			ps.emitSeq++
+			ps.outputBytes += int64(len(chunk))
 			seq := ps.emitSeq
 			ps.outputHistory = append(ps.outputHistory, chunk...)
 			if len(ps.outputHistory) > maxOutputHistorySize {
@@ -747,6 +749,11 @@ func (s *Service) Resize(ctx context.Context, sessionID string, cols, rows int) 
 	}
 
 	return nil
+}
+
+func (ps *PtySession) outputDimensions() (int, int) {
+	// Caller holds Service.mu on Windows.
+	return ps.currentCols, ps.currentRows
 }
 
 // GetPtyDimensions 返回指定 PTY 会话的当前尺寸，供远程 WebSocket 客户端同步。

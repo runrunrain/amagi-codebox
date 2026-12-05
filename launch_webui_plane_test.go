@@ -8,8 +8,7 @@ package main
 //     携带 WebUIPlane 材料，executor 不注 AMAGI_WEBUI_* env，commit 后依次
 //     RecordClaudeSessionID → Start（PlaneConfig 含 sid/workDir/transcriptRoot）
 //     → RegisterTracker；Start 失败仅记日志不注册；
-//   - 非 pi/claudecode 会话（codex）不注入不注册；WSL 目标的平面可行性
-//     由 executor 转录根跨界裁决（2026-11 扩展，失败降级为无平面）。
+//   - codex/opencode/agy 在 commit 后绑定本次 PTY 的原生终端网页。
 //   Abort 路径不得残留任何注册或平面调用。
 
 import (
@@ -27,6 +26,7 @@ import (
 	"amagi-codebox/internal/platform"
 	"amagi-codebox/internal/processcap"
 	"amagi-codebox/internal/remote/contract"
+	"amagi-codebox/internal/session"
 	"amagi-codebox/internal/webui"
 )
 
@@ -184,8 +184,7 @@ func unsetInheritedWebUIEnv(t *testing.T) {
 
 // prepareAndApplyPTY 只 Prepare + Apply PTY 启动效果（跳过 config mutation /
 // bootstrap 的落盘副作用），返回 prepared execution 供 commit/abort 断言。
-// webui/claudePlane 分别是 pi 与 claudecode 的平面接线（nil = 未接线）。
-func prepareAndApplyPTY(t *testing.T, cliType contract.CLIType, pty ptyStartPort, webui webuiLaunchPlane, claudePlane claudeWebUILaunchPlane, sessionID string) launchplan.PreparedExecution {
+func prepareAndApplyPTY(t *testing.T, cliType contract.CLIType, deps launchExecutorDeps, sessionID string) launchplan.PreparedExecution {
 	t.Helper()
 	unsetInheritedWebUIEnv(t)
 	planner, _, _, _ := testPlannerSetup(t, cliType, "webui-provider", "webui-key-123456789")
@@ -196,7 +195,7 @@ func prepareAndApplyPTY(t *testing.T, cliType contract.CLIType, pty ptyStartPort
 		t.Fatalf("BuildPlan: %v", failure)
 	}
 	t.Cleanup(plan.Secrets.Dispose)
-	exec := newAppLaunchExecutor(launchExecutorDeps{pty: pty, webui: webui, claudeWebUI: claudePlane})
+	exec := newAppLaunchExecutor(deps)
 	prepared, err := exec.Prepare(context.Background(), plan, launchplan.ExecutionBinding{
 		SessionID: sessionID, RunEpoch: 1, RunHandle: "run",
 	})
@@ -226,7 +225,7 @@ func prepareAndApplyPTY(t *testing.T, cliType contract.CLIType, pty ptyStartPort
 func TestExecutorPiWebUIPlaneInjectedAndRegistered(t *testing.T) {
 	pty := &webuiPlanePTY{}
 	spy := &webuiPlaneSpy{}
-	prepared := prepareAndApplyPTY(t, contract.CLITypePi, pty, spy, nil, "webui-pi-s1")
+	prepared := prepareAndApplyPTY(t, contract.CLITypePi, launchExecutorDeps{pty: pty, webui: spy}, "webui-pi-s1")
 
 	specs := pty.capturedSpecs()
 	if len(specs) != 1 {
@@ -295,20 +294,30 @@ func TestExecutorPiWebUIPlaneWSLWindow(t *testing.T) {
 	}
 }
 
-// 不触碰 claude 平面接线。
-func TestExecutorNonPiSkipsWebUIPlane(t *testing.T) {
+func TestExecutorTerminalWebUIPlaneAfterCommit(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		cliType contract.CLIType
 	}{
 		{"codex", contract.CLITypeCodex},
+		{"opencode", contract.CLITypeOpenCode},
 		{"agy", contract.CLITypeAgy},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pty := &webuiPlanePTY{}
 			spy := &webuiPlaneSpy{}
 			claudeSpy := &claudeWebUIPlaneSpy{}
-			prepared := prepareAndApplyPTY(t, tc.cliType, pty, spy, claudeSpy, "webui-neg-"+tc.name)
+			id := "webui-terminal-" + tc.name
+			var published int
+			deps := launchExecutorDeps{pty: pty, webui: spy, claudeWebUI: claudeSpy,
+				terminalWebUI: func(sid string, typ session.AppType, pid int) {
+					published++
+					if sid != id || string(typ) != tc.name || pid != 2001 {
+						t.Errorf("unexpected terminal plane: session=%s type=%s pid=%d", sid, typ, pid)
+					}
+				},
+			}
+			prepared := prepareAndApplyPTY(t, tc.cliType, deps, id)
 
 			for _, spec := range pty.capturedSpecs() {
 				for _, entry := range spec.Env.Variables {
@@ -321,7 +330,13 @@ func TestExecutorNonPiSkipsWebUIPlane(t *testing.T) {
 				t.Fatalf("%s 会话不应触碰 webui plane（prepare=%d regs=%+v）", tc.name, calls, regs)
 			}
 			assertClaudePlaneCalls(t, claudeSpy, 0, 0, 0)
+			if published != 0 {
+				t.Fatal("terminal plane started before commit")
+			}
 			prepared.MarkCommitted()
+			if published != 1 {
+				t.Fatalf("terminal plane started %d times, want 1", published)
+			}
 			if _, _, _, regs := spy.snapshot(); len(regs) != 0 {
 				t.Fatalf("%s 会话 commit 后不应注册 tracker，got %+v", tc.name, regs)
 			}
@@ -350,7 +365,7 @@ func TestExecutorClaudeWebUIPlaneInjectedAndRegistered(t *testing.T) {
 	pty := &webuiPlanePTY{}
 	spy := &claudeWebUIPlaneSpy{}
 	piSpy := &webuiPlaneSpy{}
-	prepared := prepareAndApplyPTY(t, contract.CLITypeClaudeCode, pty, piSpy, spy, "webui-claude-s1")
+	prepared := prepareAndApplyPTY(t, contract.CLITypeClaudeCode, launchExecutorDeps{pty: pty, webui: piSpy, claudeWebUI: spy}, "webui-claude-s1")
 
 	specs := pty.capturedSpecs()
 	if len(specs) != 1 {
@@ -414,7 +429,7 @@ func TestExecutorClaudeWebUIPlaneInjectedAndRegistered(t *testing.T) {
 func TestExecutorClaudeWebUIPlaneAbortLeavesNoResidue(t *testing.T) {
 	pty := &webuiPlanePTY{}
 	spy := &claudeWebUIPlaneSpy{}
-	prepared := prepareAndApplyPTY(t, contract.CLITypeClaudeCode, pty, nil, spy, "webui-claude-abort-s1")
+	prepared := prepareAndApplyPTY(t, contract.CLITypeClaudeCode, launchExecutorDeps{pty: pty, claudeWebUI: spy}, "webui-claude-abort-s1")
 
 	report := prepared.Abort(context.Background())
 	_ = report // 补偿细节由既有 abort 测试覆盖；此处只关心平面零调用
@@ -427,7 +442,7 @@ func TestExecutorClaudeWebUIPlaneAbortLeavesNoResidue(t *testing.T) {
 func TestExecutorClaudeWebUIPlaneStartFailureSkipsTracker(t *testing.T) {
 	pty := &webuiPlanePTY{}
 	spy := &claudeWebUIPlaneSpy{startErr: fmt.Errorf("bind: address already in use")}
-	prepared := prepareAndApplyPTY(t, contract.CLITypeClaudeCode, pty, nil, spy, "webui-claude-fail-s1")
+	prepared := prepareAndApplyPTY(t, contract.CLITypeClaudeCode, launchExecutorDeps{pty: pty, claudeWebUI: spy}, "webui-claude-fail-s1")
 
 	prepared.MarkCommitted()
 
@@ -445,7 +460,7 @@ func TestExecutorClaudeWebUIPlaneStartFailureSkipsTracker(t *testing.T) {
 func TestExecutorWebUIPlaneAbortLeavesNoTracker(t *testing.T) {
 	pty := &webuiPlanePTY{}
 	spy := &webuiPlaneSpy{}
-	prepared := prepareAndApplyPTY(t, contract.CLITypePi, pty, spy, nil, "webui-abort-s1")
+	prepared := prepareAndApplyPTY(t, contract.CLITypePi, launchExecutorDeps{pty: pty, webui: spy}, "webui-abort-s1")
 
 	report := prepared.Abort(context.Background())
 	_ = report // 补偿细节由既有 abort 测试覆盖；此处只关心无注册
@@ -474,7 +489,7 @@ func TestOverrideWebUIEnvReplacesInheritedEntries(t *testing.T) {
 // 照常 Prepare/Apply——向后兼容测试构造。
 func TestWebuiLaunchPlaneNilKeepsPiLaunchWorking(t *testing.T) {
 	pty := &webuiPlanePTY{}
-	prepared := prepareAndApplyPTY(t, contract.CLITypePi, pty, nil, nil, "webui-nil-s1")
+	prepared := prepareAndApplyPTY(t, contract.CLITypePi, launchExecutorDeps{pty: pty}, "webui-nil-s1")
 	if len(pty.capturedSpecs()) != 1 {
 		t.Fatalf("PTY start specs = %d, want 1", len(pty.capturedSpecs()))
 	}

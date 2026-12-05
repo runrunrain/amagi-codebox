@@ -279,6 +279,7 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
   const stopping = ref(false);
 
   let client: SessionWsClient | null = null;
+  let openGeneration = 0;
   let outbox: InputOutbox | null = null;
   /** CG-03 input-ack capability active（attached.inputAckMode === canonical）。 */
   const hasInputAckCapability = ref(false);
@@ -893,6 +894,7 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
   async function open(id: SessionID): Promise<void> {
     // 复用 store 跨会话时先清态（不残留上一会话的时间线/连接态）。
     close();
+    const generation = openGeneration;
     sessionId.value = id;
     detail.value = null;
     loadError.value = null;
@@ -941,12 +943,14 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
     loading.value = true;
     try {
       const d = await getSessionDetail(id);
+      if (generation !== openGeneration) return;
       detail.value = d;
       sessionState.value = d.state;
       control.value = d.control;
       // detail.latestSeq 是 REST 边界（advisory），不作 attach 游标（design §3：
       // possession ≠ bound）。首次 attach omit lastSeq，由服务端返回全量 retained tail。
     } catch (rawErr) {
+      if (generation !== openGeneration) return;
       const err = toApiRequestError(rawErr);
       if (err.code === ERROR_CODE_AUTH_REVOKED || err.code === ERROR_CODE_AUTH_UNPAIRED || err.code === ERROR_CODE_AUTH_WINDOW_EXPIRED) {
         authLost.value = err.code === ERROR_CODE_AUTH_REVOKED ? 'revoked' : 'expired';
@@ -1033,6 +1037,7 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
   }
 
   function close(): void {
+    openGeneration++;
     client?.dispose();
     client = null;
     outbox?.dispose();

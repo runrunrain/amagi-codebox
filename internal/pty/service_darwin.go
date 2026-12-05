@@ -35,6 +35,7 @@ type PtySession struct {
 	outputHistory []byte
 	historyMu     sync.Mutex
 	emitSeq       uint64 // monotonic counter incremented per PTY output chunk under historyMu
+	outputBytes   int64  // absolute byte cursor, protected by historyMu
 	currentCols   int
 	currentRows   int
 	running       bool
@@ -464,6 +465,7 @@ func (s *Service) readLoop(sessionID string, ps *PtySession) {
 			copy(chunk, buf[:n])
 			ps.historyMu.Lock()
 			ps.emitSeq++
+			ps.outputBytes += int64(len(chunk))
 			seq := ps.emitSeq
 			ps.outputHistory = append(ps.outputHistory, chunk...)
 			if len(ps.outputHistory) > maxOutputHistorySize {
@@ -770,6 +772,12 @@ func (s *Service) Resize(ctx context.Context, sessionID string, cols, rows int) 
 		cb(cols, rows)
 	}
 	return nil
+}
+
+func (ps *PtySession) outputDimensions() (int, int) {
+	ps.mu.RLock()
+	defer ps.mu.RUnlock()
+	return ps.currentCols, ps.currentRows
 }
 
 func (s *Service) GetPtyDimensions(sessionID string) (cols, rows int, err error) {

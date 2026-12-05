@@ -854,6 +854,18 @@ export function SetAgentCLIEnabled(arg1) {
   return window['go']['main']['App']['SetAgentCLIEnabled'](arg1);
 }
 
+export function SetBenchmarkContainerProxy(arg1) {
+  return window['go']['main']['App']['SetBenchmarkContainerProxy'](arg1);
+}
+
+export function SetBenchmarkRegistryMirror(arg1) {
+  return window['go']['main']['App']['SetBenchmarkRegistryMirror'](arg1);
+}
+
+export function SetBenchmarkRegistryProxy(arg1) {
+  return window['go']['main']['App']['SetBenchmarkRegistryProxy'](arg1);
+}
+
 export function SetClaudeAccountRotation(arg1, arg2, arg3) {
   return window['go']['main']['App']['SetClaudeAccountRotation'](arg1, arg2, arg3);
 }

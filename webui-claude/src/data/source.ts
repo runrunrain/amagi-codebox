@@ -120,6 +120,7 @@ export interface Transport {
 // ---------------------------------------------------------------------------
 
 export interface SourceCallbacks {
+  onInfo?(appType: string): void
   onHello?(ev: HelloEvent): void
   onTranscript?(ev: TranscriptEvent): void
   onBusy?(value: boolean): void

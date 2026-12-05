@@ -434,7 +434,7 @@ func (s *Service) collectPathDirs(req FixActionRequest) []string {
 	// a fresh command-name probe until the profile has been updated.
 	if req.Tool != "" {
 		if cached := s.GetCachedStatus(); cached != nil {
-			if item, ok := cached.Items[string(req.Tool)]; ok && strings.TrimSpace(item.ExecutablePath) != "" {
+			if item, ok := cached.Items[string(req.Tool)]; ok && item.PathSource != "app-bundle" && strings.TrimSpace(item.ExecutablePath) != "" {
 				addIfNew(filepath.Dir(item.ExecutablePath))
 			}
 		}
@@ -461,8 +461,8 @@ func (s *Service) collectPathDirs(req FixActionRequest) []string {
 			continue
 		}
 		for _, commandName := range cliCommandNamesForTool(tool) {
-			resolved, _, err := resolver.ResolveExecutable(commandName, nil, os.Environ())
-			if err != nil || resolved.Path == "" {
+			resolved, diagnostics, err := resolver.ResolveExecutable(commandName, nil, os.Environ())
+			if err != nil || resolved.Path == "" || diagnostics.CLISource == "app-bundle" {
 				continue
 			}
 			// If the tool is in the resolver's PATH but not in system PATH,

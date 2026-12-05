@@ -78,6 +78,7 @@ async function mockWs(page: Page): Promise<WsMock> {
 }
 
 async function mockRest(page: Page) {
+  await page.route(`${BASE}/session/sess-1/webui`, route => route.fulfill({json: {state: 'unavailable'}}))
   await page.route(`${BASE}/sessions/sess-1`, (route: Route) => {
     if (route.request().method() === 'GET') {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(makeDetail()) })
@@ -93,7 +94,7 @@ async function dismissGuide(page: Page) {
 async function enterWorkspace(page: Page) {
   await page.goto('/#/workspace/sess-1')
   await expect(page.locator('.workspace-title')).toBeVisible()
-  await expect(page.locator('.status-bar')).toContainText('连接：已连接')
+  await expect(page.getByRole('button', {name: '释放控制权'})).toBeEnabled()
 }
 
 function watchConsole(page: Page): string[] {

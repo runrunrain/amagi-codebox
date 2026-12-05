@@ -198,14 +198,13 @@ type App struct {
 	// 插件技能部署到 ~/.agents/skills）。**非 Wails 绑定**——经 App 门面
 	// （app_sharedmarket.go）暴露。
 	SharedMarkets *sharedmarket.Service
-	// WebUI 是 pi Web UI 壳集成的发现/探测服务（蓝图 T-1.5，契约 v1.0.2）。
-	// 仅 embedded pi 会话注册；其他 CLI 不感知。
+	// WebUI 探测内嵌会话的网页。Pi 插件自行提供网页服务。
 	WebUI *webui.Service
-	// ClaudeWebUI 是 Claude Code 会话的进程内 Web 数据面管理器（claude-webui
-	// design §5.2/§5.3，2026-11）：per-session 回环 server + 转录尾随 + 双车道
-	// 输入端口（claudewebui.Manager，起停助手见 app_claudewebui.go）。
+	// ClaudeWebUI 为 Claude Code 尾随会话转录，为 Codex、OpenCode、agy 提供
+	// PTY 输出。每个会话独享回环服务，共用受控输入端口。
 	// **非 Wails 绑定**——禁进 bind_list.go（design §10：Bind 清单冻结 21 项）。
-	ClaudeWebUI *claudewebui.Manager
+	ClaudeWebUI     *claudewebui.Manager
+	terminalPlaneMu sync.Mutex // serialize native-screen publication with exit/removal
 	// Skins 是本地图片皮肤管理服务（皮肤图片库 ~/.amagi-codebox/skins +
 	// /skins/ 只读资源 Handler）。Startup 注入 Wails ctx 后才能弹选择对话框。
 	Skins *skins.Service
@@ -568,10 +567,7 @@ func NewApp(mobileAssets embed.FS) *App {
 	// claude Web 平面（design §5.3-4）：同 commit 点收掉进程内数据面 server
 	//（Stop + Invalidate，幂等；三处 commit 点全覆盖防 listener 泄漏，R9）。
 	app.control.Projector().SetRunTerminalCleanup(func(sessionID string, runEpoch uint64) {
-		app.stopClaudeWebPlane(sessionID)
-		if app.WebUI != nil {
-			app.WebUI.Invalidate(sessionID)
-		}
+		app.stopWebPlaneForRun(sessionID, runEpoch)
 		app.releaseSharedLeasesExact(sessionID, runEpoch)
 	})
 	if defaults, defaultsErr := launchplan.NewDefaultStore(app.Settings); defaultsErr != nil {
@@ -645,6 +641,7 @@ func NewApp(mobileAssets embed.FS) *App {
 			configMu:       &app.providerSyncMu,
 			webui:          appWebUILaunchPlane{app: app},
 			claudeWebUI:    appClaudeWebUILaunchPlane{app: app},
+			terminalWebUI:  app.startTerminalWebPlane,
 			claudePlaneLog: claudeWebUILogAdapter{log: log},
 			wslSupply:      app.WSLSupply,
 			supplyLog:      wslsupplySupplyLog{log: log},
@@ -723,6 +720,9 @@ type appClaudeWebUILaunchPlane struct{ app *App }
 func (p appClaudeWebUILaunchPlane) Start(cfg claudewebui.PlaneConfig) (int, error) {
 	if p.app == nil || p.app.ClaudeWebUI == nil {
 		return 0, errors.New("claude webui manager unavailable")
+	}
+	if p.app.Pty != nil && cfg.ReadOutput == nil {
+		cfg.ReadOutput, _ = p.app.Pty.BindOutputReader(cfg.SessionID)
 	}
 	return p.app.ClaudeWebUI.Start(cfg, appClaudeInputPort{a: p.app})
 }

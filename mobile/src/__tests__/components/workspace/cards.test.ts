@@ -156,7 +156,7 @@ describe('ComposerBar', () => {
       props: { draft: '', sending: false, stopping: false, canWrite: true, canControl: true, blockReason: null, history: [] },
     });
     const stop = wrapper.find('.composer-stop');
-    expect(stop.text()).toBe('停止运行');
+    expect(stop.attributes('aria-label')).toBe('停止运行');
     await stop.trigger('click');
     expect(wrapper.emitted('stop')).toHaveLength(1);
     await wrapper.setProps({ stopping: true });

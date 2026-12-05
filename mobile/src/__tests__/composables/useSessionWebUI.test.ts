@@ -17,6 +17,7 @@ describe('useSessionWebUI composable', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -154,6 +155,28 @@ describe('useSessionWebUI composable', () => {
     refresh();
     await vi.advanceTimersByTimeAsync(0);
     expect(getSessionWebUISpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('保留瞬断前的网页，在会话重启时只探测一次新的 URL', async () => {
+    const request = vi.spyOn(api, 'getSessionWebUI')
+      .mockResolvedValueOnce({ state: 'available', url: '/first' })
+      .mockRejectedValueOnce(new TypeError('network unavailable'))
+      .mockResolvedValueOnce({ state: 'available', url: '/second' });
+    const running = ref(true);
+    const probe = useSessionWebUI(ref('s'), ref(true), running);
+    await vi.advanceTimersByTimeAsync(MONITORING_INTERVAL_MS);
+    expect(probe.url.value).toBe('/first');
+    expect(probe.state.value).toBe('available');
+    running.value = false;
+    await vi.advanceTimersByTimeAsync(RESURRECT_INTERVAL_MS);
+    expect(probe.state.value).toBe('ended');
+    expect(probe.url.value).toBe('/first');
+    expect(request).toHaveBeenCalledTimes(2);
+    running.value = true;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(probe.url.value).toBe('/second');
+    expect(request).toHaveBeenCalledTimes(3);
+    probe.stop();
   });
   it('switches sessions while the old probe is pending and ignores the old reply', async () => {
     let resolveOld!: (value: {state:'available';url:string}) => void;

@@ -25,6 +25,7 @@ func Table() []spec.Command {
 		sharedCommands(),
 		wslCommands(),
 		recentCommands(),
+		benchmarkCommands(),
 	} {
 		all = append(all, group...)
 	}

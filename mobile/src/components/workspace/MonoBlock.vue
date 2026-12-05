@@ -31,13 +31,13 @@ const emit = defineEmits<{
 
 <style scoped>
 .mono-block {
-  padding: 8px 12px;
+  padding: 5px 0;
 }
 
 .mono-text {
   margin: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 13px;
+  font-size: 15px;
   line-height: 1.6;
   color: var(--VT-text);
   white-space: pre-wrap;

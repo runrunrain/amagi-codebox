@@ -12,6 +12,17 @@ import (
 	"amagi-codebox/internal/platform"
 )
 
+func TestDesktopBundledCodexRepairStaysInDesktopChannel(t *testing.T) {
+	s := &Service{}
+	current := &CheckStatus{Tool: ToolCodex, Installed: true, PathSource: "app-bundle", Error: "version probe failed"}
+	for _, operation := range []installOperation{installOperationInstall, installOperationUpdate} {
+		cmds, err := s.installCommands(ToolCodex, operation, current, ClaudeInstallAuto)
+		if err == nil || len(cmds) != 0 {
+			t.Errorf("%s produced commands for desktop-managed Codex: %v (err %v)", operation, cmds, err)
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------
 // TestCleanClaudeCodeByMethod: verify three-channel dispatch
 // ---------------------------------------------------------------------------

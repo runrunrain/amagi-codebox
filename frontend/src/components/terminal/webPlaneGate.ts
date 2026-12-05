@@ -1,24 +1,4 @@
-/**
- * 桌面 /terminal 视图「终端 ⇄ 网页」双平面的会话类型闸门（纯逻辑，便于单测覆盖）。
- *
- * 与 UI 解耦的纯函数：
- * - webPlaneCapable：该 AppType 的会话是否具备 Web 平面（切换控件 + webui 探测的前提）
- * - autoPreferWeb：webui available 时是否自动把活动会话切到 Web 平面
- * - webPlaneToggleTitle：切换控件的悬浮提示语
- *
- * 这里只回答「会话类型上是否可能有 Web 平面」；平面是否真的可用仍由 webui 探测
- * 状态机决定（webui.Service 五态，按 sessionId 键控、与 appType 无关）。不具备平面的
- * 具体会话（外部终端 / 关闭开关 / WSL 转录根解析失败的 claudecode 会话）不会注册
- * tracker，探测恒为 unknown，切换控件自然不出现——无需在此枚举降级形态。
- *
- * 数据面宿主的差别（pi = amagi-pi 扩展进程；claudecode = CodeBox 进程内
- * internal/claudewebui）对本闸门透明：两者共用同一探测契约与 WebPlaneHost 容器。
- */
-
-/**
- * 具备 Web 平面的会话 AppType 集合（取值对齐 internal/session/types.go 的 AppType）。
- */
-export const WEB_PLANE_APP_TYPES = ['pi', 'claudecode'] as const
+export const WEB_PLANE_APP_TYPES = ['pi', 'claudecode', 'codex', 'opencode', 'agy'] as const
 
 /** 具备 Web 平面的会话 AppType。 */
 export type WebPlaneAppType = (typeof WEB_PLANE_APP_TYPES)[number]
@@ -59,10 +39,6 @@ export function autoPreferWeb(appType?: string): boolean {
  */
 export function webPlaneToggleTitle(appType?: string): string {
   if (!webPlaneCapable(appType)) return ''
-  switch (appType) {
-    case 'pi':
-      return '在终端与 Pi 网页平面之间切换'
-    case 'claudecode':
-      return '在终端与 Claude Code 网页平面之间切换'
-  }
+  const labels = { pi: 'Pi', claudecode: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', agy: 'Antigravity' }
+  return `在终端与 ${labels[appType]} 网页平面之间切换`
 }

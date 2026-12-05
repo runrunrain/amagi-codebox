@@ -43,7 +43,6 @@ interface LongTaskSample {
 interface BrowserPerfState {
   navigationStart: number
   currentPhase: string
-  pairSubmitStart: number | null
   workspaceStart: number | null
   disconnectStart: number | null
   onlineEvents: Array<{ at: number; trusted: boolean }>
@@ -173,6 +172,7 @@ const HISTORY_RAW_BYTES = Array.from({ length: HISTORY_FRAME_COUNT }, (_, i) => 
 )
 const BYTE_FRAME_COUNT = 32 as const
 const BYTE_FRAME_PAYLOAD = `${'x'.repeat(32767)}\n`
+const BYTE_END_MARKER = 'byte-window-end'
 const BYTE_WINDOW_RAW_BYTES = Buffer.byteLength(BYTE_FRAME_PAYLOAD) * BYTE_FRAME_COUNT
 
 function finite(value: unknown, label: string): number {
@@ -223,7 +223,6 @@ async function newMeasuredPage(browser: Browser): Promise<{ context: BrowserCont
     const state: BrowserPerfState = {
       navigationStart: performance.now(),
       currentPhase: 'cold',
-      pairSubmitStart: null,
       workspaceStart: null,
       disconnectStart: null,
       onlineEvents: [],
@@ -292,9 +291,9 @@ async function twoAnimationFrames(page: Page): Promise<number> {
 }
 
 async function resourceTotals(page: Page): Promise<ResourceTotals> {
-  return page.evaluate(() => {
+  const framePaths = await Promise.all(page.frames().map(frame => frame.evaluate(() => {
     const resources = performance.getEntriesByType('resource') as PerformanceResourceTiming[]
-    const paths = resources.map((entry) => {
+    return resources.map((entry) => {
       let resourcePath = entry.name
       try {
         const url = new URL(entry.name)
@@ -311,14 +310,15 @@ async function resourceTotals(page: Page): Promise<ResourceTotals> {
         decodedBodySize: entry.decodedBodySize,
       }
     })
-    return {
-      count: paths.length,
-      transferSize: paths.reduce((sum, entry) => sum + entry.transferSize, 0),
-      encodedBodySize: paths.reduce((sum, entry) => sum + entry.encodedBodySize, 0),
-      decodedBodySize: paths.reduce((sum, entry) => sum + entry.decodedBodySize, 0),
-      paths,
-    }
-  })
+  })))
+  const paths = framePaths.flat()
+  return {
+    count: paths.length,
+    transferSize: paths.reduce((sum, entry) => sum + entry.transferSize, 0),
+    encodedBodySize: paths.reduce((sum, entry) => sum + entry.encodedBodySize, 0),
+    decodedBodySize: paths.reduce((sum, entry) => sum + entry.decodedBodySize, 0),
+    paths,
+  }
 }
 
 function piniaLookupBody(storeID: string): string {
@@ -390,27 +390,25 @@ async function waitForLobbyOperable(page: Page): Promise<void> {
   await waitForLobbyTiming(page)
 }
 
-async function waitForWorkspaceOperable(page: Page, expectedText?: string): Promise<void> {
-  await expect(page).toHaveURL(/#\/workspace\//)
-  await expect(page.locator('.status-bar')).toContainText('连接：已连接', { timeout: 15_000 })
-  await expect(page.locator('.timeline')).toBeVisible()
-  await expect(page.locator('.back-btn')).toBeEnabled()
-  await expect(page.locator('.menu-btn').first()).toBeEnabled()
-  await expect(page.locator('.control-action')).toBeEnabled()
-  await expect(page.locator('.composer-input')).toBeVisible()
-  if (expectedText) await expect(page.locator('.timeline')).toContainText(expectedText, { timeout: 15_000 })
+function terminalFrame(page: Page) {
+  return page.frameLocator('[data-testid=webplane-frame]')
 }
 
-async function pairIntoLobby(page: Page, info: HarnessInfo, deviceName: string): Promise<void> {
+async function waitForWorkspaceOperable(page: Page, expectedText: string): Promise<void> {
+  await expect(page).toHaveURL(/#\/workspace\//)
+  await expect(page.locator('.back-btn')).toBeEnabled()
+  // The control action is enabled once the host WS has attached.
+  await expect(page.locator('.control-action')).toBeEnabled()
+  const frame = terminalFrame(page)
+  await expect(frame.getByRole('textbox', { name: '会话输入框' })).toBeVisible()
+  await expect(frame.locator('.xterm-accessibility-tree')).toContainText(expectedText, { timeout: 15_000 })
+}
+
+async function pairIntoLobby(page: Page, info: HarnessInfo): Promise<void> {
+  // Exercise automatic QR pairing without request interception, which disables the browser's HTTP cache.
   const win = await ctl<{ code: string; expiresAt: string }>(info, 'POST', '/pairing-window')
-  await page.goto(`${info.origin}/#/connect?code=${encodeURIComponent(win.code)}&expiresAt=${encodeURIComponent(win.expiresAt)}`)
-  await expect(page.locator('#pair-code')).toHaveValue(win.code)
-  await page.locator('#pair-device-name').fill(deviceName)
-  await page.evaluate(() => {
-    const state = (window as unknown as { __m4bPerf: BrowserPerfState }).__m4bPerf
-    state.pairSubmitStart = performance.now()
-  })
-  await page.getByRole('button', { name: '完成配对' }).click()
+  const query = new URLSearchParams({ code: win.code, expiresAt: win.expiresAt })
+  await page.goto(`${info.origin}/#/connect?${query}`)
   await waitForLobbyOperable(page)
 }
 
@@ -420,8 +418,9 @@ async function measureCoreSample(browser: Browser, sample: number): Promise<Core
   let page: Page | null = null
   let cleanupRelay: (() => Promise<void>) | null = null
   try {
-    harness = await startHarness()
-    const created = await ctl<CreatedSession>(harness.info, 'POST', '/control/session', { cliType: 'claudecode' })
+    harness = await startHarness({ codexWeb: true })
+    const created = await ctl<CreatedSession>(harness.info, 'POST', '/control/session', { cliType: 'codex' })
+    await ctl(harness.info, 'POST', `/control/session/${created.sessionId}/output`, { text: 'workspace-ready\r\n' })
     const measured = await newMeasuredPage(browser)
     context = measured.context
     page = measured.page
@@ -443,11 +442,13 @@ async function measureCoreSample(browser: Browser, sample: number): Promise<Core
     cleanupRelay = relay.cleanup
 
     // Requested cold chain: first document navigation → pairing submit → lobby is operable + two rendered frames.
-    await pairIntoLobby(page, harness.info, `M4-B-R${round}-${sample}`)
+    await pairIntoLobby(page, harness.info)
     const pairLobbyEnd = await twoAnimationFrames(page)
     const pairState = await readPerfState(page)
     const pairTiming = await waitForLobbyTiming(page)
     const pairResources = await resourceTotals(page)
+    const pairSubmitStart = await page.evaluate(() => performance.getEntriesByType('resource')
+      .find(entry => new URL(entry.name).pathname === '/api/remote/v1/pairing/complete')?.startTime)
     const pairLongTasks = await longTasks(page)
 
     // Canonical AC-01 shape: already-paired device opens a fresh document, immediately follows the explicit enter action.
@@ -465,7 +466,7 @@ async function measureCoreSample(browser: Browser, sample: number): Promise<Core
     await setPhase(page, 'workspace')
     const resourcesBeforeWorkspace = await resourceTotals(page)
     await page.locator('.card-open', { hasText: created.title }).click()
-    await waitForWorkspaceOperable(page)
+    await waitForWorkspaceOperable(page, 'workspace-ready')
     const workspaceEnd = await twoAnimationFrames(page)
     const workspaceState = await readPerfState(page)
     const workspaceResourcesAll = await resourceTotals(page)
@@ -478,9 +479,9 @@ async function measureCoreSample(browser: Browser, sample: number): Promise<Core
       paths: workspaceResourcesAll.paths.slice(resourcesBeforeWorkspace.paths.length),
     }
 
-    // Keep a visible timeline payload, then create a real browser offline→online transition while relay closes the WS.
+    // Confirm the iframe renders live PTY output on both sides of the browser offline→online transition.
     await ctl(harness.info, 'POST', `/control/session/${created.sessionId}/output`, { text: 'recovery-before\n' })
-    await expect(page.locator('.timeline')).toContainText('recovery-before')
+    await expect(terminalFrame(page).locator('.xterm-accessibility-tree')).toContainText('recovery-before')
     await setPhase(page, 'recovery')
     await context.setOffline(true)
     await page.waitForFunction(() => navigator.onLine === false)
@@ -516,7 +517,7 @@ async function measureCoreSample(browser: Browser, sample: number): Promise<Core
     if (rRecovery.status !== 'observed' || rRecovery.budgetMs !== AC02_BUDGET_MS) throw new Error('recovery R0/R1 anchor invalid')
     if (workspaceState.workspaceStart === null) throw new Error('T0w card-open capture was not observed')
     if (recoveryState.disconnectStart === null) throw new Error('disconnect start capture was not observed')
-    if (pairState.pairSubmitStart === null) throw new Error('pair submit start capture was not observed')
+    if (pairSubmitStart === undefined) throw new Error('pairing POST request timing was not observed')
 
     return {
       status: 'ok',
@@ -525,7 +526,7 @@ async function measureCoreSample(browser: Browser, sample: number): Promise<Core
       startedAt: new Date().toISOString(),
       relayProfile,
       coldPairToLobbyMs: finite(pairLobbyEnd - pairState.navigationStart, 'coldPairToLobbyMs'),
-      pairSubmitToLobbyMs: finite(pairLobbyEnd - pairState.pairSubmitStart, 'pairSubmitToLobbyMs'),
+      pairSubmitToLobbyMs: finite(pairLobbyEnd - pairSubmitStart, 'pairSubmitToLobbyMs'),
       pairLobbyT0T1Ms: finite(tPair.durationMs, 'pairLobbyT0T1Ms'),
       pairedOpenToLobbyMs: finite(pairedOpenEnd - pairedState.navigationStart, 'pairedOpenToLobbyMs'),
       pairedOpenT0T1Ms: finite(tPaired.durationMs, 'pairedOpenT0T1Ms'),
@@ -567,9 +568,16 @@ async function captureAttachedFrameBytes(page: Page): Promise<() => number> {
 }
 
 async function measureScroll(page: Page): Promise<ScrollResult> {
-  return page.evaluate(async () => {
-    const timeline = document.querySelector<HTMLElement>('.timeline')
-    if (!timeline) throw new Error('timeline element not found')
+  return terminalFrame(page).locator('.xterm-scrollable-element').evaluate(async viewport => {
+    const tree = document.querySelector<HTMLElement>('.xterm-accessibility-tree')
+    const firstRow = tree?.firstElementChild
+    if (!tree || !firstRow) throw new Error('terminal accessibility rows missing')
+    const startRow = Number(firstRow.getAttribute('aria-posinset'))
+    const scrollHeight = Number(firstRow.getAttribute('aria-setsize')) * viewport.clientHeight / tree.childElementCount
+    if (startRow < 2 || !viewport.clientHeight || scrollHeight <= viewport.clientHeight) {
+      throw new Error(`terminal history is not scrollable (first row ${startRow}, rows ${firstRow.getAttribute('aria-setsize')}, height ${scrollHeight}, viewport ${viewport.clientHeight})`)
+    }
+    let minRow = startRow
     const deltas: number[] = []
     let maxRenderedRows = 0
     let previous = performance.now()
@@ -579,18 +587,21 @@ async function measureScroll(page: Page): Promise<ScrollResult> {
     await new Promise<void>((resolve) => {
       const step = (now: number) => {
         const elapsed = now - started
-        deltas.push(now - previous)
+        const delta = now - previous
+        deltas.push(delta)
         previous = now
         const progress = Math.min(1, elapsed / duration)
-        // Down then back up: one triangular sweep across the complete virtual range.
-        const triangle = progress <= 0.5 ? progress * 2 : (1 - progress) * 2
-        timeline.scrollTop = (timeline.scrollHeight - timeline.clientHeight) * triangle
-        maxRenderedRows = Math.max(maxRenderedRows, document.querySelectorAll('[data-testid=timeline-item]').length)
+        // xterm 6 handles its own scrollbar. Drive it through the same wheel events as a pointer.
+        const distance = scrollHeight * delta / (duration / 2)
+        viewport.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: progress < 0.5 ? -distance : distance }))
+        minRow = Math.min(minRow, Number(firstRow.getAttribute('aria-posinset')))
+        maxRenderedRows = Math.max(maxRenderedRows, tree.childElementCount)
         if (progress < 1) requestAnimationFrame(step)
         else resolve()
       }
       requestAnimationFrame(step)
     })
+    if (minRow >= startRow) throw new Error('scroll sweep did not change the visible terminal rows')
 
     const sorted = [...deltas].sort((a, b) => a - b)
     const q = (p: number) => {
@@ -611,8 +622,8 @@ async function measureScroll(page: Page): Promise<ScrollResult> {
       intervalsOver25Ms: deltas.filter((delta) => delta > 25).length,
       intervalsOver50Ms: deltas.filter((delta) => delta > 50).length,
       maxRenderedRows,
-      scrollHeight: timeline.scrollHeight,
-      clientHeight: timeline.clientHeight,
+      scrollHeight,
+      clientHeight: viewport.clientHeight,
     }
   })
 }
@@ -621,8 +632,8 @@ async function measureHistorySample(browser: Browser, sample: number): Promise<H
   let harness: HarnessHandle | null = null
   let page: Page | null = null
   try {
-    harness = await startHarness()
-    const created = await ctl<CreatedSession>(harness.info, 'POST', '/control/session', { cliType: 'claudecode' })
+    harness = await startHarness({ codexWeb: true })
+    const created = await ctl<CreatedSession>(harness.info, 'POST', '/control/session', { cliType: 'codex' })
     const injectStart = nodePerformance.now()
     const injected = await ctl<{ count: number }>(harness.info, 'POST', `/control/session/${created.sessionId}/output-many`, {
       count: HISTORY_FRAME_COUNT,
@@ -634,10 +645,10 @@ async function measureHistorySample(browser: Browser, sample: number): Promise<H
     const measured = await newMeasuredPage(browser)
     page = measured.page
     const attachedFrameBytes = await captureAttachedFrameBytes(page)
-    await pairIntoLobby(page, harness.info, `M4-B-H-R${round}-${sample}`)
+    await pairIntoLobby(page, harness.info)
     await setPhase(page, 'history-attach')
     await page.locator('.card-open', { hasText: created.title }).click()
-    await waitForWorkspaceOperable(page, 'Error-1')
+    await waitForWorkspaceOperable(page, `Error-${HISTORY_FRAME_COUNT}`)
     await page.waitForFunction(
       (storeExpression) => {
         const store = (0, eval)(storeExpression) as { timelineItems?: unknown[] } | null
@@ -654,7 +665,7 @@ async function measureHistorySample(browser: Browser, sample: number): Promise<H
     await setPhase(page, 'history-scroll')
     const scroll = await measureScroll(page)
     const scrollLongTasks = await longTasks(page)
-    const renderedRowsAtRest = await page.locator('[data-testid=timeline-item]').count()
+    const renderedRowsAtRest = await terminalFrame(page).locator('.xterm-accessibility-tree [role=listitem]').count()
 
     return {
       status: 'ok',
@@ -684,21 +695,24 @@ async function measureByteWindowSample(browser: Browser, sample: number): Promis
   let harness: HarnessHandle | null = null
   let page: Page | null = null
   try {
-    harness = await startHarness()
-    const created = await ctl<CreatedSession>(harness.info, 'POST', '/control/session', { cliType: 'claudecode' })
+    harness = await startHarness({ codexWeb: true })
+    const created = await ctl<CreatedSession>(harness.info, 'POST', '/control/session', { cliType: 'codex' })
     const injectStart = nodePerformance.now()
     for (let i = 0; i < BYTE_FRAME_COUNT; i++) {
-      await ctl(harness.info, 'POST', `/control/session/${created.sessionId}/output`, { text: BYTE_FRAME_PAYLOAD })
+      const text = i === BYTE_FRAME_COUNT - 1
+        ? BYTE_FRAME_PAYLOAD.slice(0, -(BYTE_END_MARKER.length + 1)) + BYTE_END_MARKER + '\n'
+        : BYTE_FRAME_PAYLOAD
+      await ctl(harness.info, 'POST', `/control/session/${created.sessionId}/output`, { text })
     }
     const injectionMs = nodePerformance.now() - injectStart
 
     const measured = await newMeasuredPage(browser)
     page = measured.page
     const attachedFrameBytes = await captureAttachedFrameBytes(page)
-    await pairIntoLobby(page, harness.info, `M4-B-B-R${round}-${sample}`)
+    await pairIntoLobby(page, harness.info)
     await setPhase(page, 'byte-window-attach')
     await page.locator('.card-open', { hasText: created.title }).click()
-    await waitForWorkspaceOperable(page)
+    await waitForWorkspaceOperable(page, BYTE_END_MARKER)
     await page.waitForFunction(
       (storeExpression) => {
         const store = (0, eval)(storeExpression) as { continuitySnapshot?: () => { frontier: number } } | null
@@ -711,6 +725,7 @@ async function measureByteWindowSample(browser: Browser, sample: number): Promis
     const projection = await workspaceProjection(page)
     const attachLongTasks = await longTasks(page)
     if (state.workspaceStart === null) throw new Error('byte-window T0w card-open capture was not observed')
+    expect(projection.appliedSeqCount).toBe(BYTE_FRAME_COUNT)
 
     return {
       status: 'ok',
@@ -890,10 +905,14 @@ test.describe('M4-B performance measurement', () => {
     expect(history, 'all 4K history samples must complete').toHaveLength(historySampleCount)
     expect(byteWindow, 'all 1MiB history samples must complete').toHaveLength(byteWindowSampleCount)
     expect(core.every((sample) => sample.recoveryOnlineEventTrusted), 'R0 must come from a trusted browser online event').toBe(true)
-    expect(core.every((sample) => sample.consoleErrors.length === 0), 'core samples must have no page errors').toBe(true)
+    expect([...core, ...history, ...byteWindow].every((sample) => sample.consoleErrors.length === 0),
+      'samples must have no page errors').toBe(true)
     expect(history.every((sample) => sample.timelineItemCount === HISTORY_FRAME_COUNT)).toBe(true)
     expect(history.every((sample) => sample.appliedSeqCount === HISTORY_FRAME_COUNT)).toBe(true)
-    expect(history.every((sample) => sample.scroll.maxRenderedRows < 100), 'virtualizer must keep rendered rows bounded').toBe(true)
+    expect(history.every((sample) => sample.scroll.maxRenderedRows > 0 && sample.scroll.maxRenderedRows < 100),
+      'xterm must render a bounded set of visible rows').toBe(true)
+    expect(byteWindow.every(sample => sample.attachFrameBytes >= BYTE_WINDOW_RAW_BYTES),
+      '1MiB session.attached frame must reach the WebSocket client').toBe(true)
     expect(summary.verdict.AC01ColdPair, `AC-01 cold-pair p95 must be <=${AC01_BUDGET_MS}ms`).toBe(true)
     expect(summary.verdict.AC01PairedOpen, `AC-01 paired-open p95 must be <=${AC01_BUDGET_MS}ms`).toBe(true)
     expect(summary.verdict.AC01Workspace, `AC-01 workspace p95 must be <=${AC01_BUDGET_MS}ms`).toBe(true)

@@ -233,6 +233,8 @@ export interface WsRelayProfile {
   dropClientToServerAt?: number
   /** 一次性 fault：丢第 N 条 server→client 消息（occurrence，1-based）。 */
   dropServerToClientAt?: number
+  /** Drop the first matching server frame across all connections. */
+  dropFirstServerType?: 'output' | 'input.ack'
   /** 一次性 fault：收到第 N 条 client→server 消息后 close（occurrence，1-based）。 */
   closeOnClientToServerAt?: { occurrence: number; code: number }
   /** 一次性 fault：丢第 N 条 input 类型 client→server 帧（type=input，1-based）。
@@ -320,6 +322,7 @@ export async function installWsRelay(
   let requestIdsDistinct = true
   // input 帧全局计数（跨连接对）：dropClientToServerInputN 只匹配一次。
   let relayInputSeq = 0
+  let dropServerType = profile.dropFirstServerType
   // input hold 开关：holdAllClientInputs 初始开启，releaseHolds 后关闭（使重连透明）。
   let holdInputs = !!profile.holdAllClientInputs
   // resize defer 开关：holdClientResize 初始开启，releaseHolds 后 flush 排队帧并关闭。
@@ -380,17 +383,17 @@ export async function installWsRelay(
 
   // 在途解析 S→C 帧，更新 typed ack 计数（不保留 raw——只按 type 计数）。
   // 返回是否为 input.ack 帧（供 drop 路径统计 ackFramesDropped）。
-  function observeServerFrame(raw: string | Buffer): boolean {
+  function observeServerFrame(raw: string | Buffer): string | undefined {
     try {
       const o = JSON.parse(String(raw)) as Record<string, unknown>
       if (o && o.type === 'input.ack') {
         counts.ackFramesObserved += 1
-        return true
       }
+      return typeof o?.type === 'string' ? o.type : undefined
     } catch {
       // 非 JSON：不解析。
     }
-    return false
+    return undefined
   }
 
   await page.routeWebSocket(pattern, (ws) => {
@@ -476,10 +479,12 @@ export async function installWsRelay(
     // server → client：onMessage 关闭自动转发，手工 forward + delay/fault。
     server.onMessage((msg) => {
       scSeq += 1
-      const isAck = observeServerFrame(msg)
-      if (profile.dropServerToClientAt === scSeq) {
+      const type = observeServerFrame(msg)
+      const matchesType = dropServerType !== undefined && type === dropServerType
+      if (profile.dropServerToClientAt === scSeq || matchesType) {
+        if (matchesType) dropServerType = undefined
         counts.serverToClientDropped += 1
-        if (isAck) counts.ackFramesDropped += 1
+        if (type === 'input.ack') counts.ackFramesDropped += 1
         return
       }
       const delay = derivedDelay(scRng, profile.serverToClientLatencyMs, profile.serverToClientJitterMs)

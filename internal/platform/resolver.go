@@ -190,7 +190,6 @@ func (r *defaultCLIResolver) Resolve(request ResolveRequest) (ResolvedLaunchSpec
 	if err != nil {
 		return ResolvedLaunchSpec{}, err
 	}
-	cliName := cli.Name
 	if len(pathSources) > 0 {
 		diagnostics.PATHSources = append([]string(nil), pathSources...)
 	}
@@ -268,7 +267,11 @@ func (r *defaultCLIResolver) Resolve(request ResolveRequest) (ResolvedLaunchSpec
 		}
 		spec.Shell = resolvedShell
 		spec.BootstrapMode = BootstrapShellAttach
-		startupCmd, err := buildAttachStartupCommandForShell(resolvedShell, cliName, request.CLIArgs)
+		command := cli.Name
+		if diagnostics.CLISource == "app-bundle" {
+			command = cli.Path // A bare command would resolve the old PATH shim again.
+		}
+		startupCmd, err := buildAttachStartupCommandForShell(resolvedShell, command, request.CLIArgs)
 		if err != nil {
 			return ResolvedLaunchSpec{}, err
 		}
@@ -339,13 +342,6 @@ func (r *defaultCLIResolver) resolveCLIForRequest(commands []string, args []stri
 	for _, command := range commands {
 		cli, diagnostics, ok := r.resolveExecutableFromControlledEnv(command, args, env)
 		if ok {
-			if r.capabilities.OS == "darwin" && shouldPreferDarwinCodexAppBundle(command, cli.Path) {
-				if bundled := resolveDarwinCodexAppBundle(command, env); bundled != "" {
-					cli.Path = bundled
-					diagnostics.CLISource = "app-bundle"
-					diagnostics.PATHSources = []string{"app-bundle"}
-				}
-			}
 			return cli, diagnostics, nil
 		}
 		if firstErr == nil {
@@ -357,16 +353,6 @@ func (r *defaultCLIResolver) resolveCLIForRequest(commands []string, args []stri
 				PlatformID:       r.capabilities.PlatformID,
 				RequestedFeature: command,
 				SuggestedAction:  "ensure the CLI is installed or configure an absolute path",
-			}
-		}
-	}
-	if r.capabilities.OS == "darwin" {
-		for _, command := range commands {
-			if resolvedPath := resolveDarwinCodexAppBundle(command, env); resolvedPath != "" {
-				return ResolvedCLI{Name: command, Path: resolvedPath, Args: append([]string(nil), args...)}, LaunchDiagnostics{
-					CLISource:   "app-bundle",
-					PATHSources: []string{"app-bundle"},
-				}, nil
 			}
 		}
 	}
@@ -397,7 +383,7 @@ func (r *defaultCLIResolver) resolveCLIForRequest(commands []string, args []stri
 }
 
 func (r *defaultCLIResolver) resolveExecutableFromControlledEnv(command string, args []string, env []string) (ResolvedCLI, LaunchDiagnostics, bool) {
-	resolvedPath := resolveCommandPathForOS(r.capabilities.OS, command, env)
+	resolvedPath, source := resolveControlledCLI(r.capabilities.OS, command, env)
 	diagnostics := LaunchDiagnostics{
 		CLISource:         "missing",
 		PATHSources:       []string{"merged-env"},
@@ -406,11 +392,8 @@ func (r *defaultCLIResolver) resolveExecutableFromControlledEnv(command string, 
 	if resolvedPath == "" {
 		return ResolvedCLI{}, diagnostics, false
 	}
-	diagnostics.CLISource = "path-search"
+	diagnostics.CLISource = source
 	diagnostics.MissingCandidates = nil
-	if isAbsoluteOrExplicitPath(command) {
-		diagnostics.CLISource = "explicit-path"
-	}
 	return ResolvedCLI{Name: command, Path: resolvedPath, Args: append([]string(nil), args...)}, diagnostics, true
 }
 

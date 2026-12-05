@@ -167,6 +167,19 @@ beforeEach(() => {
 });
 
 describe('open → attach', () => {
+  it('切换会话后迟到的详情请求不会覆盖当前会话或建立旧连接', async () => {
+    let resolveOld!: (response: Response) => void;
+    const fetch = mockFetch({ ...DETAIL, id: 'new' });
+    fetch.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }));
+    const store = useWorkspaceStore();
+    const first = store.open('old');
+    await store.open('new');
+    resolveOld(new Response(JSON.stringify({ ...DETAIL, id: 'old' })));
+    await first;
+    expect(store.detail?.id).toBe('new');
+    expect(FakeWsClient.instances.map(client => client.opts.sessionId)).toEqual(['new']);
+  });
+
   it('加载 detail 并创建 WS 客户端；无 replay 时 getLastSeq 为 undefined（omitted）', async () => {
     const { store, client } = await openStore();
     expect(store.detail?.title).toBe('Claude Code · demo');

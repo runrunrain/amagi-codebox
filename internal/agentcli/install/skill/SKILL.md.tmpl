@@ -1,6 +1,6 @@
 ---
 name: amagi-codebox
-description: 通过 codebox-agent 查询和管理运行中的 Amagi CodeBox 桌面应用。适用于提供商与预设、共用技能与 MCP、插件市场、WSL 配置同步、AI 代理分流、环境检测、会话操作和用量查询。设备配对、应用自更新和 Git 提交推送使用桌面应用。
+description: 通过 codebox-agent 查询和管理运行中的 Amagi CodeBox 桌面应用。适用于提供商与预设、共用技能与 MCP、插件市场、WSL 配置同步、AI 代理分流、环境检测、Terminal-Bench 多 harness 对照评测、会话操作和用量查询。设备配对、应用自更新和 Git 提交推送使用桌面应用。
 ---
 
 # Amagi CodeBox CLI（codebox-agent）
@@ -39,6 +39,13 @@ description: 通过 codebox-agent 查询和管理运行中的 Amagi CodeBox 桌�
 - WSL 用 `wsl status` 确认目标发行版，再用 `wsl config preview <cli>` 取单元和可选键。`wsl config select` 的 `--key` 可重复传入，省略表示撤回该单元的全部选项。接管现有内容前，使用该目标最新预览的 `targetHash`。若结果为部分成功、冻结或阻止，先复核状态再决定下一步。
 - WSL 会话可用 `session target <id>` 和 `session directories <id>` 区分实际目录上下文。`session web-status <id> --probe` 可复查 Web 视图就绪状态。启动 WSL 嵌入式会话可以使用 `--shell wsl.exe` 和发行版内的 `--work-dir`。
 - AI 代理先用 `proxy status` 查看规则和运行状态，再用 `proxy traffic` 查询连接明细与分组。连接日志反映代理内核观测到的连接和出口。用 `proxy save --settings -` 从 stdin 传入完整设置，应用已保存规则用 `proxy start --yes`。
+
+## Terminal-Bench 评测
+
+1. 运行 `benchmark overview --json` 查 WSL、Docker、Harbor、题库版本、可选任务和历史运行。首次安装用 `benchmark install --yes`，同步题库用 `benchmark sync`。`benchmark update --yes` 检查执行器更新。
+2. 用 `benchmark overview --json` 的 `harnesses` 查询各 harness 接受的协议，再按 `benchmark presets --json` 的 `format` 选择预设 key。agy 的 Harbor 名为 `antigravity-cli`。`benchmark start --plan - --yes --json` 从 stdin 接收计划，例如 `{"mode":"compare","tasks":["fix-git"],"agents":["amagi","claude-code"],"preset":"openai::实际预设键","agentPresets":{"claude-code":"anthropic::实际预设键"}}`。按授权选择任务和模型。默认每题一轮、并行一题，自动选已同步题库和本机 Amagi。指定 `id` 可幂等重试同一请求。
+3. 从成功包络的 `data` 取运行 UUID，用 `benchmark detail <id> --json` 轮询。`starting/running/stopping` 表示仍在运行。每个 `rows[]` 用 `task/attempt/agent` 对应一道题的一次试跑。`answerSeconds` 为答题秒数，`input/output/totalTokens/cached` 分别为输入、输出、总计和缓存命中 tokens，`cacheHitRate` 是 0 到 1 的比例。`usageSource=observed` 表示已观测到的累计用量，`harbor` 表示 Harbor 的记录；缺失值保持未知。`checks` 列出 verifier 提供的各测试项及状态。终态后逐项核对 `rows[].error`、`reward` 和 `finished`，模型鉴权失败时，报告预设名和 HTTP 状态。即使官方 verifier 对未修改的环境给了 0 分，这次运行仍属于异常。用 `benchmark artifact <id> <agent>-<轮次> <trial> verifier --json` 查官方判分输出，`trial` 来自明细；`kind` 也支持 `trial` 和 `trajectory`。产物可能含任务输出，转述前脱敏。
+4. 停止用 `benchmark stop <id> --yes`，按锁定版本复现用 `benchmark rerun <id> --yes`。修复执行器或更改模型预设后，加 `--current` 用当前环境重测同一组任务。Docker 无法下载官方预构建镜像时，可用 `benchmark registry-proxy <URL>` 配置 WSL 能访问的镜像下载代理，传 `direct` 清除。它只作用于评测镜像下载。如果容器内下载安装包也需要代理，用 `benchmark container-proxy <URL>` 配置容器可达地址。Docker Desktop 访问宿主机通常使用 `host.docker.internal`。模型端点保留直连。可选 `benchmark registry-mirror <host>` 设置公共 Docker Hub 下载缓存，按源仓库摘要验证镜像。
 
 ## 其它
 

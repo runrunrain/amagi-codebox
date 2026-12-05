@@ -844,6 +844,10 @@ func newRemoteAppForEndpoint(t *testing.T) *App {
 	})
 	secSrv := remote.NewServerWithSecurity(0, app.remoteAdapter(), app.Log, embed.FS{}, opts)
 	app.Remote = secSrv
+	t.Cleanup(func() {
+		secSrv.Stop()
+		_ = secSrv.CloseSecurityState()
+	})
 	if err := secSrv.LoadSecurityState(); err != nil {
 		t.Fatalf("LoadSecurityState: %v", err)
 	}

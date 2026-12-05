@@ -19,6 +19,10 @@ type resizeCallback func(cols, rows int)
 
 type Service struct{ mu sync.Mutex }
 
+func (s *Service) BindOutputReader(id string) (OutputReader, error) {
+	return nil, fmt.Errorf("PTY unavailable for %s", id)
+}
+
 func NewService(log *logging.Service) *Service { _ = log; return &Service{} }
 func (s *Service) RegisterOutputCallback(sessionID string, id string, cb func(data []byte)) {
 	_, _, _, _ = s, sessionID, id, cb
