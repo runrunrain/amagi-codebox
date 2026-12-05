@@ -21,23 +21,26 @@ var controller string
 var adapter string
 
 type Plan struct {
-	Replay   string   `json:"replay"`
-	ID       string   `json:"id"`
-	Mode     string   `json:"mode"`
-	Revision string   `json:"revision"`
-	Tasks    []string `json:"tasks"`
-	Attempts int      `json:"attempts"`
-	Parallel int      `json:"parallel"`
-	Preset   string   `json:"preset"`
-	Source   string   `json:"source"`
-	Commit   string   `json:"commit"`
+	Replay       string            `json:"replay"`
+	ID           string            `json:"id"`
+	Mode         string            `json:"mode"`
+	Revision     string            `json:"revision"`
+	AgentPresets map[string]string `json:"agentPresets,omitempty"`
+	Agents       []string          `json:"agents"`
+	Tasks        []string          `json:"tasks"`
+	Attempts     int               `json:"attempts"`
+	Parallel     int               `json:"parallel"`
+	Preset       string            `json:"preset"`
+	Source       string            `json:"source"`
+	Commit       string            `json:"commit"`
 }
 type Connection struct {
-	Model    string `json:"model"`
-	Endpoint string `json:"endpoint"`
-	Key      string `json:"key"`
-	Format   string `json:"format"`
-	Effort   string `json:"effort"`
+	Peers    map[string]*Connection `json:"peers,omitempty"`
+	Model    string                 `json:"model"`
+	Endpoint string                 `json:"endpoint"`
+	Key      string                 `json:"key"`
+	Format   string                 `json:"format"`
+	Effort   string                 `json:"effort"`
 }
 
 // Call transfers the controller, request and ephemeral credentials over stdin.
@@ -69,6 +72,13 @@ func Call(action string, request any, connection *Connection) (string, error) {
 		detail := strings.TrimSpace(stderr.String())
 		if detail == "" {
 			detail = err.Error()
+		}
+		if connection != nil {
+			for _, peer := range connection.Peers {
+				if peer.Key != "" {
+					detail = strings.ReplaceAll(detail, peer.Key, "[redacted]")
+				}
+			}
 		}
 		if connection != nil && connection.Key != "" {
 			detail = strings.ReplaceAll(detail, connection.Key, "[redacted]")

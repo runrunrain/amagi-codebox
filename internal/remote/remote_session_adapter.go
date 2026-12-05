@@ -223,7 +223,6 @@ func (a *RemoteSessionAdapter) SetClaudeCredentialsFingerprint(fingerprint func(
 }
 
 // cliConsumesClaudeCredentials 报告该 CLI 是否消费 canonical Claude 凭据
-// 槽位（design §6.3：Claude Code 与宿主根 Pi；omp 独立根不计）。
 func cliConsumesClaudeCredentials(cli contract.CLIType) bool {
 	return cli == contract.CLITypeClaudeCode || cli == contract.CLITypePi
 }

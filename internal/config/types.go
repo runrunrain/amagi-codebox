@@ -130,7 +130,7 @@ func (p *Preset) NormalizeOpenCodeConfig() {
 // TerminalPresetType 定义公共预设的协议格式。
 //
 // 新模型只维护 Anthropic / OpenAI 两个公共桶：Claude Code 消费 Anthropic，
-// Codex / Pi / OMP 及后续 OpenAI-compatible CLI 消费 OpenAI。OpenCode 使用
+// Codex / Pi 及后续 OpenAI-compatible CLI 消费 OpenAI。OpenCode 使用
 // 独立的 OpenCodePresets，不属于 TerminalPresetsConfig。
 //
 // 旧 CLI 级常量保留为 API/导入兼容别名，所有 CRUD/解析都会规范化到公共格式。
@@ -145,7 +145,6 @@ const (
 	TerminalPresetOpenCode   TerminalPresetType = "opencode"
 	TerminalPresetCodex      TerminalPresetType = "codex"
 	TerminalPresetPi         TerminalPresetType = "pi"
-	TerminalPresetOmp        TerminalPresetType = "omp"
 )
 
 // ValidTerminalPresetTypes 返回当前持久化/导出的公共预设类型。
@@ -163,7 +162,6 @@ func CompatibleTerminalPresetTypes() []TerminalPresetType {
 		TerminalPresetOpenCode,
 		TerminalPresetCodex,
 		TerminalPresetPi,
-		TerminalPresetOmp,
 	}
 }
 
@@ -173,7 +171,7 @@ func CanonicalTerminalPresetType(t string) (TerminalPresetType, bool) {
 	switch TerminalPresetType(t) {
 	case TerminalPresetAnthropic, TerminalPresetClaudeCode:
 		return TerminalPresetAnthropic, true
-	case TerminalPresetOpenAI, TerminalPresetCodex, TerminalPresetPi, TerminalPresetOmp:
+	case TerminalPresetOpenAI, TerminalPresetCodex, TerminalPresetPi:
 		return TerminalPresetOpenAI, true
 	case TerminalPresetOpenCode:
 		return TerminalPresetOpenCode, true
@@ -202,7 +200,7 @@ type TerminalPreset struct {
 	OpenCodeCfg json.RawMessage `json:"opencode_cfg,omitempty"` // OpenCode 运行时 overlay（仅 opencode 类型使用）
 
 	// 视觉能力标记（契约 docs/vision-export-contract.md §1）：声明该模型具备
-	// 识图 / 识视频能力——驱动 pi/omp 托管条目的 input 声明与 amagi-pi 守卫
+	// 识图 / 识视频能力——驱动 pi 托管条目的 input 声明与 amagi-pi 守卫
 	// 放行，并参与探测 / 知识库的能力判定。标记独立于所在桶：anthropic 桶与
 	// openai 桶的 preset 均可标记。是否写入清单另由 VisionExport 控制（v1.5）。
 	Vision bool `json:"vision,omitempty"` // 识图
@@ -211,12 +209,11 @@ type TerminalPreset struct {
 	VisionPriority int `json:"vision_priority,omitempty"`
 	// VisionExport 控制「导出进 amagi-media-understanding 清单」（~/.agents/
 	// amagi-media-models.json）：nil = 默认导出（向后兼容，标记了 Vision/Video
-	// 即收录）；显式 false = 不导出（能力标记仅驱动 pi/omp input 声明与守卫
+	// 即收录）；显式 false = 不导出（能力标记仅驱动 pi input 声明与守卫
 	// 放行）。三态指针：bool 零值无法区分「未设置」与「排除」。
 	VisionExport *bool `json:"vision_export,omitempty"`
 
-	// 托管同步标记：该预设的模型是否加入 pi/omp 托管模型同步
-	//（CLI 独立配置 ~/.pi/agent / ~/.omp/agent 的模型提供商配置，由
+	// 托管同步标记：该预设的模型是否加入 pi 托管模型同步
 	// launcher.ManagedPresetModels 收集）。仅对 anthropic 桶有意义——
 	// openai 桶预设默认全同步，标记为 no-op。
 	HarnessSync bool `json:"harness_sync,omitempty"`
@@ -264,7 +261,6 @@ type TerminalPresetsConfig struct {
 	OpenCode   map[string]TerminalPreset `json:"opencode,omitempty"`
 	Codex      map[string]TerminalPreset `json:"codex,omitempty"`
 	Pi         map[string]TerminalPreset `json:"pi,omitempty"`
-	Omp        map[string]TerminalPreset `json:"omp,omitempty"`
 }
 
 // GetMap 按公共格式或旧 CLI 别名返回预设 map。
@@ -290,8 +286,6 @@ func (tpc *TerminalPresetsConfig) GetMap(terminalType TerminalPresetType) map[st
 		switch terminalType {
 		case TerminalPresetPi:
 			return tpc.Pi
-		case TerminalPresetOmp:
-			return tpc.Omp
 		default:
 			return tpc.Codex
 		}
@@ -355,8 +349,8 @@ type OpenAIFormat struct {
 	AuthKey      string `json:"auth_key,omitempty"`
 	// WireAPI 选择该 OpenAI 兼容端点的接口协议（可选，snake_case）。
 	// 合法值见 WireAPIChat / WireAPIResponses；未设置（""）表示默认/自动，
-	// 各 CLI 维持现状：Codex→responses、pi/omp→openai-completions；唯一例外：
-	// pi/omp 在生效 baseURL 指向官方 OpenAI（api.openai.com，见
+	// 各 CLI 维持现状：Codex→responses、pi→openai-completions；唯一例外：
+	// pi 在生效 baseURL 指向官方 OpenAI（api.openai.com，见
 	// IsOfficialOpenAIBaseURL）时自动档升级为 responses（gpt-6.x 起 Chat
 	// Completions 不允许 function tools 与 reasoning_effort 共见）。
 	// 读取一律经 EffectiveWireAPI 归一化（trim+小写，非法值 → ""），

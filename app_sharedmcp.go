@@ -96,7 +96,6 @@ func (a *App) sharedMcpOverview() (*SharedMcpOverview, error) {
 // ---- Wails 门面（spec §3，共 6 个） ----
 
 // ListSharedMcp 返回登记条目 × 各引擎的分发状态矩阵（含
-// drift/conflict/unsupported 实测）与引擎元数据（含 omp excluded 行）。
 func (a *App) ListSharedMcp() (*SharedMcpOverview, error) {
 	return a.sharedMcpOverview()
 }

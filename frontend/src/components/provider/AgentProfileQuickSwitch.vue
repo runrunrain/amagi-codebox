@@ -43,7 +43,7 @@
           <div class="ap-qs-header">
             <div class="ap-qs-header-title">
               <span>Agent 配置档</span>
-              <span class="ap-qs-subtitle">pi / omp live 配置</span>
+              <span class="ap-qs-subtitle">pi live 配置</span>
             </div>
             <button
               type="button"

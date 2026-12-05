@@ -42,8 +42,8 @@ type DashboardDefaults struct {
 	CodexShell        string `json:"codexShell"`
 	PiMode            string `json:"piMode"`
 	PiShell           string `json:"piShell"`
-	OmpMode           string `json:"ompMode"`
-	OmpShell          string `json:"ompShell"`
+	AgyMode           string `json:"agyMode"`
+	AgyShell          string `json:"agyShell"`
 }
 
 // RemoteLaunchDefaultV1 persists only non-sensitive desktop launch references.
@@ -195,8 +195,8 @@ func defaultSettingsForOS(osName string) *AppSettings {
 			CodexShell:    defaultShell,
 			PiMode:        "embedded",
 			PiShell:       defaultShell,
-			OmpMode:       "embedded",
-			OmpShell:      defaultShell,
+			AgyMode:       "embedded",
+			AgyShell:      defaultShell,
 		},
 		ShellPaths:             []ShellEntry{},
 		SavedWorkDirs:          []WorkDirEntry{},
@@ -464,8 +464,8 @@ func normalizeDashboardDefaultsForOS(d *DashboardDefaults, osName string) {
 	if d.PiMode == "" {
 		d.PiMode = "embedded"
 	}
-	if d.OmpMode == "" {
-		d.OmpMode = "embedded"
+	if d.AgyMode == "" {
+		d.AgyMode = "embedded"
 	}
 
 	// Sanitize cross-platform-invalid bare keys BEFORE the empty-fill logic so
@@ -476,7 +476,7 @@ func normalizeDashboardDefaultsForOS(d *DashboardDefaults, osName string) {
 	d.OpenCodeShell = sanitizeShellKeyForOS(d.OpenCodeShell, invalidKeys)
 	d.CodexShell = sanitizeShellKeyForOS(d.CodexShell, invalidKeys)
 	d.PiShell = sanitizeShellKeyForOS(d.PiShell, invalidKeys)
-	d.OmpShell = sanitizeShellKeyForOS(d.OmpShell, invalidKeys)
+	d.AgyShell = sanitizeShellKeyForOS(d.AgyShell, invalidKeys)
 
 	if d.ClaudeShell == "" {
 		if d.Shell != "" {
@@ -506,11 +506,11 @@ func normalizeDashboardDefaultsForOS(d *DashboardDefaults, osName string) {
 			d.PiShell = fillShell
 		}
 	}
-	if d.OmpShell == "" {
+	if d.AgyShell == "" {
 		if d.Shell != "" {
-			d.OmpShell = d.Shell
+			d.AgyShell = d.Shell
 		} else {
-			d.OmpShell = "pwsh"
+			d.AgyShell = "pwsh"
 		}
 	}
 

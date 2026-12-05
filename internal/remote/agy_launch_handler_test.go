@@ -1,8 +1,8 @@
 package remote
 
-// TestHandleLaunchOmpSmoke 冒烟：POST /api/sessions/launch-omp 的 body 校验与
-// app.LaunchOmpSession -> GetSession 回写链路（复刻 handleLaunchPi 的行为模式；
-// launch-pi 本身无 handler 级测试，此处按 diting MINOR-3 建议补 omp 的最小冒烟）。
+// TestHandleLaunchAgySmoke 冒烟：POST /api/sessions/launch-agy 的 body 校验与
+// app.LaunchAgySession -> GetSession 回写链路（复刻 handleLaunchPi 的行为模式；
+// launch-pi 本身无 handler 级测试，此处按 diting MINOR-3 建议补 agy 的最小冒烟）。
 
 import (
 	"bytes"
@@ -16,9 +16,9 @@ import (
 	"amagi-codebox/internal/session"
 )
 
-// ompLaunchSpyApp 记录 LaunchOmpSession 调用并提供可回写的 GetSession。
+// agyLaunchSpyApp 记录 LaunchAgySession 调用并提供可回写的 GetSession。
 // 内嵌 b2aSpyApp 以满足 AppInterface 其余方法（本测试只关心 launch 链路）。
-type ompLaunchSpyApp struct {
+type agyLaunchSpyApp struct {
 	*b2aSpyApp
 	launchCalls  int
 	lastModel    string
@@ -28,21 +28,21 @@ type ompLaunchSpyApp struct {
 	sessionInfo  session.SessionInfo
 }
 
-func (a *ompLaunchSpyApp) LaunchOmpSession(modelName, providerID, mode, workDir, shellPath string) (string, error) {
+func (a *agyLaunchSpyApp) LaunchAgySession(modelName, providerID, mode, workDir, shellPath string) (string, error) {
 	a.launchCalls++
 	a.lastModel = modelName
 	a.lastProvider = providerID
 	a.lastMode = mode
 	a.lastWorkDir = workDir
-	return "sess-omp-1", nil
+	return "sess-agy-1", nil
 }
 
-func (a *ompLaunchSpyApp) GetSession(id string) (session.SessionInfo, error) {
+func (a *agyLaunchSpyApp) GetSession(id string) (session.SessionInfo, error) {
 	return a.sessionInfo, nil
 }
 
-// newOmpLaunchServer 构造带 omp spy app 的安全 Server（对标 newSecServer）。
-func newOmpLaunchServer(t *testing.T, app *ompLaunchSpyApp) *Server {
+// newAgyLaunchServer 构造带 agy spy app 的安全 Server（对标 newSecServer）。
+func newAgyLaunchServer(t *testing.T, app *agyLaunchSpyApp) *Server {
 	t.Helper()
 	clk := newSecFakeClock(time.Date(2026, 8, 2, 12, 0, 0, 0, time.UTC))
 	opts := newSecurityOptions(t.TempDir(), validHostSummary, clk, rand.Reader, NewVolatileSecurityEventSink())
@@ -54,20 +54,20 @@ func newOmpLaunchServer(t *testing.T, app *ompLaunchSpyApp) *Server {
 	return srv
 }
 
-func TestHandleLaunchOmpSmoke(t *testing.T) {
-	spy := &ompLaunchSpyApp{b2aSpyApp: &b2aSpyApp{}, sessionInfo: session.SessionInfo{ID: "sess-omp-1", AppType: "omp"}}
-	srv := newOmpLaunchServer(t, spy)
+func TestHandleLaunchAgySmoke(t *testing.T) {
+	spy := &agyLaunchSpyApp{b2aSpyApp: &b2aSpyApp{}, sessionInfo: session.SessionInfo{ID: "sess-agy-1", AppType: "agy"}}
+	srv := newAgyLaunchServer(t, spy)
 
-	// 正常路径：合法 body -> LaunchOmpSession 调用 -> GetSession 回写。
+	// 正常路径：合法 body -> LaunchAgySession 调用 -> GetSession 回写。
 	body := `{"modelName":"glm-5","providerID":"glm","mode":"embedded","workDir":"/tmp","shellPath":""}`
-	req := httptest.NewRequest(http.MethodPost, "/api/sessions/launch-omp", bytes.NewBufferString(body))
+	req := httptest.NewRequest(http.MethodPost, "/api/sessions/launch-agy", bytes.NewBufferString(body))
 	rr := httptest.NewRecorder()
-	srv.handleLaunchOmp(rr, req)
+	srv.handleLaunchAgy(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (body=%s)", rr.Code, rr.Body.String())
 	}
 	if spy.launchCalls != 1 {
-		t.Fatalf("LaunchOmpSession calls = %d, want 1", spy.launchCalls)
+		t.Fatalf("LaunchAgySession calls = %d, want 1", spy.launchCalls)
 	}
 	if spy.lastModel != "glm-5" || spy.lastProvider != "glm" || spy.lastMode != "embedded" || spy.lastWorkDir != "/tmp" {
 		t.Errorf("launch args = (%q,%q,%q,%q), want (glm-5,glm,embedded,/tmp)",
@@ -75,13 +75,13 @@ func TestHandleLaunchOmpSmoke(t *testing.T) {
 	}
 
 	// 非法 body -> 400，不触达 app。
-	bad := httptest.NewRequest(http.MethodPost, "/api/sessions/launch-omp", bytes.NewBufferString(`{not-json`))
+	bad := httptest.NewRequest(http.MethodPost, "/api/sessions/launch-agy", bytes.NewBufferString(`{not-json`))
 	rr2 := httptest.NewRecorder()
-	srv.handleLaunchOmp(rr2, bad)
+	srv.handleLaunchAgy(rr2, bad)
 	if rr2.Code != http.StatusBadRequest {
 		t.Fatalf("bad-body status = %d, want 400", rr2.Code)
 	}
 	if spy.launchCalls != 1 {
-		t.Fatalf("LaunchOmpSession calls after bad body = %d, want still 1", spy.launchCalls)
+		t.Fatalf("LaunchAgySession calls after bad body = %d, want still 1", spy.launchCalls)
 	}
 }

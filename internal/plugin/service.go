@@ -26,7 +26,7 @@ type Service struct {
 	execCLI func(args ...string) (*CommandResult, error)
 
 	// mu 串行化本地插件子项状态文件（plugin-subitems.json）的读-改-写，
-	// 与 codex/opencode/pi/omp 四个引擎的写锁语义对齐：Wails 绑定方法
+	// 与 codex/opencode/pi 四个引擎的写锁语义对齐：Wails 绑定方法
 	// 并发触发时防止后写覆盖先写丢失开关状态。
 	mu sync.Mutex
 }

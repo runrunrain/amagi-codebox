@@ -16,7 +16,6 @@ const (
 	dedupPrefixCodex    = "cx:"
 	dedupPrefixOpenCode = "oc:"
 	dedupPrefixPi       = "pi:"
-	dedupPrefixOmp      = "omp:"
 )
 
 // AppType 常量字符串（复用 internal/session.AppType 的值，避免在 usage 包内反向依赖 session 包）。
@@ -25,7 +24,6 @@ const (
 	appCodex      = "codex"
 	appOpenCode   = "opencode"
 	appPi         = "pi"
-	appOmp        = "omp"
 )
 
 // UsageRecord 是单条用量记录的规范结构。

@@ -11,4 +11,4 @@ export function GetAgentProfile(arg1:string):Promise<string>;
 
 export function ListAgentProfiles():Promise<string>;
 
-export function SaveAgentProfile(arg1:string,arg2:string,arg3:string):Promise<void>;
+export function SaveAgentProfile(arg1:string,arg2:string):Promise<void>;

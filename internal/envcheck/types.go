@@ -22,7 +22,7 @@ const (
 	ToolOpenCode   CLITool = "opencode"
 	ToolCodex      CLITool = "codex"
 	ToolPi         CLITool = "pi"
-	ToolOmp        CLITool = "omp"
+	ToolAgy        CLITool = "agy"
 )
 
 // InstallMethod describes how a CLI tool was installed on the host.
@@ -90,7 +90,7 @@ const (
 
 	// SolutionInstallWslSearchTools 在 WSL 发行版内以 root 执行 apt 安装
 	// fd-find 与 ripgrep（经 SetWSLSearchToolsInstaller 注入的
-	// wslsetup.InstallSearchTools 回调）。PI_OFFLINE=1 下 pi/omp 不会自动
+	// wslsetup.InstallSearchTools 回调）。PI_OFFLINE=1 下 pi/agy 不会自动
 	// 下载这两个搜索工具，缺失即文件搜索能力降级。
 	SolutionInstallWslSearchTools SolutionType = "install_wsl_search_tools"
 )
@@ -102,7 +102,7 @@ const (
 	SolutionFixClaudeConfig     SolutionType = "fix_claude_config"     // fix a Claude Code configuration item
 
 	// SolutionUninstallTool removes a non-Claude managed CLI (opencode/codex/
-	// pi/omp) through the shared operation slot. Ownership-checked: only npm
+	// pi/agy) through the shared operation slot. Ownership-checked: only npm
 	// and Homebrew channels with a verifiable install prefix are uninstalled;
 	// unknown or foreign-prefix installs are refused with manual guidance.
 	// Claude Code keeps its dedicated per-source uninstall (CleanClaudeCode).

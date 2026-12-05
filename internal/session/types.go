@@ -13,7 +13,7 @@ const (
 	AppTypeOpenCode   AppType = "opencode"   // Open Code 应用
 	AppTypeCodex      AppType = "codex"      // Codex CLI 应用
 	AppTypePi         AppType = "pi"         // Pi coding agent 应用
-	AppTypeOhMyPi     AppType = "omp"        // Oh My Pi (omp) 应用
+	AppTypeAgy        AppType = "agy"        // Antigravity CLI (agy) 应用
 )
 
 // LaunchMode 启动模式

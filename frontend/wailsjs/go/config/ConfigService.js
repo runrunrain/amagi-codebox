@@ -134,8 +134,8 @@ export function ResolvePiLoginLaunch(arg1, arg2) {
   return window['go']['config']['ConfigService']['ResolvePiLoginLaunch'](arg1, arg2);
 }
 
-export function ResolvePiOmpTerminalPreset(arg1) {
-  return window['go']['config']['ConfigService']['ResolvePiOmpTerminalPreset'](arg1);
+export function ResolvePiTerminalPreset(arg1) {
+  return window['go']['config']['ConfigService']['ResolvePiTerminalPreset'](arg1);
 }
 
 export function ResolveTerminalPreset(arg1, arg2) {

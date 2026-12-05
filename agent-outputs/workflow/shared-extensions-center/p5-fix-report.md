@@ -52,7 +52,7 @@
 
 | 项 | 处置 | 说明 |
 |---|---|---|
-| m1 非法 JSON 写垃圾字节 | **已修** | `writeMCPServer`/`removeMCPServer` JSON 分支在读后 `json.Valid(data)` 校验（文件不存在 → "{}" 天然合法），非法即拒绝写入/编辑，原文件字节不动。测试：`TestMCPInvalidJSONTargetRefused`。范围说明：diting 原定位是 ~/.claude.json（MB 级），json.Valid 为 O(n) 无分配扫描，大文件代价可忽略，故对全部 JSON 目标生效而非仅 pi/omp 小文件。 |
+| m1 非法 JSON 写垃圾字节 | **已修** | `writeMCPServer`/`removeMCPServer` JSON 分支在读后 `json.Valid(data)` 校验（文件不存在 → "{}" 天然合法），非法即拒绝写入/编辑，原文件字节不动。测试：`TestMCPInvalidJSONTargetRefused`。范围说明：diting 原定位是 ~/.claude.json（MB 级），json.Valid 为 O(n) 无分配扫描，大文件代价可忽略，故对全部 JSON 目标生效而非仅 pi 小文件。 |
 | m2 聚合 TTL 无收益 | **已修** | `GetAggregatedSkills` 改收惰性构建器 `func() []PluginSkillsProvider`，仅在缓存未命中时调用；`App.GetAllSharedSkillsAggregated` 传 `a.buildSharedSkillProviders` 方法值——缓存命中不再执行 providers 组装（codex CLI fork + 五引擎扫描）。测试：`TestAggregatedSkillsCache` 扩展（命中 0 次构建器 / force 1 次）+ `providersOf/countableProviders` 辅助。 |
 | m3 固定 tmp 名竞态 | **已修** | `writeFileAtomic` 改 `os.CreateTemp(dir, base+".tmp-sharedext-*")` 随机后缀（写后 Chmod 到目标权限），defer 清理临时文件；rename 失败回退直接覆盖语义保留。（任务书 m3 表述「部署临时目录」——replaceDir 的部署临时目录本就是 `MkdirTemp` 随机名，实际固定名问题在 writeFileAtomic 临时文件，已修。） |
 | m4 UpdatePlugin 文案边界 | **跳过** | codexplugin/service.go 的错误分类需触及 InstallPlugin 后置步骤语义（installed_plugins 状态机），超出本批「共用中心」修复面；维持现状，建议单独立项。 |

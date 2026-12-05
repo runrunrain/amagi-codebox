@@ -1,7 +1,6 @@
 package agentprofile
 
 // agent 配置档服务的回归测试：capture→apply 往返、备份保留一份、
-// 非法 JSON（pi 侧）/非法或非映射根 YAML（omp 侧）拒绝、omp 缺失时的
 // 降级、delete 与名字校验。全部走临时目录（HOME + PI_CODING_AGENT_DIR
 // 重定向），不碰真实文件。
 
@@ -15,7 +14,7 @@ import (
 )
 
 // redirectEnv 把 HOME（及 Windows 的 USERPROFILE）与 PI_CODING_AGENT_DIR
-// 重定向到临时目录，使 pi/omp/存储三处路径全部落在测试沙箱内。
+// 重定向到临时目录，使 pi/存储三处路径全部落在测试沙箱内。
 // PI_CODING_AGENT_DIR 置空串 => TrimSpace 后为空，走 HOME 回退分支。
 func redirectEnv(t *testing.T, home string) {
 	t.Helper()
@@ -37,26 +36,15 @@ func writeFixture(t *testing.T, path, content string) {
 
 const companyPi = `{"profile":"tiered","agents":{"coder":{"model":"company-model"}}}`
 
-// companyOmp 是真实形状的 omp config.yml（modelRoles 映射等）。
-const companyOmp = `modelRoles:
-  main: company-main-model
-  compact: company-compact-model
-task:
-  agentModelOverrides:
-    coder: company-main-model
-theme: dark
-`
 const homePi = `{"profile":"home","agents":{"coder":{"model":"home-model"}}}`
 
 // TestCaptureApplyRoundTrip 覆盖：capture 快照 → 修改 live → apply 恢复，
-// pi/omp 两侧均为字节级往返，lastApplied 更新。
+// pi 两侧均为字节级往返，lastApplied 更新。
 func TestCaptureApplyRoundTrip(t *testing.T) {
 	home := t.TempDir()
 	redirectEnv(t, home)
 	piPath := filepath.Join(home, ".pi", "agent", "amagi.json")
-	ompPath := filepath.Join(home, ".omp", "agent", "config.yml")
 	writeFixture(t, piPath, companyPi)
-	writeFixture(t, ompPath, companyOmp)
 
 	s := NewService()
 	if err := s.CaptureAgentProfile("company"); err != nil {
@@ -69,23 +57,21 @@ func TestCaptureApplyRoundTrip(t *testing.T) {
 		t.Fatalf("GetAgentProfile: %v", err)
 	}
 	var preview struct {
-		Pi  string `json:"pi"`
-		Omp string `json:"omp"`
+		Pi string `json:"pi"`
 	}
 	if err := json.Unmarshal([]byte(got), &preview); err != nil {
 		t.Fatalf("parse preview: %v\n%s", err, got)
 	}
-	if preview.Pi != companyPi || preview.Omp != companyOmp {
-		t.Fatalf("profile preview = pi %q / omp %q", preview.Pi, preview.Omp)
+	if preview.Pi != companyPi {
+		t.Fatalf("profile preview = pi %q", preview.Pi)
 	}
 
 	// 修改 live 后应用，应恢复为快照内容
 	writeFixture(t, piPath, homePi)
-	writeFixture(t, ompPath, "modelRoles:\n  main: omp-edited\n")
 	if err := s.ApplyAgentProfile("company"); err != nil {
 		t.Fatalf("ApplyAgentProfile: %v", err)
 	}
-	for path, want := range map[string]string{piPath: companyPi, ompPath: companyOmp} {
+	for path, want := range map[string]string{piPath: companyPi} {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatalf("read live %s: %v", path, err)
@@ -146,7 +132,6 @@ func TestListAgentProfilesShape(t *testing.T) {
 	var listed struct {
 		Profiles map[string]struct {
 			Pi        string `json:"pi"`
-			Omp       string `json:"omp"`
 			UpdatedAt int64  `json:"updatedAt"`
 		} `json:"profiles"`
 	}
@@ -164,9 +149,7 @@ func TestApplyCreatesBackup(t *testing.T) {
 	home := t.TempDir()
 	redirectEnv(t, home)
 	piPath := filepath.Join(home, ".pi", "agent", "amagi.json")
-	ompPath := filepath.Join(home, ".omp", "agent", "config.yml")
 	writeFixture(t, piPath, companyPi)
-	writeFixture(t, ompPath, companyOmp)
 
 	s := NewService()
 	if err := s.CaptureAgentProfile("company"); err != nil {
@@ -175,12 +158,10 @@ func TestApplyCreatesBackup(t *testing.T) {
 
 	// 第一次 apply：live 已被改写，旧内容应进备份
 	writeFixture(t, piPath, homePi)
-	writeFixture(t, ompPath, "modelRoles:\n  main: omp-v2\n")
 	if err := s.ApplyAgentProfile("company"); err != nil {
 		t.Fatalf("ApplyAgentProfile #1: %v", err)
 	}
 	assertSingleBackup(t, piPath, homePi)
-	assertSingleBackup(t, ompPath, "modelRoles:\n  main: omp-v2\n")
 
 	// 第二次 apply：再换 live，新备份应替换旧备份（仍只有一份）
 	writeFixture(t, piPath, `{"profile":"v3"}`)
@@ -214,7 +195,6 @@ func assertSingleBackup(t *testing.T, path, want string) {
 func TestApplyNoBackupWhenLiveMissing(t *testing.T) {
 	home := t.TempDir()
 	redirectEnv(t, home)
-	// 仅建 pi live（用于 capture），omp 目录完全不存在
 	piPath := filepath.Join(home, ".pi", "agent", "amagi.json")
 	writeFixture(t, piPath, companyPi)
 
@@ -244,8 +224,6 @@ func TestApplyNoBackupWhenLiveMissing(t *testing.T) {
 }
 
 // TestInvalidJSONRejected 覆盖：Save 拒绝非 JSON 的 pi 内容；存储被手工污染
-// 后 Apply 同样拒绝且不动 live 文件（omp 侧 YAML 校验见
-// TestInvalidOmpYAMLRejected）。
 func TestInvalidJSONRejected(t *testing.T) {
 	home := t.TempDir()
 	redirectEnv(t, home)
@@ -253,12 +231,12 @@ func TestInvalidJSONRejected(t *testing.T) {
 	writeFixture(t, piPath, companyPi)
 
 	s := NewService()
-	if err := s.SaveAgentProfile("bad", "{not json", ""); err == nil {
+	if err := s.SaveAgentProfile("bad", "{not json"); err == nil {
 		t.Fatal("SaveAgentProfile should reject invalid pi JSON")
 	}
 
 	// 手工写入含非法 JSON 的存储，Apply 必须拒绝且不写 live
-	store := `{"version":1,"profiles":{"bad":{"pi":"{broken","omp":"","updatedAt":1}},"lastApplied":""}`
+	store := `{"version":1,"profiles":{"bad":{"pi":"{broken","updatedAt":1}},"lastApplied":""}`
 	writeFixture(t, filepath.Join(home, ".amagi-codebox", "agent-profiles.json"), store)
 	if err := s.ApplyAgentProfile("bad"); err == nil {
 		t.Fatal("ApplyAgentProfile should reject invalid stored JSON")
@@ -273,99 +251,6 @@ func TestInvalidJSONRejected(t *testing.T) {
 	matches, _ := filepath.Glob(piPath + ".bak-*")
 	if len(matches) != 0 {
 		t.Fatalf("unexpected backup on reject: %v", matches)
-	}
-}
-
-// TestInvalidOmpYAMLRejected 覆盖：omp 侧内容必须是合法 YAML 且根为映射——
-// 非法 YAML、纯标量、列表根均被 Save 拒绝；存储被手工污染后 Apply 同样
-// 拒绝且不动 live 文件。
-func TestInvalidOmpYAMLRejected(t *testing.T) {
-	home := t.TempDir()
-	redirectEnv(t, home)
-	piPath := filepath.Join(home, ".pi", "agent", "amagi.json")
-	writeFixture(t, piPath, companyPi)
-	ompPath := filepath.Join(home, ".omp", "agent", "config.yml")
-	writeFixture(t, ompPath, companyOmp)
-
-	s := NewService()
-	// 非法 YAML（未闭合的 flow 序列）
-	if err := s.SaveAgentProfile("bad", "", "modelRoles:\n  main: [unclosed"); err == nil {
-		t.Fatal("SaveAgentProfile should reject invalid omp YAML")
-	}
-	// 合法 YAML 但根为纯标量
-	if err := s.SaveAgentProfile("bad", "", "just-a-scalar"); err == nil {
-		t.Fatal("SaveAgentProfile should reject scalar-root omp YAML")
-	}
-	// 合法 YAML 但根为列表
-	if err := s.SaveAgentProfile("bad", "", "- one\n- two\n"); err == nil {
-		t.Fatal("SaveAgentProfile should reject list-root omp YAML")
-	}
-
-	// 手工写入 omp 为非法 YAML / 标量根的存储，Apply 必须拒绝且不写 live
-	badStores := []string{
-		`{"version":1,"profiles":{"bad":{"pi":"","omp":"modelRoles: [unclosed","updatedAt":1}},"lastApplied":""}`,
-		`{"version":1,"profiles":{"bad":{"pi":"","omp":"just-a-scalar","updatedAt":1}},"lastApplied":""}`,
-	}
-	for i, store := range badStores {
-		writeFixture(t, filepath.Join(home, ".amagi-codebox", "agent-profiles.json"), store)
-		if err := s.ApplyAgentProfile("bad"); err == nil {
-			t.Fatalf("ApplyAgentProfile should reject invalid stored omp YAML (case %d)", i)
-		}
-		got, err := os.ReadFile(ompPath)
-		if err != nil {
-			t.Fatalf("read omp live (case %d): %v", i, err)
-		}
-		if string(got) != companyOmp {
-			t.Fatalf("omp live must be untouched on reject (case %d), got %q", i, string(got))
-		}
-		matches, _ := filepath.Glob(ompPath + ".bak-*")
-		if len(matches) != 0 {
-			t.Fatalf("unexpected omp backup on reject (case %d): %v", i, matches)
-		}
-	}
-}
-
-// TestOmpMissingCaptureAndApply 覆盖：omp 目录/文件缺失时 capture 记空串、
-// apply 跳过 omp 写入且不报错、不创建 omp 目录。
-func TestOmpMissingCaptureAndApply(t *testing.T) {
-	home := t.TempDir()
-	redirectEnv(t, home)
-	writeFixture(t, filepath.Join(home, ".pi", "agent", "amagi.json"), companyPi)
-
-	s := NewService()
-	if err := s.CaptureAgentProfile("company"); err != nil {
-		t.Fatalf("CaptureAgentProfile without omp: %v", err)
-	}
-	got, err := s.GetAgentProfile("company")
-	if err != nil {
-		t.Fatalf("GetAgentProfile: %v", err)
-	}
-	var p struct {
-		Pi  string `json:"pi"`
-		Omp string `json:"omp"`
-	}
-	if err := json.Unmarshal([]byte(got), &p); err != nil {
-		t.Fatalf("parse profile: %v", err)
-	}
-	if p.Pi != companyPi || p.Omp != "" {
-		t.Fatalf("capture without omp = pi %q / omp %q", p.Pi, p.Omp)
-	}
-
-	// apply：omp 侧跳过，不创建 ~/.omp
-	if err := s.ApplyAgentProfile("company"); err != nil {
-		t.Fatalf("ApplyAgentProfile without omp dir: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(home, ".omp")); !os.IsNotExist(err) {
-		t.Fatalf("~/.omp should not be created, stat err=%v", err)
-	}
-
-	// omp 目录存在但快照 omp 为空：同样跳过写入
-	writeFixture(t, filepath.Join(home, ".omp", "agent", "keep.yml"), "modelRoles: {}\n")
-	if err := s.ApplyAgentProfile("company"); err != nil {
-		t.Fatalf("ApplyAgentProfile with empty omp content: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(home, ".omp", "agent", "config.yml")); !os.IsNotExist(err) {
-		t.Fatalf("omp config.yml must stay absent when content empty, stat err=%v", err)
 	}
 }
 
@@ -489,8 +374,7 @@ func TestStorePermissions(t *testing.T) {
 	}
 }
 
-// TestEnvAgentDirOverride 覆盖：PI_CODING_AGENT_DIR 优先（pi/omp 同变量，
-// 复刻 piconfig/ompconfig 语义：两侧均落在该目录下）。
+// TestEnvAgentDirOverride 覆盖：PI_CODING_AGENT_DIR 优先（pi 同变量，
 func TestEnvAgentDirOverride(t *testing.T) {
 	root := t.TempDir()
 	home := t.TempDir()
@@ -498,9 +382,7 @@ func TestEnvAgentDirOverride(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("PI_CODING_AGENT_DIR", root)
 
-	// 现有语义：env 覆盖目录下 pi 读 amagi.json、omp 读 config.yml
 	writeFixture(t, filepath.Join(root, "amagi.json"), companyPi)
-	writeFixture(t, filepath.Join(root, "config.yml"), companyOmp)
 
 	s := NewService()
 	if err := s.CaptureAgentProfile("company"); err != nil {
@@ -511,14 +393,13 @@ func TestEnvAgentDirOverride(t *testing.T) {
 		t.Fatalf("GetAgentProfile: %v", err)
 	}
 	var p struct {
-		Pi  string `json:"pi"`
-		Omp string `json:"omp"`
+		Pi string `json:"pi"`
 	}
 	if err := json.Unmarshal([]byte(got), &p); err != nil {
 		t.Fatalf("parse profile: %v", err)
 	}
-	if p.Pi != companyPi || p.Omp != companyOmp {
-		t.Fatalf("env override capture = pi %q / omp %q", p.Pi, p.Omp)
+	if p.Pi != companyPi {
+		t.Fatalf("env override capture = pi %q", p.Pi)
 	}
 
 	// 存储仍落在 HOME 下的 ~/.amagi-codebox
@@ -528,17 +409,14 @@ func TestEnvAgentDirOverride(t *testing.T) {
 }
 
 // TestSaveAgentProfileExplicitContent 覆盖：显式保存（前端编辑后落档）+
-// apply 使用显式内容；omp 内容非空且目录存在时写入。
 func TestSaveAgentProfileExplicitContent(t *testing.T) {
 	home := t.TempDir()
 	redirectEnv(t, home)
 
 	s := NewService()
-	if err := s.SaveAgentProfile("edited", companyPi, companyOmp); err != nil {
+	if err := s.SaveAgentProfile("edited", companyPi); err != nil {
 		t.Fatalf("SaveAgentProfile: %v", err)
 	}
-	// 预建 omp agentDir：omp 写入仅在目录存在时生效
-	writeFixture(t, filepath.Join(home, ".omp", "agent", "keep.yml"), "modelRoles: {}\n")
 	if err := s.ApplyAgentProfile("edited"); err != nil {
 		t.Fatalf("ApplyAgentProfile: %v", err)
 	}
@@ -548,13 +426,6 @@ func TestSaveAgentProfileExplicitContent(t *testing.T) {
 	}
 	if string(piData) != companyPi {
 		t.Fatalf("pi live = %q, want %q", string(piData), companyPi)
-	}
-	ompData, err := os.ReadFile(filepath.Join(home, ".omp", "agent", "config.yml"))
-	if err != nil {
-		t.Fatalf("read omp live: %v", err)
-	}
-	if string(ompData) != companyOmp {
-		t.Fatalf("omp live = %q, want %q", string(ompData), companyOmp)
 	}
 }
 

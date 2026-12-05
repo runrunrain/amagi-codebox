@@ -292,9 +292,6 @@ func TestGetWSLPluginTargetSupportContract(t *testing.T) {
 			t.Fatalf("%s must be status-placeholder: %+v", cli, byCLI)
 		}
 	}
-	if byCLI["omp"] != "excluded" {
-		t.Fatalf("omp must be excluded (B7): %+v", byCLI)
-	}
 }
 
 // ---------------------------------------------------------------------------

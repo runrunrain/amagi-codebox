@@ -97,7 +97,7 @@ describe('planSolutionExecution：solution type → 前端执行策略', () => {
   });
 
   it('isAgentCLITool：仅四个 Agent CLI 走通用卸载；Claude 与未知工具排除', () => {
-    expect(['opencode', 'codex', 'pi', 'omp'].every(isAgentCLITool)).toBe(true);
+    expect(['opencode', 'codex', 'pi'].every(isAgentCLITool)).toBe(true);
     expect(isAgentCLITool('claude_code')).toBe(false);
     expect(isAgentCLITool('unknown_tool')).toBe(false);
     expect(isAgentCLITool('')).toBe(false);
@@ -336,7 +336,7 @@ describe('visibleTopLevelSolutions：顶层 solutions 渲染与去重（Leader d
     const status = {
       solutions: [
         { type: 'manual_command', tool: 'pi', command: 'brew install node' },
-        { type: 'manual_command', tool: 'omp', command: 'brew install node' },
+        { type: 'manual_command', tool: 'codex', command: 'brew install node' },
         { type: 'manual_command', tool: 'pi', command: 'brew install node' },
         { type: 'fix_path' },
         { type: 'fix_path' },
@@ -344,7 +344,6 @@ describe('visibleTopLevelSolutions：顶层 solutions 渲染与去重（Leader d
         { type: 'clean_claude_install', method: 'native' },
       ],
     };
-    // pi+omp 手动命令各一 + fix_path 一份 + 两个不同 method 的清理动作
     expect(visibleTopLevelSolutions(status)).toHaveLength(5);
   });
 
@@ -380,7 +379,7 @@ describe('Major 2：稳定 action 身份与写操作分类', () => {
     // method/command/tool 任一不同则不同 key
     expect(solutionActionKey({ ...issueSol, method: 'native' }, 'pi')).not.toBe(solutionActionKey(issueSol, 'pi'));
     expect(solutionActionKey({ ...issueSol, command: 'x' }, 'pi')).not.toBe(solutionActionKey(issueSol, 'pi'));
-    expect(solutionActionKey({ ...issueSol, tool: 'omp' }, 'pi')).not.toBe(solutionActionKey(issueSol, 'pi'));
+    expect(solutionActionKey({ ...issueSol, tool: 'codex' }, 'pi')).not.toBe(solutionActionKey(issueSol, 'pi'));
   });
 
   it('isWriteSolution：仅 manual_command / restart_app 非写，其余为写', () => {

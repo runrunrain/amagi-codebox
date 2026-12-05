@@ -10,8 +10,8 @@ func TestDefaultConfigStartsWithoutProvidersOrPresets(t *testing.T) {
 	if len(defaults.Models) != 0 {
 		t.Fatalf("fresh config contains provider presets: %#v", defaults.Models)
 	}
-	if len(DefaultPiPresets()) != 0 || len(DefaultOmpPresets()) != 0 {
-		t.Fatal("fresh config contains Pi/OMP provider presets")
+	if len(DefaultPiPresets()) != 0 {
+		t.Fatal("fresh config contains Pi provider presets")
 	}
 	terminal := DefaultTerminalPresets()
 	if terminal == nil || len(terminal.Anthropic) != 0 || len(terminal.OpenAI) != 0 {

@@ -367,9 +367,9 @@ func (s *Service) installOrUpdate(tool string, mode opMode) (*InstallResult, err
 	return res, nil
 }
 
-// InstallSearchTools installs the fd-find + ripgrep pair pi/omp shell out to
+// InstallSearchTools installs the fd-find + ripgrep pair pi shell out to
 // for file search into the default WSL distro, as root via apt (Debian/Ubuntu
-// family). CodeBox injects PI_OFFLINE=1 into pi/omp sessions, so pi never
+// family). CodeBox injects PI_OFFLINE=1 into pi sessions, so pi never
 // auto-downloads these tools; a distro without them degrades file search.
 // Idempotent: when both tools already probe present (after refreshing the
 // platform cache) it short-circuits with AlreadyOK. On success it invalidates
@@ -438,7 +438,7 @@ func (s *Service) InstallSearchTools() (*InstallResult, error) {
 	}
 	res.Success = true
 	res.Message = fmt.Sprintf("已在 WSL（%s）内安装 fd-find 与 ripgrep", distro) +
-		"（CodeBox 向 pi/omp 会话注入 PI_OFFLINE=1，pi 不会自动下载搜索工具；安装后文件搜索能力恢复）"
+		"（CodeBox 向 pi 会话注入 PI_OFFLINE=1，pi 不会自动下载搜索工具；安装后文件搜索能力恢复）"
 	return res, nil
 }
 

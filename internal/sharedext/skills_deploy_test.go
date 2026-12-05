@@ -163,21 +163,21 @@ func TestSkillTargetsInvalidEngine(t *testing.T) {
 func TestSkillDeleteCleansEverything(t *testing.T) {
 	env := newTestService(t)
 	name := importOne(t, env, "gone")
-	if err := env.svc.SetSharedSkillTargets(name, []Engine{EngineOmp}); err != nil {
+	if err := env.svc.SetSharedSkillTargets(name, []Engine{EngineClaude}); err != nil {
 		t.Fatal(err)
 	}
 	if err := env.svc.SetSharedSkillEnabled(name, true); err != nil {
 		t.Fatal(err)
 	}
-	ompTarget := env.skillsTarget(EngineOmp, name)
-	if !fileExists(t, ompTarget) {
+	claudeTarget := env.skillsTarget(EngineClaude, name)
+	if !fileExists(t, claudeTarget) {
 		t.Fatal("前置：已部署")
 	}
 
 	if err := env.svc.DeleteSharedSkill(name); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(ompTarget); !os.IsNotExist(err) {
+	if _, err := os.Stat(claudeTarget); !os.IsNotExist(err) {
 		t.Fatal("删除后部署目录应移除")
 	}
 	if _, err := os.Stat(env.svc.skillsRepoDir() + string(os.PathSeparator) + name); !os.IsNotExist(err) {
@@ -227,7 +227,7 @@ func TestSkillMissingFlag(t *testing.T) {
 
 // M1：多引擎部分失败（codex 基准根被文件占位、claude 成功）→ 返回聚合
 // 错误但 registry 已记录成功引擎；后续禁用能把已写入目标回收干净
-//（diting D5 场景不复现）。
+// （diting D5 场景不复现）。
 func TestSkillPartialDeployRecordsSuccess(t *testing.T) {
 	base := t.TempDir()
 	env := newTestService(t)
@@ -304,14 +304,14 @@ func TestSkillDeployUserDirConflictRefused(t *testing.T) {
 	}
 
 	// CodeBox 自己部署过的引擎（Deployed 含该引擎）→ 重部署覆盖成功。
-	if err := env.svc.SetSharedSkillTargets(name, []Engine{EngineOmp}); err != nil {
+	if err := env.svc.SetSharedSkillTargets(name, []Engine{EngineClaude}); err != nil {
 		t.Fatal(err)
 	}
 	if err := env.svc.SetSharedSkillEnabled(name, true); err != nil {
-		t.Fatalf("omp 无冲突应部署成功: %v", err)
+		t.Fatalf("Claude 无冲突应部署成功: %v", err)
 	}
-	ompTarget := env.skillsTarget(EngineOmp, name)
-	// 修改仓库内容后重复启用（Deployed 含 omp）→ 覆盖为新内容。
+	claudeTarget := env.skillsTarget(EngineClaude, name)
+	// 修改仓库内容后重复启用（Deployed 含 Claude）→ 覆盖为新内容。
 	repoMD := filepath.Join(env.svc.skillsRepoDir(), name, "SKILL.md")
 	if err := os.WriteFile(repoMD, []byte("---\nname: clashy\ndescription: d\n---\n\n第二版正文\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -319,7 +319,7 @@ func TestSkillDeployUserDirConflictRefused(t *testing.T) {
 	if err := env.svc.SetSharedSkillEnabled(name, true); err != nil {
 		t.Fatalf("重部署自己管理的目录应覆盖成功: %v", err)
 	}
-	if got := mustReadFile(t, filepath.Join(ompTarget, "SKILL.md")); !contains(got, "第二版正文") {
+	if got := mustReadFile(t, filepath.Join(claudeTarget, "SKILL.md")); !contains(got, "第二版正文") {
 		t.Fatalf("重部署应覆盖为新内容: %q", got)
 	}
 	// 用户自建目录在整过程中仍原样。

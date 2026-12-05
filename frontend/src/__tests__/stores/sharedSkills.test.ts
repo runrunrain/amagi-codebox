@@ -5,7 +5,6 @@
  *  - importFromZip/importFromFolder：取消（pick 空串）→ null 且不调导入；
  *    成功 → skills 替换为信封 views、返回信封；失败 → rethrow 且列表不动；
  *    importing 标记在完成后复位。
- * 范式同 ompPlugin store 测试：在 api 模块边界打桩。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';

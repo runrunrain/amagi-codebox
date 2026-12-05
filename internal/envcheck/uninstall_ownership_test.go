@@ -10,11 +10,11 @@ import (
 // Leader integration regressions: real Homebrew prefixes and npm shim boundaries.
 func TestHomebrewFormulaRelativeToVerifiedPrefix(t *testing.T) {
 	for _, tc := range []struct{ path, prefix, want string }{
-		{"/opt/homebrew/Cellar/omp/1.0/bin/omp", "/opt/homebrew", "omp"},
+		{"/opt/homebrew/Cellar/example/1.0/bin/example", "/opt/homebrew", "example"},
 		{"/opt/homebrew/opt/opencode/bin/opencode", "/opt/homebrew", "opencode"},
 		{"/usr/local/Cellar/codex/1.0/bin/codex", "/usr/local", "codex"},
-		{"/opt/other/Cellar/omp/1.0/bin/omp", "/opt/homebrew", ""},
-		{"/opt/homebrew/lib/node_modules/pkg/opt/omp/bin/omp", "/opt/homebrew", ""},
+		{"/opt/other/Cellar/example/1.0/bin/example", "/opt/homebrew", ""},
+		{"/opt/homebrew/lib/node_modules/pkg/opt/example/bin/example", "/opt/homebrew", ""},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			if got := homebrewFormulaFromPath(filepath.FromSlash(tc.path), filepath.FromSlash(tc.prefix)); got != tc.want {

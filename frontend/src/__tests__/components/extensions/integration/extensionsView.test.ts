@@ -44,9 +44,7 @@ const api = vi.hoisted(() => ({
   getPiPluginWSLStatus: vi.fn(async () => ({ available: false })),
   checkPiPluginWSLStatus: vi.fn(async () => ({ available: false })),
   getWSLPluginTargetSupport: vi.fn(async () => ({ entries: [] })),
-  // stores/opencodePlugin / stores/ompPlugin（模块装载用，SSR 不触发调用）
   refreshOpenCodePlugins: vi.fn(async () => ({ installed: [] })),
-  refreshOmpPlugins: vi.fn(async () => ({ installed: [], warnings: [] })),
   // stores/sharedSkills（SharedSkillsPanel，SSR 不执行 onMounted）
   listSharedSkills: vi.fn(async () => []),
   setSharedSkillEnabled: vi.fn(async () => []),
@@ -112,13 +110,6 @@ vi.mock('../../../../api/opencodePlugin', () => ({
   uninstallOpenCodePlugin: vi.fn(),
 }));
 
-vi.mock('../../../../api/ompPlugin', () => ({
-  refreshOmpPlugins: api.refreshOmpPlugins,
-  installOmpPlugin: vi.fn(),
-  uninstallOmpPlugin: vi.fn(),
-  setOmpPluginEnabled: vi.fn(),
-  upgradeOmpPlugin: vi.fn(),
-}));
 
 vi.mock('../../../../api/sharedSkills', () => ({
   listSharedSkills: api.listSharedSkills,
@@ -195,9 +186,9 @@ beforeEach(() => {
 });
 
 describe('ExtensionsView 集成（契约 §7.2 / R7 顶部页签布局）', () => {
-  it('默认渲染：共用技能、MCP 和市场只有一个入口，并保留五个引擎', async () => {
+  it('默认渲染：共用技能、MCP 和市场只有一个入口，并保留四个引擎', async () => {
     const { html } = await renderWithCapture(ExtensionsView);
-    for (const label of ['共用技能', '共用 MCP', '共用市场', 'Claude Code', 'OpenCode', 'Codex', 'Pi', 'OMP']) {
+    for (const label of ['共用技能', '共用 MCP', '共用市场', 'Claude Code', 'OpenCode', 'Codex', 'Pi']) {
       expect(html).toContain(label);
     }
     // 默认 Claude 子页选中胶囊高亮（active 类随 extSubPage）
@@ -209,7 +200,7 @@ describe('ExtensionsView 集成（契约 §7.2 / R7 顶部页签布局）', () =
     expect(navMatch).not.toBeNull();
     expect(navMatch?.[0]).not.toContain('<svg');
     expect(navMatch?.[0]).not.toContain('共用中心');
-    expect(navMatch?.[0].match(/<button/g)).toHaveLength(8);
+    expect(navMatch?.[0].match(/<button/g)).toHaveLength(7);
     // 主 tab Segmented 已移除（R5/R6：插件管理/环境变量/其他工具）
     expect(html).not.toContain('插件管理');
     expect(html).not.toContain('其他工具');
@@ -219,7 +210,6 @@ describe('ExtensionsView 集成（契约 §7.2 / R7 顶部页签布局）', () =
     // 其他引擎 pane / 共用技能 pane 未挂载
     expect(html).not.toContain('暂无 OpenCode 全局插件');
     expect(html).not.toContain('暂无 Pi 全局包');
-    expect(html).not.toContain('暂无 OMP 插件');
     expect(html).not.toContain('暂无共用技能');
   });
 
@@ -229,7 +219,6 @@ describe('ExtensionsView 集成（契约 §7.2 / R7 顶部页签布局）', () =
       codex: '暂无已安装 Codex 插件',
       opencode: '暂无 OpenCode 全局插件',
       pi: '暂无 Pi 全局包',
-      omp: '暂无 OMP 插件',
     };
     for (const [subPage, marker] of Object.entries(markers)) {
       store.setExtSubPage(subPage as ExtSubPage);

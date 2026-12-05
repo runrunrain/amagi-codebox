@@ -666,7 +666,6 @@ func runWSLCliConfigAtLaunch(ctx context.Context, runner wslsupply.Runner, distr
 }
 
 // wslCliForLaunch 把启动 spec 的 appType 映射到统一启动补漏的 CLI 作用域
-// （opencode/omp 走各自附加层；pi 共享 Windows agent 根，均不在本面）。
 func wslCliForLaunch(appType string) (wslsupply.CLI, bool) {
 	switch appType {
 	case "claudecode":

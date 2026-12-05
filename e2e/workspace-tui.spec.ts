@@ -1,4 +1,4 @@
-// e2e/workspace-tui.spec.ts — P1-C 全屏 TUI 会话场景（pi/omp 终端仿真面；Chromium-only）
+// e2e/workspace-tui.spec.ts — P1-C 全屏 TUI 会话场景（pi 终端仿真面；Chromium-only）
 // ---------------------------------------------------------------------------
 // WS mock 形态如实声明（同 workspace-pg04）：Playwright routeWebSocket 全 mock，
 // 不连接真实服务器；服务端事件经 ws.send(JSON) 注入，客户端帧经 ws.onMessage 观测；

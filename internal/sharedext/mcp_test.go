@@ -2,7 +2,7 @@ package sharedext
 
 // mcp_test.go — 覆盖清单 8-9：MCP JSON 三格式解析与无法识别报错、批量导入
 // 同名 skipped、写入/移除（claude 大 JSON 保留其他键、opencode mcp 键、
-// pi/omp mcp.json）与备份产生及轮转。
+// pi mcp.json）与备份产生及轮转。
 
 import (
 	"encoding/json"
@@ -128,7 +128,7 @@ func TestImportMCPServersConflictSkipped(t *testing.T) {
 }
 
 // 覆盖 9：MCP 写入/移除——claude（大 JSON 保留其他键）、opencode mcp 键、
-// pi/omp mcp.json。
+// pi mcp.json。
 func TestMCPServerDeployAndRemoveAllEngines(t *testing.T) {
 	env := newTestService(t)
 
@@ -186,8 +186,8 @@ func TestMCPServerDeployAndRemoveAllEngines(t *testing.T) {
 		t.Fatal("opencode.json mcp 键应写入 shared-one")
 	}
 
-	// pi / omp：mcp.json 建文件。
-	for _, engine := range []Engine{EnginePi, EngineOmp} {
+	// pi：mcp.json 建文件。
+	for _, engine := range []Engine{EnginePi} {
 		mcpJSON := filepath.Join(env.roots[engine], "mcp.json")
 		data := mustReadFile(t, mcpJSON)
 		if !strings.Contains(data, `"shared-one"`) || !strings.Contains(data, "mcpServers") {
@@ -322,19 +322,19 @@ func TestMCPTargetsDiffAndDisabled(t *testing.T) {
 		t.Fatal("disabled 状态改 targets 不应写文件")
 	}
 
-	// 启用 → 分发 pi；加 omp → diff 分发；减 pi → 回收。
+	// 启用 → 分发 pi；加 Claude → diff 分发；减 pi → 回收。
 	if err := env.svc.SetSharedMCPServerEnabled("diff-srv", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := env.svc.SetSharedMCPServerTargets("diff-srv", []Engine{EnginePi, EngineOmp}); err != nil {
+	if err := env.svc.SetSharedMCPServerTargets("diff-srv", []Engine{EnginePi, EngineClaude}); err != nil {
 		t.Fatal(err)
 	}
 	piJSON := filepath.Join(env.roots[EnginePi], "mcp.json")
-	ompJSON := filepath.Join(env.roots[EngineOmp], "mcp.json")
-	if !strings.Contains(mustReadFile(t, piJSON), "diff-srv") || !strings.Contains(mustReadFile(t, ompJSON), "diff-srv") {
+	claudeJSON := filepath.Join(env.roots[EngineClaude], ".claude.json")
+	if !strings.Contains(mustReadFile(t, piJSON), "diff-srv") || !strings.Contains(mustReadFile(t, claudeJSON), "diff-srv") {
 		t.Fatal("两引擎都应写入")
 	}
-	if err := env.svc.SetSharedMCPServerTargets("diff-srv", []Engine{EngineOmp}); err != nil {
+	if err := env.svc.SetSharedMCPServerTargets("diff-srv", []Engine{EngineClaude}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(piJSON); err == nil {
@@ -344,8 +344,8 @@ func TestMCPTargetsDiffAndDisabled(t *testing.T) {
 	} else if !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
-	if !strings.Contains(mustReadFile(t, ompJSON), "diff-srv") {
-		t.Fatal("omp 保留目标不应回收")
+	if !strings.Contains(mustReadFile(t, claudeJSON), "diff-srv") {
+		t.Fatal("Claude 保留目标不应回收")
 	}
 }
 

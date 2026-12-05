@@ -21,7 +21,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/sessions/launch-codex", s.requireLoopbackPeer(s.handleLaunchCodex))
 	mux.HandleFunc("POST /api/sessions/launch-opencode", s.requireLoopbackPeer(s.handleLaunchOpenCode))
 	mux.HandleFunc("POST /api/sessions/launch-pi", s.requireLoopbackPeer(s.handleLaunchPi))
-	mux.HandleFunc("POST /api/sessions/launch-omp", s.requireLoopbackPeer(s.handleLaunchOmp))
+	mux.HandleFunc("POST /api/sessions/launch-agy", s.requireLoopbackPeer(s.handleLaunchAgy))
 	mux.HandleFunc("POST /api/sessions/clear-stopped", s.requireLoopbackPeer(s.handleClearStopped))
 	mux.HandleFunc("DELETE /api/sessions/{id}", s.requireLoopbackPeer(s.handleStopSession))
 	mux.HandleFunc("DELETE /api/sessions/{id}/remove", s.requireLoopbackPeer(s.handleRemoveSession))
@@ -135,11 +135,11 @@ func (s *Server) handleGetLaunchMeta(w http.ResponseWriter, r *http.Request) {
 			Presets:   buildLaunchPresetOptions(configSvc, string(config.TerminalPresetOpenAI)),
 		},
 		Pi: launchMetaSection{
-			// Pi 与 Codex / OMP 共享 OpenAI-format preset；预设内含
+			// Pi 与 Codex 共享 OpenAI-format preset；预设内含
 			// provider+model 映射，providers 取全集以便手动选择。
 			// HarnessSync opt-in：openai 桶全量之外，anthropic 桶标记预设附加在后。
 			Providers: buildLaunchProviderOptions(configSvc.GetProviders()),
-			Presets:   buildPiOmpLaunchPresetOptions(configSvc),
+			Presets:   buildPiLaunchPresetOptions(configSvc),
 		},
 	}
 
@@ -249,10 +249,9 @@ func (s *Server) handleLaunchPi(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, info)
 }
 
-// handleLaunchOmp 远程启动 Oh My Pi (omp) 会话（复刻 handleLaunchPi）。
-// 调用 app.LaunchOmpSession(modelName, providerID, mode, workDir, shellPath)，
+// 调用 app.LaunchAgySession(modelName, providerID, mode, workDir, shellPath)，
 // 签名与 Pi/Codex 一致（modelName 可为 terminal_preset 的 stable key）。
-func (s *Server) handleLaunchOmp(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleLaunchAgy(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		ModelName  string `json:"modelName"`
 		ProviderID string `json:"providerID"`
@@ -264,7 +263,7 @@ func (s *Server) handleLaunchOmp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
 		return
 	}
-	id, err := s.app.LaunchOmpSession(body.ModelName, body.ProviderID, body.Mode, body.WorkDir, body.ShellPath)
+	id, err := s.app.LaunchAgySession(body.ModelName, body.ProviderID, body.Mode, body.WorkDir, body.ShellPath)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -507,12 +506,11 @@ func buildLaunchPresetOptions(configSvc *config.ConfigService, terminalType stri
 	return options
 }
 
-// buildPiOmpLaunchPresetOptions 返回 pi/omp 启动选择面的预设列表：openai
-// 公共桶（pi/omp 原生桶）全量在前，anthropic 桶中带 HarnessSync 标记
-// （opt-in 加入 pi/omp 托管同步）的预设附加在后；撞 key 时 openai 先注册
-// 胜出。目前由 handleGetLaunchMeta 的 Pi section 消费（OMP 无 legacy
+// buildPiLaunchPresetOptions 返回 pi 启动选择面的预设列表：openai
+// 公共桶（pi 原生桶）全量在前，anthropic 桶中带 HarnessSync 标记
+// （opt-in 加入 pi 托管同步）的预设附加在后；撞 key 时 openai 先注册
 // section）；v1 移动端的合并面在根包 buildRemoteLaunchSettings。
-func buildPiOmpLaunchPresetOptions(configSvc *config.ConfigService) []launchPresetOption {
+func buildPiLaunchPresetOptions(configSvc *config.ConfigService) []launchPresetOption {
 	if configSvc == nil {
 		return []launchPresetOption{}
 	}

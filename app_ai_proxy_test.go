@@ -9,7 +9,7 @@ import (
 )
 
 func TestPlannerRoutesEveryNativeCLIThroughNetworkPolicy(t *testing.T) {
-	for _, cli := range []string{"claudecode", "codex", "pi", "omp", "opencode"} {
+	for _, cli := range []string{"claudecode", "codex", "pi", "agy", "opencode"} {
 		calls := 0
 		p := &appLaunchPlanner{resolver: fakeCLIResolver{}, networkEnv: func(env []string) ([]string, error) {
 			calls++

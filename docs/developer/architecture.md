@@ -73,7 +73,6 @@ func buildWailsBindList(app *App) []any {
 		app.CodexPlugins,  // *codexplugin.Service
 		app.OpenCodePlugins,// *opencodeplugin.Service
 		app.PiPlugins,     // *piplugin.Service
-		app.OmpPlugins,    // *ompplugin.Service
 		app.PiConfig,      // *piconfig.Service
 		app.AgentProfiles, // *agentprofile.Service
 		app.Usage,         // *usage.Service
@@ -95,7 +94,6 @@ func buildWailsBindList(app *App) []any {
 | `app.EnvCheck`（`*envcheck.Service`） | 收口环境检测与安装动作 | `App.RunEnvCheck` / `CheckTool` / `GetEnvCheckSnapshot` 等 |
 | `app.Log`（`*logging.Service`） | 仅暴露查询/清理/导出只读面 | `App.GetLogs` / `GetLogSources` / `GetLogFiles` / `GetLogFileContent` / `ClearLogs` / `ExportLogs` |
 | `app.Updater`（`*updater.Service`） | 收口检查/应用更新，隐藏内部生命周期方法 | `App.CheckForUpdate` / `App.DownloadAndApplyUpdate` |
-| `app.OmpConfig`（`*ompconfig.Service`） | 统一通过 App 门面读写 omp 配置 | `App.GetOmpConfig` / `SaveOmpConfig` / `GetOmpConfigPath` / `GetOmpModelsConfig*` / `GetOmpModelCatalog` |
 | `app.OpenCodeConfig`（`*opencodeconfig.Service`） | 统一通过 App 门面读写 OpenCode 配置 | `App.GetOpenCodeConfig` / `SaveOpenCodeConfig` / `GetOpenCodeConfigPath` |
 
 这一冻结边界由 `bind_manifest_test.go`（T-24）用反射断言守住：Bind 列表中不得出现上述 7 类原始服务类型；`App` 上不得存在 `StopAllSessions`、`RegisterOutputCallback` 等原始旁路方法或已收口的内部桥接方法（`GetConfigService`、`GetSettingsService`、`GetPathsService`、`SaveAllConfig`、`GetKeyDiagnostics`、`GetSessionWebUI`、`ProbeSessionWebUI`、`GetEnvCheckOperationState`、`GetEnvCheckStatus`、`QuickLaunch`、`ClearStoppedSessionsDetailed`、`GetLaunchCompensationDebts`、`RetryLaunchCompensationDebt`）；`skins.Service` 不得导出 `SetContext`；导出的会话/PTY 变更方法必须恰好是已登记的门控门面（M-005）。修改绑定表面前先读该测试（详见 [./testing.md](./testing.md)）。
@@ -108,7 +106,7 @@ func buildWailsBindList(app *App) []any {
 
 `App` 结构体（`app.go:201` 起）持有全部服务指针与跨服务协调状态：
 
-- **绑定服务**：上表 14 个服务指针（另有 6 个已从 Bind 收口的内部服务指针：`Secrets`、`EnvCheck`、`Log`、`Updater`、`OmpConfig`、`OpenCodeConfig`）。
+- **绑定服务**：上表 14 个服务指针（另有 6 个已从 Bind 收口的内部服务指针：`Secrets`、`EnvCheck`、`Log`、`Updater`、`OpenCodeConfig`）。
 - **控制运行时**（M3-A2）：`control *remote.ControlRuntime` 是所有会话写副作用的仲裁机构；`sessionAdapter`、`sharedCoord`、`processRegistry`、`remotePlanner`、`compensationDebts` 支撑远程 v1 会话适配与启动计划/补偿债务。
 - **RemoteClient 域**：`rcRegistry`（宿主登记簿，构造时从 `configDir/remote-hosts.json` 装载）、`rcCreds`（凭据存储，复用 `App.Secrets` 的 DPAPI/Keychain，条目 `codebox-remoteclient/<DeviceID>`）、`rcPairing`、`rcConn`（当前至多一条已连接宿主）、`rcTerminals`（已连接宿主的 `/ws/v1` 终端长连接管理器）。
 - **平台能力快照**：`Capabilities platform.PlatformCapabilities`、`CLIResolver`、`FileOpener`，启动时一次性注入，运行期只读。
@@ -122,12 +120,12 @@ func buildWailsBindList(app *App) []any {
 | 分组 | 包 | 职责 |
 |---|---|---|
 | 配置族 | `config` / `paths` / `settings` / `envvars` / `secrets` | `models.json` 提供商/预设/terminal_presets；路径管理；应用设置与远程安全状态迁移；自定义环境变量；平台保护密钥（`secrets.enc`） |
-| 会话族 | `session` / `launcher` / `launchplan` / `pty` / `processcap` | 会话生命周期与 tracker；进程启动 + 各 CLI 配置写入（`pi_config.go`/`omp_config.go`/`opencode_config.go`）+ 提供商同步（`provider_sync.go`）；远程启动计划与补偿债务；伪终端；进程能力登记 |
-| 应用配置族 | `piconfig` / `ompconfig` / `opencodeconfig` | Pi / Oh My Pi / OpenCode 各自的 CLI 原生配置文件读写 |
-| 插件族 | `plugin` / `codexplugin` / `opencodeplugin` / `piplugin` / `ompplugin` | 五种 CLI 的插件/扩展管理 |
+| 会话族 | `session` / `launcher` / `launchplan` / `pty` / `processcap` | 会话生命周期与 tracker；进程启动 + 各 CLI 配置写入（`pi_config.go`/`opencode_config.go`）+ 提供商同步（`provider_sync.go`）；远程启动计划与补偿债务；伪终端；进程能力登记 |
+| 应用配置族 | `piconfig` / `opencodeconfig` | Pi / OpenCode 各自的 CLI 原生配置文件读写 |
+| 插件族 | `plugin` / `codexplugin` / `opencodeplugin` / `piplugin` | 五种 CLI 的插件/扩展管理 |
 | 远程族 | `remote` / `remoteclient` | 远程控制服务器（legacy + v1 双栈，含 `contract` 子包）；作为 v1 客户端连接其他 CodeBox 实例（配对、登记簿、终端管理） |
 | 功能服务 | `agentprofile` / `gitassist` / `sharedskills` / `sharedmcp` / `usage` / `webui` / `skins` / `wslsetup` / `envcheck` / `updater` | Agent 档案；AI 辅助 git commit/push；`~/.agents/skills` 共用技能枚举/启停/删除；`~/.agents/.mcp.json` 共用 MCP 登记 + 四引擎分发/还原；用量统计（SQLite）；pi Web UI 壳探测；皮肤图片库；Windows WSL 安装辅助；CLI 环境检测与一键修复；自动更新 |
-| 平台与基础设施 | `platform` / `logging` / `tray` / `structured` / `appmeta` | 平台能力/文件打开/单实例/进程策略/系统代理/WSL 查询；日志；系统托盘；终端结构化输出分类；五个 CLI 的元数据（`claude`/`codex`/`omp`/`opencode`/`pi` 子包） |
+| 平台与基础设施 | `platform` / `logging` / `tray` / `structured` / `appmeta` | 平台能力/文件打开/单实例/进程策略/系统代理/WSL 查询；日志；系统托盘；终端结构化输出分类；五个 CLI 的元数据（`claude`/`codex`/`agy`/`opencode`/`pi` 子包） |
 
 通用范式：每个包一个 `Service`/`ConfigService` 结构体 + `New...()` 构造函数；导出方法即 Wails 绑定候选；跨平台差异用 `//go:build` + `_<os>.go` 文件分流（见 [./platform-build-tags.md](./platform-build-tags.md)）。
 
@@ -143,7 +141,7 @@ func buildWailsBindList(app *App) []any {
 4. `a.Updater.CleanupOldBinary()`。
 5. **远程安全迁移 gate**（M1-B3c）：`runRemoteSecurityMigrationGate()` 在 `Settings.Load` 前对 raw bytes 完成 v0→v1 迁移；任何失败/ManualRepair/Future 路径记固定警告且不启动远程。
 6. 顺序加载持久化状态（任一失败仅告警，不阻断）：`Settings → Config → Secrets`。Settings 加载后同步远程 host/port、移动端 Web 根目录、GitHub Token 到 `Remote`/`Updater`；Config 加载后自动迁移 `MigrateProviderPresetsToTerminal`（旧 `provider.presets` → `terminal_presets`，幂等）。
-7. Secrets 就绪后 `a.initRemoteClientServices()` 补齐 RemoteClient 域（RC1-5）；Config+Secrets 均就绪后 `syncProvidersToHarnesses()` 把提供商配置同步到 OpenCode/Pi/OMP 的原生配置。
+7. Secrets 就绪后 `a.initRemoteClientServices()` 补齐 RemoteClient 域（RC1-5）；Config+Secrets 均就绪后 `syncProvidersToHarnesses()` 把提供商配置同步到 OpenCode/Pi 的原生配置。
 8. `Paths.Load` → `EnvVars.Load`，随后置位 `persistentLoadState`（Shutdown 据此判断是否跳过保存以避免覆盖原文件）。
 9. **Usage**：`Usage.Load()` 加载 `usage.db`，注入应用级 ctx，异步首次 `SyncAll()` 并启动 5 分钟周期的后台同步。
 10. 异步 `EnvCheck.CheckAll()`，失败 issue 转 startup warning；异步清理 `~/.codex/config.toml` 中历史版本遗留的 amagi 托管 `openai_base_url` 标记块（一次性善后）。
@@ -164,7 +162,7 @@ const (
     AppTypeOpenCode   AppType = "opencode"
     AppTypeCodex      AppType = "codex"
     AppTypePi         AppType = "pi"
-    AppTypeOhMyPi     AppType = "omp"
+    AppTypeAgy     AppType = "agy"
 )
 ```
 
@@ -179,7 +177,7 @@ const (
 | `LaunchSession(providerName, presetName, mode, workDir, shellPath)` | `app_session_pty.go:144` | Claude Code | 核心入口：解析 provider/preset（terminal_preset 桥接）、注入 `--session-id <uuid>` 锁定 jsonl |
 | `LaunchCodexSession(modelName, providerID, mode, workDir, shellPath)` | `app_session_pty.go:851` | Codex | 由 launcher 写入 Codex 配置 |
 | `LaunchPiSession(modelName, providerID, mode, workDir, shellPath)` | `app_session_pty.go:1127` | Pi | 由 launcher 把提供商配置写入 `~/.pi/agent` |
-| `LaunchOmpSession(modelName, providerID, mode, workDir, shellPath)` | `app_session_pty.go:1498` | Oh My Pi | 同上，写入 `~/.omp/agent` |
+| Antigravity CLI | `LaunchAgySession` | 启动 agy 终端会话 |
 | `LaunchOpenCode(providerName, presetName, mode, workDir, shellPath)` | `app_session_pty.go:1741` | OpenCode | 共享 Anthropic/OpenAI 格式预设桶 |
 
 公共机制：embedded 模式下 `Launcher.BuildOverrides(...)` 构造环境变量覆盖，`EnvVars.MergeWithSystem()` 合并自定义环境变量，`pty.StartResolved(sess.ID, spec)` 拉起 PTY 进程并回写 PID。所有会话写副作用（输入、缩放、停止、删除）经 ControlGate 仲裁，远程 v1 与桌面操作共享同一仲裁（M-005）。
@@ -193,14 +191,13 @@ const (
 
 `PtySession` 内置 1MB 环形缓冲区（`maxOutputHistorySize`），后加入的客户端可回放历史输出。
 
-### WSL 终端模式注意事项（pi/omp）
+### WSL 终端模式注意事项（pi）
 
 Windows 宿主的 embedded 会话在终端 shell 为 WSL 时跑在 distro 内（`internal/platform/resolver.go` 的 WSL 分支：`wsl.exe -d <distro> --cd <win> -- bash -lic '<cli>...'`）。两个文件系统边界决定了以下约定（2026-08 Bug B 修复引入）：
 
-- **配置写入落 WSL 侧（omp）**：`LaunchOmpSession` 在启动前用 `platform.EmbeddedLaunchTargetsWSL`（resolver 判定的镜像）探测 WSL 模式，命中时经 `launcher.WriteWSLOmpAgentConfig` 把 models.yml 写到 **distro 内** `$HOME/.omp/agent`（`platform.WSLUserHome` 解析 + 缓存；UNC `\\wsl.localhost\\<distro>\\...` 直写，旧别名 `\\wsl$` 兜底），写后经 `wsl.exe -- chmod` 补偿 0700/0600（Windows `os.Chmod` 经 9P 不改 POSIX mode 位）。合并语义与 Windows 侧一致（保留已有 providers/顶层字段，amagi-* 当次条目优先）。非 WSL 模式行为不变（Windows/macOS 路径照旧）。**pi 例外（1.3.126 起）**：WSL 内 pi 共享 Windows agent 根（`PI_CODING_AGENT_DIR` 经 WSLENV `/p` 指向 Windows `~/.pi/agent`，见 `launcher.ApplyWSLSharedPiAgentRoot`），models.json 直接写 Windows 侧，不再向 distro 分发。
 - **环境变量防线**：`PI_CODING_AGENT_DIR` 在启动时被显式删除（既有行为），WSL 模式下另经 `launcher.StripWSLHostPathEnv`（在 `resolveEmbeddedLaunchSpec` 漏斗统一执行，覆盖全部内嵌启动）剥离**值为 Windows 盘符路径**的转发面变量（五前缀 + 精确键 + envvars.json 自定义键；WSLENV 会转发它们，Windows 路径值在 Linux 侧非法，会让 CLI 在 cwd 建垃圾目录或解析到非法路径）。标量值（如 `PI_OFFLINE=1`）与 Linux 路径值保留转发。
 - **fd/ripgrep 检测**：WSL 模式启动时探测一次（`platform.WSLSearchToolStatus`，按 distro 缓存）`fd`/`fdfind`/`rg`；缺失时应用日志打 WARN（含 `sudo apt install fd-find ripgrep` 引导）。`PI_OFFLINE=1` 下 pi 不联网自下载，缺工具即文件搜索能力降级；CodeBox 不在启动路径做 apt 安装（需 sudo）。
-- **退化路径**：WSL 写入失败（无 distro / home 不可解析 / UNC 不可达 / chmod 失败）时回退到内置 provider 映射（omp 对称的 `ompProviderMapping`、经 WSLENV 转发的 `ANTHROPIC_API_KEY` 等环境变量兑底），不阻断启动。
+- **退化路径**：WSL 写入失败（无 distro / home 不可解析 / UNC 不可达 / chmod 失败）时回退到内置 provider 映射（经 WSLENV 转发的 `ANTHROPIC_API_KEY` 等环境变量兑底），不阻断启动。
 
 ### Pi 启动来源
 
@@ -212,7 +209,7 @@ CodeBox 只在新建 Pi 会话的子进程环境中设置 `AMAGI_CODEBOX_PI_LAUN
 
 ### Legacy 栈（token 认证，仅 loopback）
 
-`internal/remote/handlers.go` 注册的 `/api/...` 端点（`GET /api/info`、`GET|POST /api/sessions/...`（含 `launch-codex`/`launch-opencode`/`launch-pi`/`launch-omp`）、`GET|PUT /api/providers[...]`、`GET|PUT /api/settings`、`GET /api/logs|paths|secrets/diagnostics`、`POST /api/bootstrap/consume`、`/ws/terminal/{sessionID}` 等）。legacy 命名空间在 `buildHandler` 派发层面对非 loopback 请求一律 403（认证前，无 oracle），多数写操作 handler 另有 `requireLoopbackPeer` 内层守卫（纵深防御）。Token 重新生成只能走桌面端 `App.RegenerateRemoteToken`。
+`internal/remote/handlers.go` 注册的 `/api/...` 端点（`GET /api/info`、`GET|POST /api/sessions/...`（含 `launch-codex`/`launch-opencode`/`launch-pi`/`launch-agy`）、`GET|PUT /api/providers[...]`、`GET|PUT /api/settings`、`GET /api/logs|paths|secrets/diagnostics`、`POST /api/bootstrap/consume`、`/ws/terminal/{sessionID}` 等）。legacy 命名空间在 `buildHandler` 派发层面对非 loopback 请求一律 403（认证前，无 oracle），多数写操作 handler 另有 `requireLoopbackPeer` 内层守卫（纵深防御）。Token 重新生成只能走桌面端 `App.RegenerateRemoteToken`。
 
 ### v1 栈（设备配对 + Cookie 认证）
 

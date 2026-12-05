@@ -13,7 +13,7 @@ vi.mock('../../api/session', () => ({
   launchOpenCodeSession: vi.fn(),
   launchCodexSession: vi.fn(),
   launchPiSession: vi.fn(),
-  launchOmpSession: vi.fn(),
+  launchAgySession: vi.fn(),
 }))
 
 type LaunchStateInput = Parameters<ReturnType<typeof useSessionLaunch>['canLaunchFromSettings']>[0]

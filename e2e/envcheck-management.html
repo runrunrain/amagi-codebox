@@ -15,7 +15,7 @@ import '/frontend/src/styles/tokens.css';
 
 const scenario = new URLSearchParams(location.search).get('scenario') || 'installed';
 const calls = [];
-const tools = ['claude_code', 'opencode', 'codex', 'pi', 'omp'];
+const tools = ['claude_code', 'opencode', 'codex', 'pi', 'agy'];
 const copy = value => JSON.parse(JSON.stringify(value));
 const now = () => new Date().toISOString();
 const items = Object.fromEntries(tools.map(tool => [tool, {

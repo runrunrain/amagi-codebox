@@ -457,7 +457,7 @@ func (a *App) buildRemoteLaunchSettings() *contract.LaunchSettings {
 			{dashboard.OpenCodeShell, "OpenCode 默认 Shell"},
 			{dashboard.CodexShell, "Codex 默认 Shell"},
 			{dashboard.PiShell, "Pi 默认 Shell"},
-			{dashboard.OmpShell, "Oh My Pi 默认 Shell"},
+			{dashboard.AgyShell, "agy 默认 Shell"},
 		} {
 			addShell(item.path, item.label)
 		}
@@ -480,22 +480,22 @@ func (a *App) buildRemoteLaunchSettings() *contract.LaunchSettings {
 		contract.CLITypeClaudeCode: string(config.TerminalPresetAnthropic),
 		contract.CLITypeCodex:      string(config.TerminalPresetOpenAI),
 	}
-	// Pi/Omp opt-in 扩面（HarnessSync）：openai 桶（pi/omp 原生桶）全量之外，
+	// Pi opt-in 扩面（HarnessSync）：openai 桶（pi 原生桶）全量之外，
 	// anthropic 桶中带 HarnessSync 标记的预设附加在选择面末尾（撞 key 时
 	// openai 先注册胜出）；这些标记预设所属的 provider 即使非 OpenAI 兼容也
-	// 进入 Pi/Omp Providers 下拉——用户已显式标记其预设供 pi/omp 消费。
+	// 进入 Pi Providers 下拉——用户已显式标记其预设供 pi 消费。
 	// 两 CLI 共享同一份派生数据，先在循环外算好（marked provider 集合 +
 	// 合并预设项），循环内只消费。
 	markedHarnessSyncProviders := map[string]bool{}
-	piOmpPresetOptions := []contract.LaunchPresetOption{}
+	piPresetOptions := []contract.LaunchPresetOption{}
 	if a.Config != nil {
-		seenPiOmpPresets := map[string]bool{}
+		seenPiPresets := map[string]bool{}
 		if presets, err := a.Config.GetMergedTerminalPresets(string(config.TerminalPresetOpenAI)); err == nil {
 			for _, preset := range presets {
-				piOmpPresetOptions = append(piOmpPresetOptions, contract.LaunchPresetOption{
+				piPresetOptions = append(piPresetOptions, contract.LaunchPresetOption{
 					Ref: preset.Key, Label: preset.Label, ProviderRef: preset.Provider, ModelRef: preset.Model,
 				})
-				seenPiOmpPresets[preset.Key] = true
+				seenPiPresets[preset.Key] = true
 			}
 		}
 		if presets, err := a.Config.GetMergedTerminalPresets(string(config.TerminalPresetAnthropic)); err == nil {
@@ -504,13 +504,13 @@ func (a *App) buildRemoteLaunchSettings() *contract.LaunchSettings {
 					continue
 				}
 				markedHarnessSyncProviders[preset.Provider] = true
-				if seenPiOmpPresets[preset.Key] {
+				if seenPiPresets[preset.Key] {
 					continue
 				}
-				piOmpPresetOptions = append(piOmpPresetOptions, contract.LaunchPresetOption{
+				piPresetOptions = append(piPresetOptions, contract.LaunchPresetOption{
 					Ref: preset.Key, Label: preset.Label, ProviderRef: preset.Provider, ModelRef: preset.Model,
 				})
-				seenPiOmpPresets[preset.Key] = true
+				seenPiPresets[preset.Key] = true
 			}
 		}
 	}
@@ -526,9 +526,9 @@ func (a *App) buildRemoteLaunchSettings() *contract.LaunchSettings {
 			if cliType == contract.CLITypeCodex && !provider.IsOpenAICompatible() {
 				continue
 			}
-			// Pi/Omp：OpenAI 兼容全集 + anthropic 桶有 HarnessSync 标记预设的
+			// Pi：OpenAI 兼容全集 + anthropic 桶有 HarnessSync 标记预设的
 			// provider（opt-in 扩面，其余非 OpenAI 兼容 provider 仍排除）。
-			if (cliType == contract.CLITypePi || cliType == contract.CLITypeOmp) &&
+			if (cliType == contract.CLITypePi || cliType == contract.CLITypeAgy) &&
 				!provider.IsOpenAICompatible() && !markedHarnessSyncProviders[key] {
 				continue
 			}
@@ -568,11 +568,11 @@ func (a *App) buildRemoteLaunchSettings() *contract.LaunchSettings {
 						seenPresets[preset.Key] = true
 					}
 				}
-			} else if cliType == contract.CLITypePi || cliType == contract.CLITypeOmp {
-				// Pi/Omp 预设面：openai 桶全量 + anthropic 桶 HarnessSync 标记项
-				// 附加在后（piOmpPresetOptions 已在循环外算好；seenPresets 去重
+			} else if cliType == contract.CLITypePi || cliType == contract.CLITypeAgy {
+				// Pi 预设面：openai 桶全量 + anthropic 桶 HarnessSync 标记项
+				// 附加在后（piPresetOptions 已在循环外算好；seenPresets 去重
 				// 保留，撞 key 时先注册者胜出）。
-				for _, preset := range piOmpPresetOptions {
+				for _, preset := range piPresetOptions {
 					if seenPresets[preset.Ref] {
 						continue
 					}

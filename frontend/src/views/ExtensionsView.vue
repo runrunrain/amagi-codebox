@@ -1,6 +1,6 @@
 <template>
   <section class="view-extensions">
-    <PageHead title="扩展管理" description="管理 Claude Code、OpenCode、Codex、Pi、OMP 的插件，以及 ~/.agents 下的共用技能、共用 MCP 与共用插件市场"/>
+    <PageHead title="扩展管理" description="管理 Claude Code、OpenCode、Codex、Pi 的插件，以及 ~/.agents 下的共用技能、共用 MCP 与共用插件市场"/>
 
     <!-- RC1-6：远程模式提示条（扩展管理为本机功能） -->
     <RemoteScopeBanner subject="扩展管理" />
@@ -64,14 +64,6 @@
         <PiPluginPanel />
       </div>
 
-      <!-- OMP 子页 -->
-      <div v-else-if="extSubPage === 'omp'" class="engine-pane">
-        <OmpPluginPanel />
-        <div class="wsl-target-slot">
-          <WSLPluginTargetPlaceholder cli="omp" />
-        </div>
-      </div>
-
       <!-- Codex 子页 -->
       <div v-else class="engine-pane">
         <PluginInstalledPanel
@@ -133,7 +125,6 @@ import AppButton from '../components/ui/AppButton.vue';
 import PluginInstalledPanel from '../components/extensions/PluginInstalledPanel.vue';
 import OpenCodePluginPanel from '../components/extensions/OpenCodePluginPanel.vue';
 import PiPluginPanel from '../components/extensions/PiPluginPanel.vue';
-import OmpPluginPanel from '../components/extensions/OmpPluginPanel.vue';
 import SharedSkillsPanel from '../components/extensions/SharedSkillsPanel.vue';
 import SharedMcpPanel from '../components/extensions/SharedMcpPanel.vue';
 import SharedMarketPanel from '../components/extensions/SharedMarketPanel.vue';
@@ -164,7 +155,6 @@ const subPageTabs: SubPageTab[] = [
   { key: 'opencode', label: 'OpenCode' },
   { key: 'codex', label: 'Codex' },
   { key: 'pi', label: 'Pi' },
-  { key: 'omp', label: 'OMP' },
 ];
 
 // Add marketplace dialog

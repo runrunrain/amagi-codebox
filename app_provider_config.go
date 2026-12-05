@@ -1,6 +1,6 @@
 package main
 
-// app_provider_config.go — Provider CRUD/export/import, API key & Pi/OMP launch model
+// app_provider_config.go — Provider CRUD/export/import, API key & Pi launch model
 // config helpers, plugin sub-item toggling, URL/envvar/harness config, presets, work dirs,
 // updater, and logging facades.
 
@@ -245,7 +245,7 @@ func (a *App) writePiProviderModelsAtLaunch(providerID string, settings piLaunch
 	// 成功写入时改写 settings.Provider 为 amagi-<name>；失败则回退
 	// piProviderMapping 旧兜底（保持向后兼容，不阻断启动）。presetParams 透传
 	// contextWindow/maxTokens/thinking 到 pi model 配置。presetModels：该 provider
-	// 在 openai 公共预设桶（pi/omp 消费的桶）下的全部预设模型。启动写入是托管
+	// 在 openai 公共预设桶（pi 消费的桶）下的全部预设模型。启动写入是托管
 	// 条目的整体替换语义，漏注会把统一同步写入的同 provider 其他预设模型挤掉。
 	presetModels := launcher.ManagedPresetModels(providerID, *provider, a.Config.GetAllTerminalPresets(), a.Config.GetModalityProbeCache(), config.TerminalPresetOpenAI)
 	if piCfg, cfgErr := launcher.BuildPiModelsConfig(providerID, *provider, settings.Model, apiKey, presetParams, presetModels); cfgErr == nil {
@@ -287,99 +287,6 @@ func (a *App) writePiProviderModelsAtLaunch(providerID string, settings piLaunch
 		}
 	}
 	return settings, nil
-}
-
-// writeOmpProviderModelsAtLaunch 承担 LaunchOmpSession 的 providerSyncMu 临界区
-// （与 writePiProviderModelsAtLaunch 对称，D5）：构建 + 写入 models.yml
-// （WSL/Windows 两侧）+ API key env 兜底注入，返回可能更新的 launchSettings。
-// provider 不可读时原样返回（既有行为）。WSL 路径构建/写入失败均阻断（D5：
-// omp 与 pi 同判——ompProviderMapping 回退会丢自定义 baseURL，distro 内 omp
-// 将以第三方 key 误打官方 endpoint）；Windows 路径维持既有回退语义。
-// 锁纪律同 Pi：defer Unlock 保证全部 return 路径释放锁。
-func (a *App) writeOmpProviderModelsAtLaunch(providerID string, launchSettings ompLaunchSettings, presetParams config.Parameters, wslDistro string, envOverrides map[string]string) (ompLaunchSettings, error) {
-	a.providerSyncMu.Lock()
-	defer a.providerSyncMu.Unlock()
-
-	provider, err := a.Config.GetProvider(providerID)
-	if err != nil {
-		return launchSettings, nil // provider 不可读：不改 settings、不注入 env（既有行为）
-	}
-	launchSettings = resolveOmpLaunchSettings(*provider, launchSettings.Model, presetParams)
-	apiKey, _ := a.getProviderAPIKey(providerID, *provider)
-
-	// 合并写入 omp 标准 agent 目录的 models.yml。成功写入时改写
-	// launchSettings.Provider 为 amagi-<name>；Windows 路径失败则回退
-	// ompProviderMapping 旧兜底（保持向后兼容，不阻断启动）；WSL 路径构建/
-	// 写入失败均阻断（不静默换非等价身份）。presetModels 同 Pi：取该 provider
-	// 在 openai 公共预设桶下的全部预设模型（启动写入是托管条目整体替换语义，
-	// 漏注会把统一同步写入的同 provider 其他预设模型挤掉）。
-	presetModels := launcher.ManagedPresetModels(providerID, *provider, a.Config.GetAllTerminalPresets(), a.Config.GetModalityProbeCache(), config.TerminalPresetOpenAI)
-	if ompCfg, cfgErr := launcher.BuildOmpModelsConfig(providerID, *provider, launchSettings.Model, apiKey, presetParams, presetModels); cfgErr == nil {
-		// 启动防呆：与 writePiProviderModelsAtLaunch 同构（官方 OpenAI + 显式
-		// chat + 推理预设 → 首个请求 400），仅告警不阻断。
-		if warn := launcher.OfficialOpenAIChatReasoningWarning(*provider, presetParams); warn != "" {
-			a.Log.Warn("omp", "接口协议与推理预设冲突", warn)
-		}
-		// WSL 模式：omp 在 distro 内运行，配置必须落到 WSL 侧 agent root
-		//（提交走与 WriteWSLOmpAgentConfig 同族的 SA-06 staging 原语）；非 WSL 路径不变。
-		wroteProvider := false
-		if wslDistro != "" {
-			wslAgentDir, wErr := launcher.WriteWSLOmpAgentConfig(wslDistro, ompCfg)
-			if wErr == nil {
-				wroteProvider = true
-				a.Log.Info("omp", "已写入 omp models.yml (WSL)", fmt.Sprintf("provider=%s baseURL=%s distro=%s -> %s/models.yml",
-					launcher.OmpProviderID(providerID), provider.EffectiveBaseURL(""), wslDistro, wslAgentDir))
-			} else {
-				// D5：WSL 路径写入失败阻断（与 Pi 同判），不回退丢 baseURL 的兜底。
-				return launchSettings, wslOmpProviderWriteError(providerID, wErr)
-			}
-		} else {
-			agentDir := defaultOmpAgentDir()
-			// 保留用户 models.yml 中已有的 provider 和其他顶层配置，
-			// 当次 amagi 生成的同名 provider 优先。
-			pompCfg := launcher.MergeOmpModelsConfig(ompCfg, agentDir)
-			writeErr := launcher.WriteOmpAgentConfig(agentDir, pompCfg)
-			if writeErr == nil {
-				wroteProvider = true
-				a.Log.Info("omp", "已写入 omp models.yml", fmt.Sprintf("provider=%s baseURL=%s -> %s/models.yml",
-					launcher.OmpProviderID(providerID), provider.EffectiveBaseURL(""), agentDir))
-			} else {
-				a.Log.Warn("omp", "写入 omp models.yml 失败，回退内置 provider", writeErr.Error())
-			}
-		}
-		if wroteProvider {
-			launchSettings.Provider = launcher.OmpProviderID(providerID)
-		} else {
-			launchSettings.Provider, _ = ompProviderMapping(*provider)
-		}
-	} else {
-		// D5：WSL 路径构建失败阻断（与 Pi 的 wslPiProviderBuildError 同判）。
-		if wslDistro != "" {
-			return launchSettings, wslOmpProviderBuildError(providerID, cfgErr)
-		}
-		a.Log.Warn("omp", "生成 omp models.yml 失败，回退内置 provider", cfgErr.Error())
-		launchSettings.Provider, _ = ompProviderMapping(*provider)
-	}
-
-	// 冗余兜底：注入对应 API Key env var（与 OpenCode/Pi 的双路注入一致）。
-	// omp 自定义 provider 已内嵌 apiKey，这里仅作为额外保险。
-	if apiKey != "" {
-		if _, apiKeyEnv := ompProviderMapping(*provider); apiKeyEnv != "" {
-			envOverrides[apiKeyEnv] = apiKey
-		}
-	}
-	return launchSettings, nil
-}
-
-// wslOmpProviderBuildError / wslOmpProviderWriteError 是 WSL 路径「选中
-// provider 构建/写入失败 → 阻断启动」的中文报错（D5：与 Pi 同判，不静默回退
-// 丢自定义 baseURL 的 ompProviderMapping 兜底）。独立成函数供单测钉文案。
-func wslOmpProviderBuildError(providerID string, cfgErr error) error {
-	return fmt.Errorf("无法构建 omp 供应商 %q 的模型配置：%v；本次未启动，未改用默认模型", providerID, cfgErr)
-}
-
-func wslOmpProviderWriteError(providerID string, writeErr error) error {
-	return fmt.Errorf("无法写入 omp 供应商 %q 的 WSL 侧模型配置：%v；本次未启动，未改用默认模型", providerID, writeErr)
 }
 
 // piProviderMapping 把 amagi Provider 映射成 Pi 的内置 provider 名 + 对应 API Key env var。
@@ -424,54 +331,6 @@ func resolvePiLaunchSettings(provider config.Provider, requestedModel string, pa
 	}
 	return piLaunchSettings{
 		Provider: piProvider,
-		Model:    model,
-		Thinking: thinking,
-	}
-}
-
-// ompProviderMapping 把 amagi Provider 映射成 omp 的内置 provider 名 + 对应 API Key env var。
-//
-// 注意：这是**回退路径**，仅当 LaunchOmpSession 未能生成 omp models.yml 时使用。
-// 主路径是 launcher.BuildOmpModelsConfig + WriteOmpAgentConfig，会把 amagi provider
-// 翻译成 omp 的自定义命名 provider（"amagi-<name>"，含完整 baseURL/api/apiKey），
-// 合并到 omp 的标准 ~/.omp/agent/models.yml 后加载。
-//
-// 此回退映射把第三方 Anthropic/OpenAI 兼容 provider 粗略归到 omp 内置的
-// anthropic/openai，会丢失自定义 baseURL（导致第三方 provider 误打官方 endpoint），
-// 因此仅作兜底，不应作为常态路径（复刻 piProviderMapping）。
-func ompProviderMapping(p config.Provider) (ompProvider, apiKeyEnv string) {
-	if p.IsAnthropicCompatible() {
-		return "anthropic", "ANTHROPIC_API_KEY"
-	}
-	if p.IsOpenAICompatible() {
-		return "openai", "OPENAI_API_KEY"
-	}
-	return "", ""
-}
-
-// resolveOmpLaunchSettings 解析 omp 会话启动参数：确定 provider / model / thinking
-// （复刻 resolvePiLaunchSettings）。
-// requestedModel 为空时回退到 provider.DefaultModel。
-// params.ReasoningEffort（low/medium/high/xhigh/max）直接作为 omp 的 --thinking 级别，
-// 两者值域兼容；若 Thinking.Type=="disabled" 则强制 off。
-//
-// 返回的 Provider 是初始猜测（ompProviderMapping 的内置 provider 名）；
-// LaunchOmpSession 在成功写入 omp models.yml 后会用 "amagi-<name>" 覆盖它。
-func resolveOmpLaunchSettings(provider config.Provider, requestedModel string, params config.Parameters) ompLaunchSettings {
-	model := strings.TrimSpace(requestedModel)
-	ompProvider, _ := ompProviderMapping(provider)
-	if model == "" {
-		model = strings.TrimSpace(provider.DefaultModel)
-	}
-	thinking := strings.TrimSpace(params.ReasoningEffort)
-	// Thinking.Type=disabled 显式关闭思考（omp 用 off）。
-	// 注意：只有 ReasoningEffort 为空且 Thinking 显式 disabled 时才映射 off，
-	// 避免 disabled + 某个 effort 值的歧义（effort 优先）。
-	if thinking == "" && params.Thinking != nil && params.Thinking.Type == "disabled" {
-		thinking = "off"
-	}
-	return ompLaunchSettings{
-		Provider: ompProvider,
 		Model:    model,
 		Thinking: thinking,
 	}
@@ -780,7 +639,7 @@ func (a *App) GetProviderExportJSON(providerName string) (string, error) {
 // 支持双格式结构导入，同时兼容旧 JSON 格式。
 // API key 不会写入 CodeBox 的 models.json；为了让独立 harness 可直接使用统一
 // provider，它会同步到权限为 0600 的 harness provider 配置。各 harness 自己的认证
-// 存储（OpenCode auth.json、Pi auth.json、OMP agent.db）不会被修改。
+// 存储（OpenCode auth.json、Pi auth.json agent.db）不会被修改。
 func (a *App) SaveProviderFromJSON(providerName string, jsonStr string) error {
 	trimmedName := strings.TrimSpace(providerName)
 	if trimmedName == "" || trimmedName != providerName || strings.Contains(trimmedName, "/") {
@@ -1185,43 +1044,6 @@ func (a *App) GetPiAuthConfigPath() (string, error) {
 	return a.PiConfig.GetAuthConfigPath()
 }
 
-// --- OMP (oh-my-pi) 配置 API ---
-
-// GetOmpConfig 读取 omp 的 config.yml 配置内容（YAML 文本）。
-func (a *App) GetOmpConfig() (string, error) {
-	return a.OmpConfig.GetOmpConfig()
-}
-
-// SaveOmpConfig 校验并保存 config.yml（原子写入）。
-func (a *App) SaveOmpConfig(content string) error {
-	return a.OmpConfig.SaveOmpConfig(content)
-}
-
-// GetOmpConfigPath 返回 config.yml 的绝对路径，供前端展示。
-func (a *App) GetOmpConfigPath() (string, error) {
-	return a.OmpConfig.GetOmpConfigPath()
-}
-
-// GetOmpModelCatalog 读取 models.yml 抽取 provider→model 目录（只读，不含密钥），
-// 供前端可视化配置的下拉关联使用。
-func (a *App) GetOmpModelCatalog() (string, error) {
-	return a.OmpConfig.GetOmpModelCatalog()
-}
-
-// GetOmpModelsConfig 读取 omp 的 models.yml 注册表全文（含 apiKey，本地文件）。
-func (a *App) GetOmpModelsConfig() (string, error) {
-	return a.OmpConfig.GetModelsConfig()
-}
-
-// SaveOmpModelsConfig 校验并保存 models.yml（原子写入）。
-func (a *App) SaveOmpModelsConfig(content string) error {
-	return a.OmpConfig.SaveModelsConfig(content)
-}
-
-// GetOmpModelsConfigPath 返回 models.yml 的绝对路径，供前端展示。
-func (a *App) GetOmpModelsConfigPath() (string, error) {
-	return a.OmpConfig.GetModelsConfigPath()
-}
 
 // --- 终端预设 API ---
 

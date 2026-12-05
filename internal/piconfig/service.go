@@ -539,7 +539,6 @@ var standardThinkingLevels = map[string]bool{
 //   - reasoning=true + thinkingLevelMap：map[k]===null → 不支持；标准档(≤high)缺键 → 默认支持；
 //     xhigh/max 缺键 → 不支持（需显式声明）；
 //   - reasoning=true + 无 map：标准档全支持，xhigh/max 不支持；
-//   - omp thinking: {levels: []} 数组形态：原样抽取。
 //
 // 原实现只取 map 键：gpt-5.6 系列 map 只有 xhigh/minimal 两键 → 下拉只显示两档，
 // 与 pi 运行时真实支持集（六档，标准档默认支持）脱节。

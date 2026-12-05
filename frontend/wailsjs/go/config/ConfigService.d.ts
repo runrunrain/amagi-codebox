@@ -69,7 +69,7 @@ export function ReplaceProviders(arg1:Record<string, config.Provider>):Promise<v
 
 export function ResolvePiLoginLaunch(arg1:string,arg2:string):Promise<config.PiLoginPreset>;
 
-export function ResolvePiOmpTerminalPreset(arg1:string):Promise<string>;
+export function ResolvePiTerminalPreset(arg1:string):Promise<string>;
 
 export function ResolveTerminalPreset(arg1:string,arg2:string):Promise<string>;
 

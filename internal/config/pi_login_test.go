@@ -39,7 +39,7 @@ func TestPiLoginPresetPersistenceAndIsolation(t *testing.T) {
 	if len(loaded.GetProviders()) != 1 {
 		t.Fatal("provider collision")
 	}
-	for _, bucket := range []string{"anthropic", "openai", "pi", "omp", "codex"} {
+	for _, bucket := range []string{"anthropic", "openai", "pi", "codex"} {
 		presets, err := loaded.GetMergedTerminalPresets(bucket)
 		if err != nil || len(presets) != 0 {
 			t.Fatalf("login escaped into %s: %v %v", bucket, presets, err)

@@ -2,7 +2,7 @@ package config
 
 import "testing"
 
-// anthropic 桶预设的 pi/omp 托管同步 opt-in 标记（TerminalPreset.HarnessSync）。
+// anthropic 桶预设的 pi 托管同步 opt-in 标记（TerminalPreset.HarnessSync）。
 // 本文件覆盖存储往返（models.json 落盘保留 harness_sync）与
 // GetMergedTerminalPresets 对 MergedTerminalPreset.HarnessSync 的透传。
 

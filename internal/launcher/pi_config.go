@@ -38,7 +38,6 @@ func PiProviderID(providerName string) string {
 //     仍尊重用户选择，第三方中转站（host 不匹配）不受影响仍走 completions。
 //   - Anthropic 兼容 -> "anthropic-messages"
 //
-// omp 的 api 判定与 pi 同构，复用同一函数（见 omp_config.go），改一处两引擎
 // 同时生效。参照 opencode_config.go 的 isOpenAIType 判定逻辑。
 func piAPIType(provider config.Provider) string {
 	if provider.IsOpenAICompatible() {
@@ -55,14 +54,14 @@ func piAPIType(provider config.Provider) string {
 }
 
 // OfficialOpenAIChatReasoningWarning 报告「官方 OpenAI 端点 + 显式 chat 协议 +
-// 推理档位开启」的运行时冲突组合（pi/omp 启动防呆，见 piAPIType 的自动档
+// 推理档位开启」的运行时冲突组合（pi 启动防呆，见 piAPIType 的自动档
 // 智能化背景：gpt-6.x 起 Chat Completions 不允许 function tools 与
 // reasoning_effort 共存，coding agent 必带工具调用，命中时首个请求即 400）。
 //
 // 自动档（wire_api 未设置）在官方端点已由 piAPIType 自动升级 responses，
 // 本检测只覆盖用户显式选择 chat 的场景：命中返回非空提示（含解除方式），
 // 供启动路径 Log.Warn；不命中返回空串。推理判定与 buildManagedModelEntry
-// 写入 pi/omp 配置的条件同构（ReasoningEffort 非空或 Thinking.Type=enabled）。
+// 写入 pi 配置的条件同构（ReasoningEffort 非空或 Thinking.Type=enabled）。
 func OfficialOpenAIChatReasoningWarning(provider config.Provider, params config.Parameters) string {
 	if !provider.IsOpenAICompatible() {
 		return ""
@@ -89,7 +88,7 @@ func OfficialOpenAIChatReasoningWarning(provider config.Provider, params config.
 //  3. models 注册当前选中的 model（来自 preset 或 provider.DefaultModel），
 //     并透传 Parameters 中的 contextWindow/maxTokens/reasoning（pi Model Configuration 字段）
 //
-// presetModels 是该 provider 在 openai 公共预设桶（pi/omp 消费的桶）下的模型注册
+// presetModels 是该 provider 在 openai 公共预设桶（pi 消费的桶）下的模型注册
 // 列表（ManagedPresetModels 产出）：除启动选中模型外，同 provider 其余 openai
 // 预设模型一并注册、各带自己的 Parameters——启动写入是托管条目的整体替换语义
 // （mergeProviderConfig），漏掉预设模型会把先前的统一同步结果挤掉。
@@ -158,8 +157,7 @@ func BuildPiModelsConfig(
 	}, nil
 }
 
-// buildManagedModelEntry 构建单个托管模型条目（pi 与 omp 同构，v1.3.34 抽取共享）。
-// vision=true（预设标记 Vision/Video）时声明 input=["text","image"]：pi/omp 的
+// vision=true（预设标记 Vision/Video）时声明 input=["text","image"]：pi 的
 // input 仅 text/image 两类，视频模型普遍接受图片帧输入；未标记模型不写 input，
 // 维持下游默认 ["text"]，与既有行为零差异。
 func buildManagedModelEntry(model string, params config.Parameters, vision bool) map[string]any {
@@ -170,7 +168,7 @@ func buildManagedModelEntry(model string, params config.Parameters, vision bool)
 	if vision {
 		m["input"] = []string{"text", "image"}
 	}
-	// 最大上下文窗口：amagi ContextWindow.ModelContextWindow -> pi/omp contextWindow
+	// 最大上下文窗口：amagi ContextWindow.ModelContextWindow -> pi contextWindow
 	if params.ContextWindow != nil && params.ContextWindow.ModelContextWindow > 0 {
 		m["contextWindow"] = params.ContextWindow.ModelContextWindow
 	}
@@ -181,7 +179,7 @@ func buildManagedModelEntry(model string, params config.Parameters, vision bool)
 	// 思考开关：amagi Thinking.Type=="enabled" 或 ReasoningEffort 非空 -> reasoning=true
 	//（思考强度级别经 --thinking CLI flag 注入，见 app.go Launch*Session）。
 	// v1.3.23 修复：reasoning_effort 单独出现（无 thinking.type）也必须开启 reasoning——
-	// pi/omp 侧 clampThinkingLevel 对未声明 reasoning 的模型把任何 --thinking 值钳回
+	// pi 侧 clampThinkingLevel 对未声明 reasoning 的模型把任何 --thinking 值钳回
 	// off，导致预设 reasoning_effort=max 静默失效（实战：glm/codecode 预设长期零推理）。
 	hasReasoningEffort := strings.TrimSpace(params.ReasoningEffort) != ""
 	if (params.Thinking != nil && params.Thinking.Type == "enabled") || hasReasoningEffort {

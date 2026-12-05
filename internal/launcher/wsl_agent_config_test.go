@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"amagi-codebox/internal/config"
 	"amagi-codebox/internal/platform"
 )
 
@@ -79,30 +78,6 @@ func (ft *fakeWSLTarget) assertStagedChmodCalls(t *testing.T, agentDir, fileName
 	if entries, readErr := os.ReadDir(ft.uncPath(staging)); readErr != nil || len(entries) != 0 {
 		t.Fatalf("staging must be empty after commit: %v err=%v", entries, readErr)
 	}
-}
-
-func TestWriteWSLOmpAgentConfigMergeAndChmod(t *testing.T) {
-	ft := installFakeWSLTarget(t)
-	provider := config.Provider{Anthropic: &config.AnthropicFormat{Enabled: true, BaseURL: "https://open.bigmodel.cn/api/coding/paas/v4"}}
-	cfg, err := BuildOmpModelsConfig("glm", provider, "glm-5.3", "sk-omp", config.Parameters{}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	linuxDir, err := WriteWSLOmpAgentConfig("Ubuntu", cfg)
-	if err != nil {
-		t.Fatalf("WriteWSLOmpAgentConfig: %v", err)
-	}
-	if linuxDir != "/home/wslu/.omp/agent" {
-		t.Fatalf("linuxDir = %q, want /home/wslu/.omp/agent", linuxDir)
-	}
-	data, err := os.ReadFile(ft.uncPath("/home/wslu/.omp/agent/models.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), "amagi-glm") || !strings.Contains(string(data), "sk-omp") {
-		t.Fatalf("models.yml content wrong:\n%s", data)
-	}
-	ft.assertStagedChmodCalls(t, "/home/wslu/.omp/agent", "models.yml")
 }
 
 func TestResolveWSLAgentTargetErrors(t *testing.T) {
@@ -190,7 +165,7 @@ func TestWriteWSLOpenCodeAgentConfigWritesAndChmod(t *testing.T) {
 	ft := installFakeWSLTarget(t)
 
 	// 预置一个旧的 amagi-codebox.json：整体覆盖语义（CodeBox 命名空间私有
-	// 文件，无 merge——与 pi/omp 的差异），旧 provider 残留不得存活。
+	// 文件，无 merge——与 pi 的差异），旧 provider 残留不得存活。
 	uncFile := ft.uncPath("/home/wslu/.config/opencode/amagi-codebox.json")
 	if err := os.MkdirAll(filepath.Dir(uncFile), 0o755); err != nil {
 		t.Fatal(err)
@@ -240,7 +215,7 @@ func TestWriteWSLOpenCodeAgentConfigWritesAndChmod(t *testing.T) {
 		t.Fatalf("file must end with newline, tail = %q", data[len(data)-3:])
 	}
 
-	// chmod 序列（SA-06）：同 pi/omp——staging 内收紧 0600 后 rename。
+	// chmod 序列（SA-06）：同 pi——staging 内收紧 0600 后 rename。
 	ft.assertStagedChmodCalls(t, "/home/wslu/.config/opencode", "amagi-codebox.json")
 }
 

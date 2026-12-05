@@ -157,7 +157,6 @@
               <span v-if="row.meta.targetPath" class="matrix-engine-path">{{ row.meta.targetPath }}</span>
             </div>
             <div class="matrix-cell">
-              <!-- omp（excluded）：只读行，无开关 -->
               <Switch
                 v-if="row.meta.support !== 'excluded'"
                 :model-value="row.cell.selected"
@@ -494,16 +493,15 @@ const showInitialError = computed(() => !!error.value && entries.value.length ==
 // --- 引擎格语义（契约 §1.5）：applied = 目标当前留有我方托管条目 ---
 const APPLIED_STATUSES = new Set(['distributed', 'drift']);
 
-function fallbackCell(engine: string): SharedMcpEngineCell {
+function fallbackCell(): SharedMcpEngineCell {
   return {
-    status: engine === 'omp' ? 'excluded' : 'not-distributed',
+    status: 'not-distributed',
     selected: false,
   };
 }
 
-/** 引擎行取格（后端未返回该引擎时按未分发呈现；omp 恒 excluded） */
 function cellOf(item: SharedMcpEntryOverview, meta: SharedMcpEngineMeta): SharedMcpEngineCell {
-  return engineCell(item, meta.id) ?? fallbackCell(meta.id);
+  return engineCell(item, meta.id) ?? fallbackCell();
 }
 
 /** 已分发引擎名列表（distributed | drift：目标存在我方托管条目，实测非缓存） */
@@ -634,7 +632,6 @@ const secretGroups = computed<{ label: string; pairs: { key: string; value: stri
   return groups;
 });
 
-// --- 分发矩阵（条目 × 引擎；行序 = 后端 enginesMeta：四引擎 + omp） ---
 const matrixRows = computed(() => {
   const item = activeItem.value;
   if (!item) return [];

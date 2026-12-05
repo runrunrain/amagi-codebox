@@ -224,8 +224,8 @@ func TestCredentialPlanAbsenceBoundary(t *testing.T) {
 	if !cliConsumesClaudeCredentials(contract.CLITypeClaudeCode) || !cliConsumesClaudeCredentials(contract.CLITypePi) {
 		t.Fatal("claude/pi must consume claude credentials")
 	}
-	if cliConsumesClaudeCredentials(contract.CLITypeCodex) || cliConsumesClaudeCredentials(contract.CLITypeOmp) {
-		t.Fatal("codex/omp must not consume claude credentials")
+	if cliConsumesClaudeCredentials(contract.CLITypeCodex) || cliConsumesClaudeCredentials(contract.CLITypeAgy) {
+		t.Fatal("codex must not consume claude credentials")
 	}
 
 	// 未接线（nil check）→ 通过（测试环境兼容）。

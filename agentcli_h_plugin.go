@@ -10,7 +10,6 @@ import (
 
 	"amagi-codebox/internal/agentcli/spec"
 	"amagi-codebox/internal/codexplugin"
-	"amagi-codebox/internal/ompplugin"
 	"amagi-codebox/internal/opencodeplugin"
 	"amagi-codebox/internal/piplugin"
 	"amagi-codebox/internal/plugin"
@@ -35,7 +34,7 @@ func (h *agentCLIHost) pluginHandlers() map[string]spec.Handler {
 }
 
 // agentPluginAppOrder 聚合列出时的引擎顺序。
-var agentPluginAppOrder = []string{"claudecode", "codex", "opencode", "pi", "omp"}
+var agentPluginAppOrder = []string{"claudecode", "codex", "opencode", "pi"}
 
 func validAgentPluginApp(app string) bool {
 	for _, a := range agentPluginAppOrder {
@@ -149,19 +148,6 @@ func (h *agentCLIHost) listPluginsForApp(app string) ([]agentPluginSummary, erro
 			})
 		}
 		return out, nil
-	case "omp":
-		list, err := h.app.OmpPlugins.ListPlugins()
-		if err != nil {
-			return nil, err
-		}
-		out := make([]agentPluginSummary, 0, len(list))
-		for _, p := range list {
-			out = append(out, agentPluginSummary{
-				App: app, ID: p.ID, Name: p.Name, Version: p.Version, Enabled: p.Enabled,
-				Description: p.Description, Scope: p.Scope, Source: p.Kind, InstallPath: p.InstallPath,
-			})
-		}
-		return out, nil
 	}
 	return nil, spec.Errorf(spec.ErrBadArgs, "未知插件引擎 %q", app)
 }
@@ -201,9 +187,6 @@ func (h *agentCLIHost) pluginSetEnabled(args spec.Args, enabled bool) (any, erro
 		}
 		res, callErr := h.app.CodexPlugins.SetPluginEnabled(codexplugin.PluginSelector{PluginID: id}, enabled)
 		return agentPluginCommandOutcome(app, codexPluginResult(res, callErr))
-	case "omp":
-		res, callErr := h.app.OmpPlugins.SetPluginEnabled(id, enabled)
-		return agentPluginCommandOutcome(app, ompPluginResult(res, callErr))
 	case "opencode":
 		return nil, spec.Errorf(spec.ErrBadArgs, "opencode 引擎不支持插件启用/禁用（无启停面，安装/卸载即开关；卸载用 plugin uninstall）")
 	case "pi":
@@ -250,9 +233,6 @@ func (h *agentCLIHost) pluginInstall(ctx context.Context, args spec.Args) (any, 
 	case "pi":
 		res, callErr := h.app.PiPlugins.InstallPackage(name)
 		return agentPluginCommandOutcome(app, piPluginResult(res, callErr))
-	case "omp":
-		res, callErr := h.app.OmpPlugins.InstallPlugin(name)
-		return agentPluginCommandOutcome(app, ompPluginResult(res, callErr))
 	}
 	return nil, spec.Errorf(spec.ErrBadArgs, "未知插件引擎 %q", app)
 }
@@ -284,9 +264,6 @@ func (h *agentCLIHost) pluginUninstall(ctx context.Context, args spec.Args) (any
 	case "pi":
 		res, callErr := h.app.PiPlugins.RemovePackage(id)
 		return agentPluginCommandOutcome(app, piPluginResult(res, callErr))
-	case "omp":
-		res, callErr := h.app.OmpPlugins.UninstallPlugin(id)
-		return agentPluginCommandOutcome(app, ompPluginResult(res, callErr))
 	}
 	return nil, spec.Errorf(spec.ErrBadArgs, "未知插件引擎 %q", app)
 }
@@ -302,7 +279,7 @@ func agentPluginArgs(args spec.Args, param string) (string, string, error) {
 	app := strings.TrimSpace(args.String("app"))
 	id := strings.TrimSpace(args.String(param))
 	if app == "" {
-		return "", "", spec.Errorf(spec.ErrBadArgs, "app 不能为空（claudecode|codex|opencode|pi|omp）")
+		return "", "", spec.Errorf(spec.ErrBadArgs, "app 不能为空（claudecode|codex|opencode|pi）")
 	}
 	if !validAgentPluginApp(app) {
 		return "", "", spec.Errorf(spec.ErrBadArgs, "app 必须是 %s 之一，得到 %q", strings.Join(agentPluginAppOrder, "|"), app)
@@ -354,13 +331,6 @@ func openCodePluginResult(res *opencodeplugin.CommandResult, err error) pluginOu
 }
 
 func piPluginResult(res *piplugin.CommandResult, err error) pluginOutcome {
-	if res == nil {
-		return pluginOutcome{err: err}
-	}
-	return pluginOutcome{success: res.Success, output: res.Output, err: err}
-}
-
-func ompPluginResult(res *ompplugin.CommandResult, err error) pluginOutcome {
 	if res == nil {
 		return pluginOutcome{err: err}
 	}

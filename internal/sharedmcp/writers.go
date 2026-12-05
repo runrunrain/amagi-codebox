@@ -377,7 +377,7 @@ const (
 	EngineNotDistributed EngineDistStatus = "not-distributed" // 目标无该名字（含 Selected=true 但目标被外部删掉的失配形态）
 	EngineConflict       EngineDistStatus = "conflict"        // 目标有同名但不在 Applied 登记（手写/外部写入）——Apply 拒绝
 	EngineUnsupported    EngineDistStatus = "unsupported"     // 当前登记形态该引擎无法表达（如 http+headers → codex）
-	EngineExcluded       EngineDistStatus = "excluded"        // 仅 omp
+	EngineExcluded       EngineDistStatus = "excluded"
 )
 
 // EngineCell 是矩阵一格的视图。
@@ -393,7 +393,7 @@ type EntryOverview struct {
 	// NameDistributable：条目名是否符合分发字符集（false → 行级「名字不
 	// 兼容分发」警示徽章，四引擎格统一 unsupported，spec §1.4）。
 	NameDistributable bool                  `json:"nameDistributable"`
-	Engines           map[string]EngineCell `json:"engines"` // key=引擎 ID（含 omp excluded 行）
+	Engines           map[string]EngineCell `json:"engines"`
 }
 
 // Overview 是面板首屏的全量状态视图。
@@ -401,7 +401,7 @@ type Overview struct {
 	Entries        []EntryOverview `json:"entries"`
 	RegistryExists bool            `json:"registryExists"`
 	RegistryPath   string          `json:"registryPath"`
-	EnginesMeta    []EngineMeta    `json:"enginesMeta"` // 四引擎 + omp excluded 行
+	EnginesMeta    []EngineMeta    `json:"enginesMeta"`
 }
 
 // Overview 实测登记文件与各引擎目标文件，按 §1.5 算法求矩阵，并执行孤儿
@@ -443,8 +443,6 @@ func (s *Service) Overview() (Overview, error) {
 	managedCounts := map[string]int{}
 	for _, e := range entries {
 		eo := EntryOverview{Entry: e, NameDistributable: validName(e.Name), Engines: map[string]EngineCell{}}
-		// omp：恒 excluded 只读行（§2.2 静态声明）。
-		eo.Engines[engineIDOMP] = EngineCell{Status: EngineExcluded, Reason: ompExcludedDetail}
 		es := st.Entries[e.Name]
 		for id := range es.Applied {
 			managedCounts[id]++

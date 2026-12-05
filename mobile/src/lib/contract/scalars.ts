@@ -50,13 +50,13 @@ export const CLI_TYPE_CLAUDE_CODE = 'claudecode' as const;
 export const CLI_TYPE_OPENCODE = 'opencode' as const;
 export const CLI_TYPE_CODEX = 'codex' as const;
 export const CLI_TYPE_PI = 'pi' as const;
-export const CLI_TYPE_OMP = 'omp' as const;
+export const CLI_TYPE_AGY = 'agy' as const;
 export type CLIType =
   | typeof CLI_TYPE_CLAUDE_CODE
   | typeof CLI_TYPE_OPENCODE
   | typeof CLI_TYPE_CODEX
   | typeof CLI_TYPE_PI
-  | typeof CLI_TYPE_OMP;
+  | typeof CLI_TYPE_AGY;
 
 /** Complete set of five CLI types in canonical order (manifest parity). */
 export const KNOWN_CLI_TYPES = [
@@ -64,7 +64,7 @@ export const KNOWN_CLI_TYPES = [
   CLI_TYPE_OPENCODE,
   CLI_TYPE_CODEX,
   CLI_TYPE_PI,
-  CLI_TYPE_OMP,
+  CLI_TYPE_AGY,
 ] as const;
 
 // --- Session lifecycle states. `removed` is primarily an event state. ---

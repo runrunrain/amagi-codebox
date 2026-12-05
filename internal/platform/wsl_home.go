@@ -1,6 +1,6 @@
 package platform
 
-// WSL home / UNC 桥接（Bug B：WSL 模式下 pi/omp 配置落盘到 WSL 侧）。
+// WSL home / UNC 桥接（Bug B：WSL 模式下 pi 配置落盘到 WSL 侧）。
 //
 // 本文件是 wsl.go 的只读扩展（wsl.go 由另一切片维护，禁止修改）：复用其
 // distro 探测与 WSLENV 转发，新增三类能力——
@@ -73,7 +73,7 @@ var (
 	wslToolsCache = map[string]WSLSearchTools{}
 )
 
-// WSLSearchTools reports which of the search tools pi/omp shell out to exist in
+// WSLSearchTools reports which of the search tools pi shell out to exist in
 // a distro. FD covers both `fd` and the Debian/Ubuntu `fdfind` binary name.
 type WSLSearchTools struct {
 	FD      bool
@@ -140,7 +140,7 @@ func wslUNCRootCached(distro string) string {
 
 // WSLSearchToolStatus probes (once per distro, cached) whether fd/fdfind and
 // ripgrep are on the distro's login-shell PATH — the same PATH context the PTY
-// session's `bash -lic` sees. Missing tools degrade pi/omp file-search features
+// session's `bash -lic` sees. Missing tools degrade pi file-search features
 // (pi prints "fd not found" warnings under PI_OFFLINE=1 and silently skips the
 // download); callers surface a WARN with install guidance.
 func WSLSearchToolStatus(distro string) WSLSearchTools {

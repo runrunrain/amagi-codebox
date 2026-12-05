@@ -1,7 +1,7 @@
 <!--
   AddProviderDialog - 通用「新增 / 编辑」提供商弹窗。
   - 新增模式（editTarget 为空）：通过 App.SaveProviderFromJSON 统一保存配置和密钥，
-    并由后端同步 OpenCode / Pi / OMP。
+    并由后端同步 OpenCode / Pi。
   - 编辑模式（editTarget 存在）：标题切换为「编辑提供商」、字段回填、名称可改；
     提交时构造 ExportProvider JSON（api_key 空 = 保持不变，presets 原样保留）
     → store.updateProvider(oldId, newName, json)。
@@ -71,7 +71,7 @@
           <option value="responses">Responses (/responses)</option>
         </select>
         <p class="form-hint">
-          自动：Codex 走 Responses；pi/omp 走 Chat Completions（OpenAI 官方端点除外，自动走 Responses）；OpenCode 暂不支持 Responses，选择后仍走 Chat Completions
+          自动：Codex 走 Responses；pi 走 Chat Completions（OpenAI 官方端点除外，自动走 Responses）；OpenCode 暂不支持 Responses，选择后仍走 Chat Completions
         </p>
         <p v-if="openaiWireApiHint" class="form-hint" :class="form.openaiWireApi === 'chat' ? 'form-hint-warning' : undefined">
           {{ openaiWireApiHint }}
@@ -213,7 +213,7 @@ const openaiWireApiHint = computed(() => {
     return '检测到 OpenAI 官方端点：gpt-6.x 系列在 Chat Completions 上不允许函数工具与推理档位共存，coding agent 会话将报 400；建议改为「自动」或「Responses」';
   }
   if (!form.openaiWireApi) {
-    return '检测到 OpenAI 官方端点：自动档下 pi/omp 已自动走 Responses 协议（Codex 同样默认 Responses）';
+    return '检测到 OpenAI 官方端点：自动档下 pi 已自动走 Responses 协议（Codex 同样默认 Responses）';
   }
   return '';
 });

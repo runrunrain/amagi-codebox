@@ -94,7 +94,7 @@ try {
   assert.equal(evaluate(`window.__envCalls.filter(c=>c.name==='StartInstallToolAsync').length`), 1);
   passed('等待受理期间锁定按钮，防止重复安装');
 
-  for (const [tool, index] of [['opencode', 2], ['codex', 3], ['pi', 4], ['omp', 5]]) {
+  for (const [tool, index] of [['opencode', 2], ['codex', 3], ['pi', 4]]) {
     open('installed', index);
     click('卸载');
     wait(`document.querySelector('.op-result-title')?.textContent.includes('卸载成功')`);

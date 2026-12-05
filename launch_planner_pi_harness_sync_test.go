@@ -15,13 +15,13 @@ import (
 	"amagi-codebox/internal/settings"
 )
 
-// Pi/Omp 启动链解析 HarnessSync 标记的 anthropic 桶预设（第二轮扩面）：
+// Pi 启动链解析 HarnessSync 标记的 anthropic 桶预设（第二轮扩面）：
 // marked 预设作为 stable key 命中（openai 桶 miss 后 opt-in 回退），
 // unmarked anthropic 预设不命中（走 legacy 回退，裸 model id 不解析预设）。
 // Codex 调用点不受影响（仍硬走 openai 桶）。
 
-func TestBuildPlanPiOmpResolvesMarkedAnthropicPreset(t *testing.T) {
-	for _, cli := range []contract.CLIType{contract.CLITypePi, contract.CLITypeOmp} {
+func TestBuildPlanPiResolvesMarkedAnthropicPreset(t *testing.T) {
+	for _, cli := range []contract.CLIType{contract.CLITypePi} {
 		t.Run(string(cli), func(t *testing.T) {
 			home := isolatedHome(t)
 			dir := t.TempDir()
@@ -39,7 +39,7 @@ func TestBuildPlanPiOmpResolvesMarkedAnthropicPreset(t *testing.T) {
 				t.Fatal(err)
 			}
 			// anthropic 兼容 provider（非 OpenAI）：其 anthropic 桶预设带
-			// HarnessSync 标记，应可被 pi/omp 启动链解析。
+			// HarnessSync 标记，应可被 pi 启动链解析。
 			if err := cfgSvc.SaveProvider("marked-provider", config.Provider{
 				Anthropic:    &config.AnthropicFormat{Enabled: true, BaseURL: "https://marked.example/v1"},
 				DefaultModel: "marked-default",

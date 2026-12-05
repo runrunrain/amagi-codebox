@@ -28,28 +28,9 @@ func TestReconcilePiAgentConfigDoesNotOverwriteInvalidOriginal(t *testing.T) {
 	}
 }
 
-func TestReconcileOmpAgentConfigDoesNotOverwriteInvalidOriginal(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "models.yml")
-	original := []byte("providers:\n  - invalid\n")
-	if err := os.WriteFile(path, original, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := ReconcileOmpAgentConfig(map[string]any{"providers": map[string]any{}}, dir); err == nil {
-		t.Fatal("expected invalid OMP config to fail reconciliation")
-	}
-	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != string(original) {
-		t.Fatalf("invalid OMP config was overwritten: %q", got)
-	}
-}
-
 func TestManagedPresetModelsBucketSelection(t *testing.T) {
-	// Pi/OMP 只消费 openai 公共预设桶：anthropic 桶专属模型（Claude Code 专用）
-	// 不得进入 pi/omp 的托管注册；同模型 id 双桶都配时按传入桶序后者覆盖前者。
+	// Pi 只消费 openai 公共预设桶：anthropic 桶专属模型（Claude Code 专用）
+	// 不得进入 pi 的托管注册；同模型 id 双桶都配时按传入桶序后者覆盖前者。
 	provider := config.Provider{
 		OpenAI:       &config.OpenAIFormat{Enabled: true, BaseURL: "https://api.example.com"},
 		DefaultModel: "k3",
@@ -104,7 +85,6 @@ func TestManagedPresetModelsBucketSelection(t *testing.T) {
 func TestBuildManagedModelsConfigKeepsEveryCollectedModelParameters(t *testing.T) {
 	// 回归：统一同步此前按单模型多次调用 builder 再 first-seen 去重合并，早轮
 	// 尾部的裸 DefaultModel 注册抢坑 → DefaultModel 的预设参数被剥掉（实测
-	// ~/.omp/agent/models.yml 的 glm-5.3 裸注册，丢失 contextWindow/maxTokens/reasoning）。
 	// 现在 buildManagedModelsConfig 单趟注册，逐模型参数必须完整保留。
 	provider := config.Provider{
 		OpenAI:       &config.OpenAIFormat{Enabled: true, BaseURL: "https://api.example.com"},
@@ -143,24 +123,11 @@ func TestBuildManagedModelsConfigKeepsEveryCollectedModelParameters(t *testing.T
 		t.Errorf("glm-5.3[1m] maxTokens = %#v, want 131072", byID["glm-5.3[1m]"]["maxTokens"])
 	}
 
-	ompCfg, err := BuildOmpManagedProviderConfig("glm", provider, "key", models)
-	if err != nil {
-		t.Fatalf("BuildOmpManagedProviderConfig: %v", err)
-	}
-	ompEntry := ompCfg["providers"].(map[string]map[string]any)["amagi-glm"]
-	ompGot := ompEntry["models"].([]map[string]any)
-	ompByID := make(map[string]map[string]any, len(ompGot))
-	for _, m := range ompGot {
-		ompByID[m["id"].(string)] = m
-	}
-	if ompByID["glm-5.3"]["maxTokens"] != 65536 || ompByID["glm-5.3"]["reasoning"] != true {
-		t.Errorf("omp default model lost collected preset params: %v", ompByID["glm-5.3"])
-	}
 }
 
 func TestManagedPresetModelsCarriesVisionFlag(t *testing.T) {
 	// 多模态标记透传回归：模型接受图片输入的判定 = 手动标记 ∨ 自动发现，
-	// 供 pi/omp 托管条目声明 input=["text","image"]。缺失该字段会导致下游
+	// 供 pi 托管条目声明 input=["text","image"]。缺失该字段会导致下游
 	//（amagi-pi 守卫）按默认 ["text"] 误判模型不支持图片输入，拦截 read
 	// 图片（实战：amagi-kimi/k3 被误拦）。
 	provider := config.Provider{
@@ -204,7 +171,7 @@ func TestManagedPresetModelsCarriesVisionFlag(t *testing.T) {
 
 func TestManagedPresetModelsVisionExportFalseStillDeclaresVision(t *testing.T) {
 	// 契约 v1.5：vision_export=false 只关「写入 amagi-media-understanding
-	// 清单」，不削弱能力标记本身——该模型仍需 pi/omp 托管条目声明
+	// 清单」，不削弱能力标记本身——该模型仍需 pi 托管条目声明
 	// input=["text","image"]，否则 amagi-pi 守卫会重新拦截 read 图片。
 	noExport := false
 	provider := config.Provider{
@@ -256,10 +223,10 @@ func TestManagedPresetModelsVisionLastWins(t *testing.T) {
 }
 
 func TestManagedPresetModelsAnthropicHarnessSyncOptIn(t *testing.T) {
-	// HarnessSync opt-in：pi/omp 只传 openai 桶时，anthropic 桶预设默认
+	// HarnessSync opt-in：pi 只传 openai 桶时，anthropic 桶预设默认
 	// 不进入托管注册；仅 HarnessSync=true 的预设逐个纳入（含其档位模型）。
 	// openai 桶行为不变：无标记也全量纳入。anthropic-only 提供商的预设
-	// 模型由此进入 pi/omp 的 models.json/models.yml。
+	// 模型由此进入 pi 的 models.json/models.yml。
 	provider := config.Provider{
 		OpenAI:       &config.OpenAIFormat{Enabled: true, BaseURL: "https://api.example.com"},
 		DefaultModel: "acme-default",
@@ -352,7 +319,6 @@ func TestManagedPresetModelsHarnessSyncMarkedBucketLastWins(t *testing.T) {
 
 func TestHarnessSyncAnthropicProviderBuildsManagedConfigs(t *testing.T) {
 	// 端到端：anthropic-only 提供商（仅 Anthropic 格式启用）+ 标记 anthropic
-	// 桶预设 → 只传 openai 桶时标记模型被收集，BuildPi/BuildOmp 托管配置的
 	// api 为 anthropic-messages 且 models 含标记模型。
 	provider := config.Provider{
 		Anthropic: &config.AnthropicFormat{Enabled: true, BaseURL: "https://api.anthropic.example.com"},
@@ -388,13 +354,6 @@ func TestHarnessSyncAnthropicProviderBuildsManagedConfigs(t *testing.T) {
 		t.Errorf("pi entry api=%q modelsHasMarked=%v, want api=anthropic-messages and marked model present", api, found)
 	}
 
-	ompCfg, err := BuildOmpManagedProviderConfig("glm", provider, "key", models)
-	if err != nil {
-		t.Fatalf("BuildOmpManagedProviderConfig: %v", err)
-	}
-	if api, found := hasMarkedModel(ompCfg); api != "anthropic-messages" || !found {
-		t.Errorf("omp entry api=%q modelsHasMarked=%v, want api=anthropic-messages and marked model present", api, found)
-	}
 }
 
 func TestManagedPresetModelsProbeCacheUnion(t *testing.T) {

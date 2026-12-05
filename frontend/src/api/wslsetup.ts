@@ -1,6 +1,5 @@
 /**
  * WSL CLI Setup API
- * Installs/upgrades the managed AI CLIs (Claude Code, OpenCode, Codex, Pi, OMP) INTO a WSL
  * distro so they run natively in the Linux environment CodeBox defaults to on
  * Windows. Wraps the App-bound methods GetWSLCLIStatus / InstallCLIToWSL.
  */
@@ -21,7 +20,7 @@ export function getWSLCLIStatus(): Promise<WSLStatus> {
 }
 
 /**
- * Install a CLI (claude / opencode / codex / pi / omp) into the WSL distro. Idempotent:
+ * Install a CLI (claude / opencode / codex / pi) into the WSL distro. Idempotent:
  * an already-installed CLI returns success with alreadyOK=true.
  */
 export function installCLIToWSL(tool: string): Promise<WSLInstallResult> {

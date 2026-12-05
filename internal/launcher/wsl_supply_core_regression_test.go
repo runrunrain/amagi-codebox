@@ -5,7 +5,6 @@ package launcher
 // 零写入路径权限复核）。全部经注入接缝与合成字节运行，不触达真实 WSL、
 // 不读取真实凭据；真机取证脚本见 agent-outputs/workflow/wsl-goal-closure/。
 // Pi 的 WSL 侧写入/凭据同步已随 1.3.126「共享 Windows agent 根」退役；本文件
-// 的回归改经存续的 omp/opencode 写入器钉住同一提交原语。
 
 import (
 	"context"
@@ -15,37 +14,6 @@ import (
 	"strings"
 	"testing"
 )
-
-// 敏感 chmod 失败必须发生在 rename 之前：已有混合配置（含用户自有 provider）
-// 原样保留，绝不整文件删除（SA-07 的 launcher 对应面——旧实现 rename 后才
-// chmod，失败时删除整个配置文件，连同用户自有 provider 一起丢失）。
-func TestWriteWSLOmpAgentConfigChmodFailurePreservesMixedConfig(t *testing.T) {
-	ft := installFakeWSLTarget(t)
-	agentDir := ft.uncPath("/home/wslu/.omp/agent")
-	if err := os.MkdirAll(agentDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	mixed := "providers:\n  local-user:\n    baseUrl: https://user.example\nuserSetting: true\n"
-	if err := os.WriteFile(filepath.Join(agentDir, "models.yml"), []byte(mixed), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	origChmod := wslChmodFn
-	wslChmodFn = func(context.Context, string, string, ...string) error { return os.ErrPermission }
-	t.Cleanup(func() { wslChmodFn = origChmod })
-
-	cfg := map[string]any{"providers": map[string]any{"amagi-glm": map[string]any{"baseUrl": "https://x.example", "apiKey": "sk"}}}
-	if _, err := WriteWSLOmpAgentConfig("Ubuntu", cfg); err == nil {
-		t.Fatal("chmod failure must fail the write (fail closed)")
-	}
-	got, readErr := os.ReadFile(filepath.Join(agentDir, "models.yml"))
-	if readErr != nil || string(got) != mixed {
-		t.Fatalf("pre-existing user content must be preserved on chmod failure, got %q err=%v", got, readErr)
-	}
-	// staging 不留半提交字节（chmod 失败在 rename 前；目录可能尚未建立）。
-	if entries, readErr := os.ReadDir(filepath.Join(agentDir, ".amagi-staging")); readErr == nil && len(entries) != 0 {
-		t.Fatalf("staging must hold no partial bytes after failure: %v", entries)
-	}
-}
 
 // 零写入路径（字节一致）权限被改宽 → 重收紧 600；无法收紧 → 报错
 // （SA-06：无变化路径不得绕过权限检查；steer#4）。
@@ -92,23 +60,6 @@ func TestWriteWSLOpenCodeAgentConfigZeroWriteRetightensLooseMode(t *testing.T) {
 	ft.modes["/home/wslu/.config/opencode/amagi-codebox.json"] = "644"
 	if _, err := WriteWSLOpenCodeAgentConfig("Ubuntu", cfg); err == nil {
 		t.Fatal("un-re-tightenable loose secret file must fail (steer#4: repair or block)")
-	}
-}
-
-// staging 隔离无法验证（StatMode 探测失败）→ 任何秘密字节落盘前失败，
-// 且错误语义可观测（SA-06 fail-closed 验证面）。
-func TestWriteWSLOmpAgentConfigFailsWhenStagingUnverifiable(t *testing.T) {
-	ft := installFakeWSLTarget(t)
-	origStatMode := wslStatModeFn
-	wslStatModeFn = func(context.Context, string, string) (string, bool) { return "", false }
-	t.Cleanup(func() { wslStatModeFn = origStatMode })
-	cfg := map[string]any{"providers": map[string]any{"amagi-glm": map[string]any{"baseUrl": "https://x.example", "apiKey": "sk"}}}
-	_, err := WriteWSLOmpAgentConfig("Ubuntu", cfg)
-	if err == nil || !strings.Contains(err.Error(), "unverified") {
-		t.Fatalf("unverifiable staging must fail closed, got %v", err)
-	}
-	if _, statErr := os.Stat(ft.uncPath("/home/wslu/.omp/agent/models.yml")); !os.IsNotExist(statErr) {
-		t.Fatal("no secret bytes may land when staging isolation cannot be verified")
 	}
 }
 

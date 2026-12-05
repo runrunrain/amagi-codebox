@@ -1,6 +1,6 @@
 <!--
   PresetList - Anthropic / OpenAI 公共格式预设。
-  Claude Code 消费 Anthropic；Codex / Pi / OMP 消费 OpenAI。
+  Claude Code 消费 Anthropic；Codex / Pi 消费 OpenAI。
   布局（provider-center-layout-redesign §4.2）：分组列表——一个容器、行间 1px 分隔线，
   对标 macOS 设置的 inset grouped list；徽章 .param + .param.model 高亮模型参数。
   整行可点编辑且语义正确：行内的名称是真 <button>（Tab 聚焦、Enter 编辑），
@@ -80,7 +80,7 @@
           <span
             v-if="format === 'anthropic' && p.harness_sync"
             class="param vision"
-          >同步 Pi/OMP</span>
+          >同步 Pi</span>
           <!-- 关键 Parameters（最关键的 2-4 个） -->
           <span v-if="thinkingType(p)" class="param key">thinking·{{ thinkingType(p) }}</span>
           <span v-if="reasoningEffort(p)" class="param key">effort·{{ reasoningEffort(p) }}</span>

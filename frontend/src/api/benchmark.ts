@@ -33,6 +33,9 @@ export interface Plan {
   replay?: string
   mode: Mode
   revision: string
+  agentPresets?: Record<string, string>
+  connections?: Record<string, { model: string; format: string }>
+  agents?: string[]
   tasks: string[]
   attempts: number
   parallel: number
@@ -46,6 +49,7 @@ interface Trial {
   attempt: string
   phase: string
   reward: Record<string, number>
+  diagnostic?: string
   error: string | null
   cost: number | null
   started: string | null

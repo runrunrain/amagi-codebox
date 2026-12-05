@@ -153,7 +153,7 @@ codebox-agent env check [--tool <tool>]
 
 | 参数 | 形态 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
-| `--tool` | 旗标 | `string` | 否 | 可选；只检测该工具（claude-code/opencode/codex/pi/omp），缺省检测全部；可选值：claude-code / opencode / codex / pi / omp |
+| `--tool` | 旗标 | `string` | 否 | 可选；只检测该工具（claude-code/opencode/codex/pi/agy），缺省检测全部；可选值：claude-code / opencode / codex / pi / agy |
 
 风险：`read`（只读）。
 
@@ -192,7 +192,7 @@ codebox-agent env install --tool <tool>
 
 | 参数 | 形态 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
-| `--tool` | 旗标 | `string` | 是 | 要安装的工具名（claude-code/opencode/codex/pi/omp）；可选值：claude-code / opencode / codex / pi / omp |
+| `--tool` | 旗标 | `string` | 是 | 要安装的工具名（claude-code/opencode/codex/pi/agy）；可选值：claude-code / opencode / codex / pi / agy |
 
 风险：`exec`（启动进程/写入会话/安装软件）；确认值 `INSTALL`——执行需 `--yes`。
 
@@ -354,7 +354,7 @@ codebox-agent preset delete <type> <name>
 
 | 参数 | 形态 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
-| `type` | 位置 | `string` | 是 | 预设类型桶；可选值：claude_code / opencode / codex / pi / omp / anthropic / openai |
+| `type` | 位置 | `string` | 是 | 预设类型桶；可选值：claude_code / opencode / codex / pi / anthropic / openai |
 | `name` | 位置 | `string` | 是 | 预设名 |
 
 风险：`destructive`（删除/清空，不可逆）；确认值 `DELETE`——执行需 `--yes`。
@@ -377,7 +377,7 @@ codebox-agent preset list --type <type>
 
 | 参数 | 形态 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
-| `--type` | 旗标 | `string` | 是 | 预设类型桶；claude_code 归入 anthropic 桶，codex/pi/omp 归入 openai 桶，opencode 独立；可选值：claude_code / opencode / codex / pi / omp / anthropic / openai |
+| `--type` | 旗标 | `string` | 是 | 预设类型桶；claude_code 归入 anthropic 桶，codex/pi 归入 openai 桶，opencode 独立；可选值：claude_code / opencode / codex / pi / anthropic / openai |
 
 风险：`read`（只读）。
 
@@ -402,7 +402,7 @@ codebox-agent preset save <type> <name> [--json <json>] [--provider <provider>] 
 
 | 参数 | 形态 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
-| `type` | 位置 | `string` | 是 | 预设类型桶（同 preset list --type）；可选值：claude_code / opencode / codex / pi / omp / anthropic / openai |
+| `type` | 位置 | `string` | 是 | 预设类型桶（同 preset list --type）；可选值：claude_code / opencode / codex / pi / anthropic / openai |
 | `name` | 位置 | `string` | 是 | 预设名（桶内唯一键） |
 | `--json` | 旗标 | `json` | 否 | 可选；完整预设 JSON（结构与 preset list 条目一致），未给字段保留原值 |
 | `--provider` | 旗标 | `string` | 否 | 可选；关联提供商名，覆盖 json 中的值 |
@@ -588,7 +588,7 @@ codebox-agent settings set <key> <value>
 
 风险：`mutate`（修改配置/状态，可逆）。
 
-白名单：dashboard.provider/preset/opencodeprovider/mode/shell/claudemode/claudeshell/opencodemode/opencodeshell/codexmode/codexshell/pimode/pishell/ompmode/ompshell、terminal.scrollback、mobilewebroot。命中禁改面（remote*/cli*/token）返回 forbidden_command。
+白名单：dashboard.provider/preset/opencodeprovider/mode/shell/claudemode/claudeshell/opencodemode/opencodeshell/codexmode/codexshell/pimode/pishell/agymode/agyshell、terminal.scrollback、mobilewebroot。命中禁改面（remote*/cli*/token）返回 forbidden_command。
 
 示例：
 
@@ -730,7 +730,7 @@ codebox-agent session get abc123
 
 ### session.launch
 
-启动一个 CLI 会话（claudecode/opencode/codex/pi/omp）
+启动一个 CLI 会话（claudecode/opencode/codex/pi/agy）
 
 ```
 codebox-agent session launch <appType> [--provider <provider>] [--model <model>] [--preset <preset>] [--work-dir <workDir>] [--mode <mode>] [--shell <shell>]
@@ -738,10 +738,10 @@ codebox-agent session launch <appType> [--provider <provider>] [--model <model>]
 
 | 参数 | 形态 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
-| `appType` | 位置 | `string` | 是 | CLI 类型；可选值：claudecode / opencode / codex / pi / omp |
-| `--provider` | 旗标 | `string` | 否 | 提供商名（claudecode 必填；codex/pi/omp 可选，与 preset 二选一时优先显式 model） |
-| `--model` | 旗标 | `string` | 否 | 模型名（codex/pi/omp 的第一参数；也可传 terminal preset 键） |
-| `--preset` | 旗标 | `string` | 否 | 预设名（claudecode/opencode 用 preset 名；codex/pi/omp 未给 model 时作为 preset 键传入） |
+| `appType` | 位置 | `string` | 是 | CLI 类型；可选值：claudecode / opencode / codex / pi / agy |
+| `--provider` | 旗标 | `string` | 否 | 提供商名（claudecode 必填；codex/pi/agy 可选，与 preset 二选一时优先显式 model） |
+| `--model` | 旗标 | `string` | 否 | 模型名（codex/pi/agy 的第一参数；也可传 terminal preset 键） |
+| `--preset` | 旗标 | `string` | 否 | 预设名（claudecode/opencode 用 preset 名；codex/pi/agy 未给 model 时作为 preset 键传入） |
 | `--work-dir` | 旗标 | `string` | 否 | 已存在的工作目录；WSL 嵌入式会话支持在目标发行版中校验 Linux 路径；省略走应用默认目录 |
 | `--mode` | 旗标 | `string` | 否 | 启动模式，默认 embedded；可选值：embedded / terminal；默认 embedded |
 | `--shell` | 旗标 | `string` | 否 | 覆盖启动 shell 路径（可选） |
@@ -939,7 +939,7 @@ codebox-agent usage daily [--days <days>] [--granularity <granularity>] [--start
 | `--granularity` | 旗标 | `string` | 否 | 聚合粒度，缺省 day；可选值：day / week；默认 day |
 | `--start-date` | 旗标 | `string` | 否 | 可选；UTC 日期（YYYY-MM-DD），闭区间，与 endDate 配对使用 |
 | `--end-date` | 旗标 | `string` | 否 | 可选；UTC 日期（YYYY-MM-DD），闭区间 |
-| `--app-type` | 旗标 | `string` | 否 | 可选；按 CLI 应用过滤：claudecode/opencode/codex/pi/omp；可选值：claudecode / opencode / codex / pi / omp |
+| `--app-type` | 旗标 | `string` | 否 | 可选；按 CLI 应用过滤：claudecode/opencode/codex/pi；可选值：claudecode / opencode / codex / pi |
 | `--provider` | 旗标 | `string` | 否 | 可选；按提供商名过滤 |
 | `--source` | 旗标 | `string` | 否 | 可选；按数据源过滤（如 session_log），缺省全部 |
 
@@ -973,7 +973,7 @@ codebox-agent usage models [--start-date <startDate>] [--end-date <endDate>] [--
 |---|---|---|---|---|
 | `--start-date` | 旗标 | `string` | 否 | 可选；UTC 日期（YYYY-MM-DD），闭区间，与 endDate 配对使用 |
 | `--end-date` | 旗标 | `string` | 否 | 可选；UTC 日期（YYYY-MM-DD），闭区间 |
-| `--app-type` | 旗标 | `string` | 否 | 可选；按 CLI 应用过滤：claudecode/opencode/codex/pi/omp；可选值：claudecode / opencode / codex / pi / omp |
+| `--app-type` | 旗标 | `string` | 否 | 可选；按 CLI 应用过滤：claudecode/opencode/codex/pi；可选值：claudecode / opencode / codex / pi |
 | `--provider` | 旗标 | `string` | 否 | 可选；按提供商名过滤 |
 | `--source` | 旗标 | `string` | 否 | 可选；按数据源过滤（如 session_log），缺省全部 |
 
@@ -1002,7 +1002,7 @@ codebox-agent usage providers [--start-date <startDate>] [--end-date <endDate>] 
 |---|---|---|---|---|
 | `--start-date` | 旗标 | `string` | 否 | 可选；UTC 日期（YYYY-MM-DD），闭区间，与 endDate 配对使用 |
 | `--end-date` | 旗标 | `string` | 否 | 可选；UTC 日期（YYYY-MM-DD），闭区间 |
-| `--app-type` | 旗标 | `string` | 否 | 可选；按 CLI 应用过滤：claudecode/opencode/codex/pi/omp；可选值：claudecode / opencode / codex / pi / omp |
+| `--app-type` | 旗标 | `string` | 否 | 可选；按 CLI 应用过滤：claudecode/opencode/codex/pi；可选值：claudecode / opencode / codex / pi |
 | `--provider` | 旗标 | `string` | 否 | 可选；按提供商名过滤 |
 | `--source` | 旗标 | `string` | 否 | 可选；按数据源过滤（如 session_log），缺省全部 |
 
@@ -1031,7 +1031,7 @@ codebox-agent usage requests [--model <model>] [--page <page>] [--page-size <pag
 | `--page-size` | 旗标 | `int` | 否 | 每页条数，缺省 50，上限 500；默认 50 |
 | `--start-date` | 旗标 | `string` | 否 | 可选；UTC 日期（YYYY-MM-DD），闭区间，与 endDate 配对使用 |
 | `--end-date` | 旗标 | `string` | 否 | 可选；UTC 日期（YYYY-MM-DD），闭区间 |
-| `--app-type` | 旗标 | `string` | 否 | 可选；按 CLI 应用过滤：claudecode/opencode/codex/pi/omp；可选值：claudecode / opencode / codex / pi / omp |
+| `--app-type` | 旗标 | `string` | 否 | 可选；按 CLI 应用过滤：claudecode/opencode/codex/pi；可选值：claudecode / opencode / codex / pi |
 | `--provider` | 旗标 | `string` | 否 | 可选；按提供商名过滤 |
 | `--source` | 旗标 | `string` | 否 | 可选；按数据源过滤（如 session_log），缺省全部 |
 
@@ -1060,7 +1060,7 @@ codebox-agent usage summary [--start-date <startDate>] [--end-date <endDate>] [-
 |---|---|---|---|---|
 | `--start-date` | 旗标 | `string` | 否 | 可选；UTC 日期（YYYY-MM-DD），闭区间，与 endDate 配对使用 |
 | `--end-date` | 旗标 | `string` | 否 | 可选；UTC 日期（YYYY-MM-DD），闭区间 |
-| `--app-type` | 旗标 | `string` | 否 | 可选；按 CLI 应用过滤：claudecode/opencode/codex/pi/omp；可选值：claudecode / opencode / codex / pi / omp |
+| `--app-type` | 旗标 | `string` | 否 | 可选；按 CLI 应用过滤：claudecode/opencode/codex/pi；可选值：claudecode / opencode / codex / pi |
 | `--provider` | 旗标 | `string` | 否 | 可选；按提供商名过滤 |
 | `--source` | 旗标 | `string` | 否 | 可选；按数据源过滤（如 session_log），缺省全部 |
 
@@ -1136,7 +1136,7 @@ codebox-agent plugin disable <app> <id>
 
 | 参数 | 形态 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
-| `app` | 位置 | `string` | 是 | 插件引擎：claudecode\|codex\|opencode\|pi\|omp；可选值：claudecode / codex / opencode / pi / omp |
+| `app` | 位置 | `string` | 是 | 插件引擎：claudecode\|codex\|opencode\|pi；可选值：claudecode / codex / opencode / pi |
 | `id` | 位置 | `string` | 是 | 插件标识（同 plugin enable） |
 
 风险：`mutate`（修改配置/状态，可逆）。
@@ -1161,8 +1161,8 @@ codebox-agent plugin enable <app> <id>
 
 | 参数 | 形态 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
-| `app` | 位置 | `string` | 是 | 插件引擎：claudecode\|codex\|opencode\|pi\|omp；可选值：claudecode / codex / opencode / pi / omp |
-| `id` | 位置 | `string` | 是 | claudecode/codex 为 name@marketplace；Pi 为包源；OMP 为包名或 pluginId |
+| `app` | 位置 | `string` | 是 | 插件引擎：claudecode\|codex\|opencode\|pi；可选值：claudecode / codex / opencode / pi |
+| `id` | 位置 | `string` | 是 | claudecode/codex 为 name@marketplace；Pi 为包源 |
 
 风险：`mutate`（修改配置/状态，可逆）。
 
@@ -1186,8 +1186,8 @@ codebox-agent plugin install <app> <name> [--target <target>]
 
 | 参数 | 形态 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
-| `app` | 位置 | `string` | 是 | 插件引擎：claudecode\|codex\|opencode\|pi\|omp；可选值：claudecode / codex / opencode / pi / omp |
-| `name` | 位置 | `string` | 是 | 安装标识：claudecode=插件名（用户级安装）；codex=plugin@marketplace；opencode=模块地址 spec；pi=包源（npm:…/git:…/本地路径）；omp=包名或 spec |
+| `app` | 位置 | `string` | 是 | 插件引擎：claudecode\|codex\|opencode\|pi；可选值：claudecode / codex / opencode / pi |
+| `name` | 位置 | `string` | 是 | 安装标识：claudecode=插件名（用户级安装）；codex=plugin@marketplace；opencode=模块地址 spec；pi=包源（npm:…/git:…/本地路径） |
 | `--target` | 旗标 | `string` | 否 | 仅 Pi 支持；省略时沿用本机操作；可选值：windows / wsl / both |
 
 风险：`exec`（启动进程/写入会话/安装软件）；确认值 `INSTALL`——执行需 `--yes`。
@@ -1217,11 +1217,11 @@ codebox-agent plugin list [--app <app>]
 
 | 参数 | 形态 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
-| `--app` | 旗标 | `string` | 否 | 插件引擎：claudecode\|codex\|opencode\|pi\|omp（省略则聚合全部引擎，失败引擎记入 errors 字段）；可选值：claudecode / codex / opencode / pi / omp |
+| `--app` | 旗标 | `string` | 否 | 插件引擎：claudecode\|codex\|opencode\|pi（省略则聚合全部引擎，失败引擎记入 errors 字段）；可选值：claudecode / codex / opencode / pi |
 
 风险：`read`（只读）。
 
-统一字段：app/id/name/version/enabled/description/scope/source/installPath。source 按引擎取值：claudecode/codex=市场名、opencode=模块 spec、pi=包源字符串（npm:/git:/本地路径）、omp=类别（npm/marketplace）。
+统一字段：app/id/name/version/enabled/description/scope/source/installPath。source 按引擎取值：claudecode/codex=市场名、opencode=模块 spec、pi=包源字符串（npm:/git:/本地路径）。
 
 示例：
 
@@ -1315,8 +1315,8 @@ codebox-agent plugin uninstall <app> <id> [--target <target>]
 
 | 参数 | 形态 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
-| `app` | 位置 | `string` | 是 | 插件引擎：claudecode\|codex\|opencode\|pi\|omp；可选值：claudecode / codex / opencode / pi / omp |
-| `id` | 位置 | `string` | 是 | 卸载标识：claudecode/codex=plugin@marketplace；opencode=模块 spec；pi=包源字符串；omp=插件名 |
+| `app` | 位置 | `string` | 是 | 插件引擎：claudecode\|codex\|opencode\|pi；可选值：claudecode / codex / opencode / pi |
+| `id` | 位置 | `string` | 是 | 卸载标识：claudecode/codex=plugin@marketplace；opencode=模块 spec；pi=包源字符串 |
 | `--target` | 旗标 | `string` | 否 | 仅 Pi 支持；省略时沿用本机操作；可选值：windows / wsl / both |
 
 风险：`destructive`（删除/清空，不可逆）；确认值 `UNINSTALL`——执行需 `--yes`。

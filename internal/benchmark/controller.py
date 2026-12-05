@@ -413,6 +413,10 @@ def detect_amagi(windows_candidates):
     return None
 
 
+BENCH_AGENTS = {"pi", "amagi", "claude-code", "codex", "opencode", "antigravity-cli"}
+WIRE_FORMATS = {"openai-completions": "openai_chat_completions", "anthropic-messages": "anthropic_messages", "openai-responses": "openai_responses"}
+
+
 def prepare(plan, conn, adapter, controller):
     folder = run_dir(plan["id"])
     agents = {
@@ -421,6 +425,18 @@ def prepare(plan, conn, adapter, controller):
         "pi": ["pi"],
         "amagi": ["amagi"],
     }.get(plan["mode"])
+    if plan["mode"] == "compare" and plan.get("agents") is not None:
+        agents = plan["agents"]
+        if len(agents) < 2 or len(set(agents)) != len(agents) or not set(agents) <= BENCH_AGENTS:
+            raise ValueError("请选择至少两个不同的受支持 Harness")
+    plan["agents"] = agents
+    agent_presets = plan.get("agentPresets") or {}
+    if agents and not set(agent_presets).issubset(agents):
+        raise ValueError("预设包含未选择的 Harness")
+    peers = conn.get("peers") or {}
+    connections = {agent: {key: peers.get(agent, conn).get(key) for key in ("model", "endpoint", "effort", "format")}
+                   for agent in agents or [] if agent != "oracle"}
+    plan["connections"] = connections
     rev = plan["revision"]
     tasks = plan["tasks"]
     if not re.fullmatch("[a-f0-9]{40}", rev):
@@ -444,6 +460,7 @@ def prepare(plan, conn, adapter, controller):
         if previous:
             keys = (
                 "mode",
+                "agents",
                 "revision",
                 "tasks",
                 "attempts",
@@ -451,7 +468,7 @@ def prepare(plan, conn, adapter, controller):
                 "preset",
                 "source",
             )
-            if any(previous.get(k) != plan.get(k) for k in keys):
+            if any(previous.get(k) != plan.get(k) for k in keys) or (previous.get("agentPresets") or {}) != agent_presets:
                 raise ValueError("请求标识已用于另一项评测")
             return folder.name
         version = active_version()
@@ -459,6 +476,7 @@ def prepare(plan, conn, adapter, controller):
             old = read(run_dir(plan["replay"]) / "plan.json", {})
             fields = (
                 "mode",
+                "agents",
                 "revision",
                 "tasks",
                 "attempts",
@@ -467,7 +485,7 @@ def prepare(plan, conn, adapter, controller):
                 "source",
                 "commit",
             )
-            if any(old.get(k) != plan.get(k) for k in fields) or any(
+            if (old.get("agentPresets") or {}) != agent_presets or old.get("connections", connections) != connections or any(old.get(k) != plan.get(k) for k in fields) or any(
                 old.get(k) != conn.get(k)
                 for k in ("model", "endpoint", "effort", "format")
             ):
@@ -475,6 +493,14 @@ def prepare(plan, conn, adapter, controller):
             version = old["harbor"]
         elif agents == ["oracle"]:
             version = read(ROOT / "candidate.json", {}).get("version", version)
+        if "claude-code" in agents and connections["claude-code"]["format"] != "anthropic-messages":
+            raise ValueError("Claude Code 需要 Anthropic Messages 预设")
+        if "codex" in agents and connections["codex"]["format"] != "openai-responses":
+            raise ValueError("Codex 需要 OpenAI Responses 预设")
+        if "antigravity-cli" in agents and connections["antigravity-cli"]["format"] != "openai-completions":
+            raise ValueError("agy 网关需要 OpenAI Chat Completions 预设")
+        if "opencode" in agents and connections["opencode"]["format"] == "openai-responses":
+            raise ValueError("OpenCode 需要 OpenAI Chat Completions 或 Anthropic Messages 预设")
         preflight(version)
         folder.mkdir()
         try:
@@ -570,6 +596,12 @@ def status(folder):
             return dict(status="interrupted")
         if (folder / "stop").exists():
             return dict(status="stopping")
+    if result["status"] == "completed":
+        stats = [(read(p, {}) or {}).get("stats") or {} for p in (folder / "jobs").glob("*/result.json")]
+        errors = sum(s.get("n_errored_trials", 0) for s in stats)
+        if errors:
+            completed = sum(s.get("n_completed_trials", 0) for s in stats)
+            return dict(result, status="failed" if errors >= completed else "partial")
     return result
 
 
@@ -603,6 +635,64 @@ class ProgressPlugin:
         pass
 
 
+def pull_base_image(image, folder):
+    with tempfile.TemporaryFile() as log, subprocess.Popen(
+        ["docker", "pull", image], stdout=log, stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
+    ) as process:
+        deadline = time.monotonic() + 300
+        try:
+            while process.poll() is None:
+                if (folder / "stop").exists():
+                    return
+                if time.monotonic() >= deadline:
+                    raise ValueError("拉取镜像超时")
+                time.sleep(0.5)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+        if process.returncode:
+            log.seek(max(0, log.tell() - 1400))
+            raise ValueError(log.read().decode(errors="replace").strip())
+
+
+def warm_base_images(data, tasks, folder):
+    # Only prefetch digest-pinned FROM references from the selected official tasks.
+    images = set()
+    for task in tasks:
+        for dockerfile in (data / task / "environment").rglob("Dockerfile"):
+            images.update(re.findall(r"(?im)^FROM\s+(?:--platform=\S+\s+)?([\w./:-]+@sha256:[a-f0-9]{64})\b", dockerfile.read_text()))
+    for image in sorted(images):
+        if (folder / "stop").exists():
+            return
+        try:
+            output("docker", "image", "inspect", "--format", "{{.Id}}", image, timeout=10)
+        except ValueError:
+            save(folder / "state.json", dict(status="starting", message="拉取题目基础镜像 " + image))
+            for attempt in range(2):
+                try:
+                    pull_base_image(image, folder)
+                    break
+                except ValueError as exc:
+                    if (folder / "stop").exists():
+                        return
+                    if attempt:
+                        raise ValueError(f"无法拉取题目镜像 {image}。请检查 Docker Desktop 的代理和镜像仓库连接。{exc}") from exc
+        if (folder / "stop").exists():
+            return
+        # BuildKit looks up the tag as well as the digest when resolving a
+        # pinned FROM offline. A digest-only pull can leave the tag absent.
+        tag = image.split("@", 1)[0]
+        if ":" in tag.rsplit("/", 1)[-1]:
+            with lock(ROOT / "base-image-tags.lock"):
+                try:
+                    output("docker", "image", "inspect", "--format", "{{.Id}}", tag, timeout=10)
+                except ValueError:
+                    output("docker", "image", "tag", image, tag, timeout=10)
+
+
+
 def execute(folder, plan, conn):
     release = read(folder / "dataset-lock.json")
     data = folder / "dataset"
@@ -616,9 +706,9 @@ def execute(folder, plan, conn):
         )
         with lock(ROOT / (plan["revision"] + ".cache.lock")):
             release_task(plan["revision"], task, release, data)
+    warm_base_images(data, plan["tasks"], folder)
     env = dict(os.environ, PYTHONPATH=str(folder), NO_COLOR="1")
-    if conn.get("key"):
-        env["CODEBOX_MODEL_KEY"] = conn["key"]
+    default_connection = conn
     save(folder / "state.json", dict(status="running"))
     for attempt in range(1, plan["attempts"] + 1):
         for agent in plan["agents"]:
@@ -646,26 +736,28 @@ def execute(folder, plan, conn):
                 "-a",
                 "amagi_agent:AmagiPi" if agent == "amagi" else agent,
             ]
+            conn = (default_connection.get("peers") or {}).get(agent, default_connection)
+            job_env = env.copy()
+            if conn.get("key"):
+                job_env["CODEBOX_MODEL_KEY"] = conn["key"]
             if agent != "oracle":
                 args.extend(
                     [
                         "-m",
                         conn["model"],
-                        "--ak",
-                        "version=" + plan["pi"],
                         "--api-key-name",
                         "CODEBOX_MODEL_KEY",
                     ]
                 )
+                if agent in ("pi", "amagi"):
+                    args.extend(["--ak", "version=" + plan["pi"]])
+                if agent == "antigravity-cli":
+                    job_env.update(AGY_LLM_GATEWAY_URL=conn.get("endpoint") or "https://api.openai.com/v1",
+                                   AGY_LLM_GATEWAY_WIRE_PROTOCOL="openai")
                 if conn.get("endpoint"):
-                    args.extend(
-                        [
-                            "--base-url",
-                            conn["endpoint"],
-                            "--ak",
-                            "model_api=" + conn["format"],
-                        ]
-                    )
+                    args.extend(["--base-url", conn["endpoint"]])
+                if conn.get("format"):
+                    args.extend(["--api-format", WIRE_FORMATS[conn["format"]]])
                 if conn.get("effort"):
                     args.extend(["--effort", conn["effort"]])
             with (folder / (job + ".log")).open("w") as log:
@@ -674,7 +766,7 @@ def execute(folder, plan, conn):
                     stdin=subprocess.DEVNULL,
                     stdout=log,
                     stderr=subprocess.STDOUT,
-                    env=env,
+                    env=job_env,
                     start_new_session=True,
                 )
                 stop_time = None
@@ -710,6 +802,11 @@ def execute(folder, plan, conn):
                 ):
                     save(ROOT / "runtime.json", dict(version=candidate))
                     (ROOT / "candidate.json").unlink(missing_ok=True)
+    rows = detail(plan["id"])["rows"]
+    if any(row["error"] for row in rows):
+        return "failed" if all(row["error"] for row in rows) else "partial"
+    if len(rows) != plan["total"] or any(not row["finished"] for row in rows):
+        return "partial" if any(row["finished"] for row in rows) else "failed"
     return "completed"
 
 
@@ -748,7 +845,11 @@ def detail(id_):
                 or Path(str((conf.get("task") or {}).get("path", ""))).name
                 or trial.name
             )
+            if name not in plan.get("tasks", []) and name.rsplit("/", 1)[-1] in plan.get("tasks", []):
+                name = name.rsplit("/", 1)[-1]
             error = result.get("exception_info") or {}
+            message = error.get("exception_message") or ""
+            pull_failed = "failed to resolve source metadata" in message or "load metadata for" in message and "failed to do request" in message
             phase = "已结算" if result.get("finished_at") else "运行中"
             event = read(folder / "phases" / job.name / (trial.name + ".json"), {})
             if not result.get("finished_at") and event:
@@ -774,7 +875,8 @@ def detail(id_):
                     input=usage.get("n_input_tokens"),
                     output=usage.get("n_output_tokens"),
                     reward=(result.get("verifier_result") or {}).get("rewards", {}),
-                    error=error.get("exception_type"),
+                    error=("基础镜像拉取失败" if pull_failed else (error.get("exception_type") or "试跑异常") if error else None),
+                    diagnostic=("请检查 Docker Desktop 访问镜像仓库的网络或代理，然后重跑。" if pull_failed else ""),
                     cost=usage.get("cost_usd"),
                     started=result.get("started_at"),
                     finished=result.get("finished_at"),
@@ -785,9 +887,12 @@ def detail(id_):
                 )
             )
     logs = sorted(folder.glob("*.log"), key=lambda p: p.stat().st_mtime)
+    state = status(folder)
+    if state["status"] == "completed" and any(row["error"] for row in rows):
+        state = dict(state, status="failed" if all(row["error"] for row in rows) else "partial")
     return dict(
         plan=plan,
-        state=status(folder),
+        state=state,
         rows=rows,
         jobs=jobs,
         log=tail(logs[-1]) if logs else "",
@@ -800,7 +905,8 @@ def artifact_text(request):
     job = request["job"]
     trial = request["trial"]
     if (
-        not re.fullmatch(r"(oracle|pi|amagi)-[1-9][0-9]?", job)
+        not re.fullmatch(r"[a-z-]+-[1-9][0-9]?", job)
+        or job.rsplit("-", 1)[0] not in BENCH_AGENTS | {"oracle"}
         or not re.fullmatch(r"[\w.-]+", trial)
         or trial in (".", "..")
     ):

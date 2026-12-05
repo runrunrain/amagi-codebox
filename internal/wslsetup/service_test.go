@@ -11,7 +11,6 @@ func TestNormalizeToolKey(t *testing.T) {
 		"OpenCode":    "opencode",
 		"open-code":   "opencode",
 		"codex":       "codex",
-		"OMP":         "omp", // lowercase passthrough covers Oh My Pi
 		"unknown":     "unknown",
 	}
 	for in, want := range cases {
@@ -29,8 +28,6 @@ func TestPackageForTool(t *testing.T) {
 		"codex":       "@openai/codex",
 		"pi":          "@earendil-works/pi-coding-agent",
 		"Pi":          "@earendil-works/pi-coding-agent",
-		"omp":         "@oh-my-pi/pi-coding-agent",
-		"OMP":         "@oh-my-pi/pi-coding-agent",
 	}
 	for in, want := range cases {
 		got, ok := packageForTool(in)
@@ -43,13 +40,12 @@ func TestPackageForTool(t *testing.T) {
 	}
 }
 
-// TestAllFiveCLIsMapped pins the五 CLI coverage requirement: every key in the
-// canonical order resolves to a distinct npm package, and omp (the historical
+// TestAllManagedCLIsMapped pins the五 CLI coverage requirement: every key in the
 // B7 exclusion, superseded by the Windows/WSL unified-management requirement)
 // is present.
-func TestAllFiveCLIsMapped(t *testing.T) {
-	if len(cliToolOrder) != 5 {
-		t.Fatalf("cliToolOrder has %d entries, want 5", len(cliToolOrder))
+func TestAllManagedCLIsMapped(t *testing.T) {
+	if len(cliToolOrder) != 4 {
+		t.Fatalf("cliToolOrder has %d entries, want 4", len(cliToolOrder))
 	}
 	seen := map[string]bool{}
 	for _, key := range cliToolOrder {
@@ -61,9 +57,6 @@ func TestAllFiveCLIsMapped(t *testing.T) {
 			t.Errorf("duplicate npm package %q across CLI keys", pkg)
 		}
 		seen[pkg] = true
-	}
-	if _, ok := packageForTool("omp"); !ok {
-		t.Error("omp must be installable into WSL (five-CLI coverage)")
 	}
 }
 

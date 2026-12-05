@@ -258,26 +258,6 @@ export function GetMergedTerminalPresets(arg1) {
   return window['go']['main']['App']['GetMergedTerminalPresets'](arg1);
 }
 
-export function GetOmpConfig() {
-  return window['go']['main']['App']['GetOmpConfig']();
-}
-
-export function GetOmpConfigPath() {
-  return window['go']['main']['App']['GetOmpConfigPath']();
-}
-
-export function GetOmpModelCatalog() {
-  return window['go']['main']['App']['GetOmpModelCatalog']();
-}
-
-export function GetOmpModelsConfig() {
-  return window['go']['main']['App']['GetOmpModelsConfig']();
-}
-
-export function GetOmpModelsConfigPath() {
-  return window['go']['main']['App']['GetOmpModelsConfigPath']();
-}
-
 export function GetOpenCodeConfig() {
   return window['go']['main']['App']['GetOpenCodeConfig']();
 }
@@ -498,12 +478,12 @@ export function KeepWSLCliResourceLocal(arg1, arg2) {
   return window['go']['main']['App']['KeepWSLCliResourceLocal'](arg1, arg2);
 }
 
-export function LaunchCodexSession(arg1, arg2, arg3, arg4, arg5) {
-  return window['go']['main']['App']['LaunchCodexSession'](arg1, arg2, arg3, arg4, arg5);
+export function LaunchAgySession(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['LaunchAgySession'](arg1, arg2, arg3, arg4, arg5);
 }
 
-export function LaunchOmpSession(arg1, arg2, arg3, arg4, arg5) {
-  return window['go']['main']['App']['LaunchOmpSession'](arg1, arg2, arg3, arg4, arg5);
+export function LaunchCodexSession(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['LaunchCodexSession'](arg1, arg2, arg3, arg4, arg5);
 }
 
 export function LaunchOpenCode(arg1, arg2, arg3, arg4, arg5) {
@@ -840,14 +820,6 @@ export function SaveClipboardImage(arg1) {
 
 export function SaveEnvVarsJSON(arg1) {
   return window['go']['main']['App']['SaveEnvVarsJSON'](arg1);
-}
-
-export function SaveOmpConfig(arg1) {
-  return window['go']['main']['App']['SaveOmpConfig'](arg1);
-}
-
-export function SaveOmpModelsConfig(arg1) {
-  return window['go']['main']['App']['SaveOmpModelsConfig'](arg1);
 }
 
 export function SaveOpenCodeConfig(arg1) {

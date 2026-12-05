@@ -194,7 +194,7 @@ func (s *Service) runInstallWSLSearchTools() (*FixActionResult, error) {
 // ---------------------------------------------------------------------------
 
 // runUninstallTool accepts an uninstall_tool fix action for opencode/codex/
-// pi/omp and starts it on the shared async operation slot. Per the shared
+// pi and starts it on the shared async operation slot. Per the shared
 // operation contract, FixActionResult.Success only means the operation was
 // ACCEPTED; the terminal outcome (kind=uninstall, succeeded/failed/timeout)
 // must be read from the operation snapshot. Claude Code keeps its dedicated

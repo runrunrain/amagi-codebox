@@ -7,7 +7,7 @@
 3. 点击「添加预设」，填写名称、登录来源、Pi 原生模型 ID 和思考等级，可选填上下文窗口与输出上限；支持图片的模型可开启「视觉能力 → 识图」。没有模型提示时可手动输入。点击已有预设行进入编辑，删除需确认。
 4. 用「刷新登录状态」重新发现登录。退出登录后，原来保存的预设仍可编辑或删除，但只有检测到来源登录后，才可在 **会话设置 → Pi** 中选用。名称与登录来源创建后不可改，以保留已有会话的预设引用。
 
-登录类型不能用于 Claude Code、Codex、OpenCode 或 OMP。它不会出现在这些 CLI 的提供商/预设选择中，后端也拒绝将登录引用用于其它 CLI。普通同名 API 服务商仍独立存在。
+登录类型不能用于 Claude Code、Codex、OpenCode。它不会出现在这些 CLI 的提供商/预设选择中，后端也拒绝将登录引用用于其它 CLI。普通同名 API 服务商仍独立存在。
 
 ## 命名空间与解析（R1）
 
@@ -55,7 +55,7 @@
 
 ## 回归与交互复核
 
-Go 用临时 HOME/合成认证 fixture 覆盖发现、隔离、持久化、重启、参数、退出登录、R1 命名空间共存、R2 canonical 钉定、R3 shell 重锚与 WSL 共享根分叉（计划不携带 distro 供给 effect、`PI_CODING_AGENT_DIR` 钉定 + `/p` 翻译、载荷只剩 `env -u` 凭据键重锚）。macOS 的 `TestPiLoginDesktopRealPTY` 经真实桌面入口、生产 CLI resolver、真实 PTY 启动临时 Pi 可执行 fixture；`TestPiLoginDesktopRealShellStartupReAnchor` 用真实 zsh startup（`.zshenv` 重导出 agent root 与凭据）+ 自定义 HOME 双重对抗验证最终进程环境。不访问真实账号或提供商网络。Windows 真机：`AMAGI_WSL_E2E=1` 下 `internal/pty` 的 `~/` 工作目录真实 ConPTY 启动冒烟（B4）与 `internal/launcher` 的 WSL 侧 omp/opencode 配置写入幂等实证（快照恢复）。
+Go 用临时 HOME/合成认证 fixture 覆盖发现、隔离、持久化、重启、参数、退出登录、R1 命名空间共存、R2 canonical 钉定、R3 shell 重锚与 WSL 共享根分叉（计划不携带 distro 供给 effect、`PI_CODING_AGENT_DIR` 钉定 + `/p` 翻译、载荷只剩 `env -u` 凭据键重锚）。macOS 的 `TestPiLoginDesktopRealPTY` 经真实桌面入口、生产 CLI resolver、真实 PTY 启动临时 Pi 可执行 fixture；`TestPiLoginDesktopRealShellStartupReAnchor` 用真实 zsh startup（`.zshenv` 重导出 agent root 与凭据）+ 自定义 HOME 双重对抗验证最终进程环境。不访问真实账号或提供商网络。Windows 真机：`AMAGI_WSL_E2E=1` 下 `internal/pty` 的 `~/` 工作目录真实 ConPTY 启动冒烟（B4）与 `internal/launcher` 的 WSL 侧 opencode 配置写入幂等实证（快照恢复）。
 
 前端 `piLaunchSelection.test.ts` 覆盖 R4 状态协调（失效保留/错误保留/公共改选不变/显式重选），`useSessionLaunch.piLogin.test.ts` 覆盖启动闸门。
 

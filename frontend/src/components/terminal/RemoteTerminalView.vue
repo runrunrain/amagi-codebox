@@ -292,7 +292,7 @@ onMounted(async () => {
     transport: createRemoteTerminalTransport(props.sessionId),
     canInput,
     encodeShiftEnterAsCsiU:
-      session.value?.cliType === 'pi' || session.value?.cliType === 'omp',
+      session.value?.cliType === 'pi',
     onExit: () => {
       showInfo(`远程会话 ${sessionTitle.value} 已退出`)
       void store.refreshRemoteSessions()

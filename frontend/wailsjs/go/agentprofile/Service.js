@@ -22,6 +22,6 @@ export function ListAgentProfiles() {
   return window['go']['agentprofile']['Service']['ListAgentProfiles']();
 }
 
-export function SaveAgentProfile(arg1, arg2, arg3) {
-  return window['go']['agentprofile']['Service']['SaveAgentProfile'](arg1, arg2, arg3);
+export function SaveAgentProfile(arg1, arg2) {
+  return window['go']['agentprofile']['Service']['SaveAgentProfile'](arg1, arg2);
 }

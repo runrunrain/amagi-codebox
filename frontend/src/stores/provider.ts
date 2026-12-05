@@ -32,9 +32,9 @@ type MergedTerminalPreset = config.MergedTerminalPreset;
 export type ProviderFilter = 'all' | 'anthropic' | 'openai' | 'login';
 
 /** 预设域：公共协议格式、Pi 登录预设与各 CLI 独立配置。 */
-export type PresetEngine = 'anthropic' | 'openai' | 'pi-login' | 'opencode' | 'pi' | 'omp';
+export type PresetEngine = 'anthropic' | 'openai' | 'pi-login' | 'opencode' | 'pi';
 
-/** engine -> wailsjs terminalType 映射（opencode/pi/omp 走各自配置文件，不调 merged） */
+/** engine -> wailsjs terminalType 映射（opencode/pi 走各自配置文件，不调 merged） */
 const ENGINE_TO_TERMINAL_TYPE: Partial<Record<PresetEngine, string>> = {
   anthropic: 'anthropic',
   openai: 'openai',
@@ -96,7 +96,6 @@ export const useProviderStore = defineStore('provider', () => {
     'pi-login': false,
     opencode: false,
     pi: false,
-    omp: false,
   });
   const presetLoadError = ref<string>('');
 
@@ -252,8 +251,8 @@ export const useProviderStore = defineStore('provider', () => {
    */
   async function loadPresets(engine: PresetEngine, force = false) {
     if (!force && presetLoaded.value[engine]) return;
-    // Pi/OMP 独立配置与 Pi 登录预设由各自面板加载，不走公共 merged presets。
-    if (engine === 'pi' || engine === 'omp' || engine === 'pi-login') {
+    // Pi 独立配置与 Pi 登录预设由各自面板加载，不走公共 merged presets。
+    if (engine === 'pi' || engine === 'pi-login') {
       presetLoaded.value = { ...presetLoaded.value, [engine]: true };
       return;
     }

@@ -625,7 +625,7 @@ func (h *agentCLIHost) handleProviderSave(ctx context.Context, args spec.Args) (
 		return nil, werr
 	}
 	if err := a.syncProvidersToHarnesses(); err != nil {
-		return nil, spec.Errorf(spec.ErrInternal, "提供商配置已保存，但同步 OpenCode/Pi/OMP 配置失败: %s", err.Error())
+		return nil, spec.Errorf(spec.ErrInternal, "提供商配置已保存，但同步 OpenCode/Pi 配置失败: %s", err.Error())
 	}
 	a.Log.Info("app", "agent-CLI 保存提供商配置", name)
 	saved, err := h.providerGetView(name)
@@ -715,7 +715,7 @@ func (h *agentCLIHost) handleProviderKeySet(ctx context.Context, args spec.Args)
 	}
 	// 与 SaveProviderFromJSON 同步语义：密钥落库后同步 harness 配置。
 	if err := a.syncProvidersToHarnesses(); err != nil {
-		return nil, spec.Errorf(spec.ErrInternal, "密钥已保存，但同步 OpenCode/Pi/OMP 提供商配置失败: %s", err.Error())
+		return nil, spec.Errorf(spec.ErrInternal, "密钥已保存，但同步 OpenCode/Pi 提供商配置失败: %s", err.Error())
 	}
 	return map[string]any{
 		"name": name,
@@ -870,7 +870,7 @@ func (h *agentCLIHost) handlePresetList(ctx context.Context, args spec.Args) (an
 	t := strings.TrimSpace(args.String("type"))
 	canonical, ok := config.CanonicalTerminalPresetType(t)
 	if t == "" || !ok {
-		return nil, agentCLIArgErrf("type 必须是 claude_code/opencode/codex/pi/omp/anthropic/openai 之一")
+		return nil, agentCLIArgErrf("type 必须是 claude_code/opencode/codex/pi/anthropic/openai 之一")
 	}
 	merged, err := a.GetMergedTerminalPresets(t)
 	if err != nil {
@@ -1078,7 +1078,7 @@ func (h *agentCLIHost) handleSettingsSet(ctx context.Context, args spec.Args) (a
 }
 
 // setAgentCLISettingValue 按白名单更新允许修改的设置项（含 dashboard.*、
-// pi/omp 面板键及 terminal.scrollback / mobilewebroot），并排除
+// pi 面板键及 terminal.scrollback / mobilewebroot），并排除
 // remoteport/githubtoken 等 remote*/cli*/token 禁改面。
 func setAgentCLISettingValue(a *App, normalizedKey, value string) error {
 	svc := a.Settings
@@ -1124,11 +1124,11 @@ func setAgentCLISettingValue(a *App, normalizedKey, value string) error {
 	case "dashboard.pishell":
 		dashboard.PiShell = value
 		return svc.SetDashboardDefaults(dashboard)
-	case "dashboard.ompmode":
-		dashboard.OmpMode = value
+	case "dashboard.agymode":
+		dashboard.AgyMode = value
 		return svc.SetDashboardDefaults(dashboard)
-	case "dashboard.ompshell":
-		dashboard.OmpShell = value
+	case "dashboard.agyshell":
+		dashboard.AgyShell = value
 		return svc.SetDashboardDefaults(dashboard)
 	case "terminal.scrollback":
 		parsed, err := strconv.Atoi(value)

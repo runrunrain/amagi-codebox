@@ -57,7 +57,6 @@ API key 不写入 `models.json`（该文件只保存 provider/preset 配置）�
 
 写入 AI CLI 的 agent 根（其中含注入的 API key）遵循统一范式：
 - 目录 `0700`、文件 `0600`，临时文件 + rename 原子写入。
-- 实现落点：`internal/launcher/pi_config.go`（`~/.pi/agent/models.json`，注释明确「agentDir 以 0700 创建，models.json 以 0600 写入」）、`internal/launcher/omp_config.go` + `internal/ompconfig/service.go`（`writePrivateFile` 0600，`~/.omp/agent/models.yml`）。
 - 视觉导出文件同样 tmp+rename 原子写、0600（见上表）。
 
 ## 远程控制认证与设备管理
@@ -71,7 +70,7 @@ API key 不写入 `models.json`（该文件只保存 provider/preset 配置）�
   - `localSession`（cookie `amagi_codebox_local_session`）：本机会话，TTL 12 小时，上限 64。
 - **设备配对**：配对面（`PairingPolicy`，`device.go`）使用大写 RFC4648 Base32 无 padding 配对码；配对窗口信息只在桌面端创建时返回一次。
 - **设备凭证存储**：`devices.json` 是设备/凭证的**快照投影**（snapshot projection）；撤销的唯一事实源是 append-only 台账 `devices.revocations.wal`（`revocation_ledger.go`，domain 分隔 `amagi-codebox/revocation-ledger/v1`，prepare+commit 两行式追加，启动时校验序列与尾部分类）。撤销设备即向 WAL 追加 tombstone，重启后由台账重建快照，另有 `device-store-backups/` 备份目录。
-- **环回地址门控**：敏感端点（如 `POST /api/sessions/launch-omp`）经 `requireLoopbackPeer` 限定对端为 loopback。
+- **环回地址门控**：敏感端点（如 `POST /api/sessions/launch-agy`）经 `requireLoopbackPeer` 限定对端为 loopback。
 
 运营建议：
 - 远程控制默认应仅在可信网络开启；token 定期轮转（轮转接口见 `user/remote-mobile.md`）。

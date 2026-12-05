@@ -89,7 +89,7 @@ func (a *App) resolveEmbeddedLaunchSpec(appType session.AppType, mode string, sh
 	// distro 内时，剥离「将经 WSLENV 转发、值为 Windows 盘符路径」的变量（五前缀
 	// + 精确键 + envvars.json 自定义键），必须在 Resolve 内 appendWSLENVForwarding
 	// 拼清单之前完成；剥离结果记 WARN 保持可观测。此处是全部内嵌启动（五 CLI）
-	// 的单一漏斗，pi/omp 原地各一份的旧剥离已并入。P4-A2：显式标记 allowPathValue
+	// 的单一漏斗，pi 原地各一份的旧剥离已并入。P4-A2：显式标记 allowPathValue
 	// 的键豁免剥离，改由转发侧加 /p 路径翻译标志；豁免键记 INFO 保持可观测。
 	// 门条件经 launchTargetsWSLFn（launch_workdir.go）：与 planner.resolveLaunch
 	// 共用同一谓词/接缝，两入口判定永不分叉。
@@ -917,7 +917,7 @@ func (a *App) LaunchCodexSession(modelName string, providerID string, mode strin
 	}
 	if providerID != "" {
 		// v1.3.13 重构时此处 Lock 后从未 Unlock（且持锁提前 return），一次
-		// Codex 启动即永久持有 providerSyncMu，后续 Pi/OMP 启动与配置保存
+		// Codex 启动即永久持有 providerSyncMu，后续 Pi 启动与配置保存
 		// 全部死锁。改为闭包 + defer 确保所有路径（含校验失败提前返回）解锁。
 		if err := func() error {
 			a.providerSyncMu.Lock()
@@ -1127,7 +1127,7 @@ func (a *App) LaunchPiSession(modelName string, providerID string, mode string, 
 	// modelName 可能是 terminal_preset 的 stable key（形如 "provider/presetName"）。
 	// 回退语义：先查 openai 桶（pi 原生桶，撞名优先），miss 后仅当 anthropic 桶
 	// 预设带 HarnessSync 标记（opt-in）才命中；unmarked anthropic 预设不解析。
-	tpProvider, tp, tpErr := a.Config.ResolvePiOmpTerminalPreset(modelName)
+	tpProvider, tp, tpErr := a.Config.ResolvePiTerminalPreset(modelName)
 	tpFound := loginPreset == nil && tpErr == nil && tp != nil
 	// presetParams 收集命中的预设参数（contextWindow/thinking/effort/maxTokens），
 	// 供后续写入 pi models.json 的 model 配置与解析 --thinking 级别。
@@ -1246,7 +1246,7 @@ func (a *App) LaunchPiSession(modelName string, providerID string, mode string, 
 	}
 	// WSL 内 pi 共享 Windows agent 根：models.json 直接写 Windows 侧，不向 distro 分发。
 	if loginPreset == nil && providerID != "" {
-		// 与 LaunchCodexSession/LaunchOmpSession 对称：models.json 写入与后台
+		// 与 LaunchCodexSession/LaunchAgySession 对称：models.json 写入与后台
 		// provider sync（syncProvidersToHarnessesLocked）互斥，防止并发改写。
 		// 锁纪律（S1 diting F1）：临界区整体收进 writePiProviderModelsAtLaunch
 		//（内部 defer Unlock）——任何 return 路径不再
@@ -1465,58 +1465,15 @@ func (a *App) LaunchPiSession(modelName string, providerID string, mode string, 
 	return sess.ID, nil
 }
 
-// LaunchOmpSession 启动一个新的 Oh My Pi (omp) 会话（完整复刻 LaunchPiSession）。
-//
-// omp 与 pi 同源：同样的 --provider/--model/--thinking CLI 契约、同样的
-// PI_CODING_AGENT_DIR agent 根重定位、同样的会话 JSONL 结构。差异：
-//   - agent 根为 ~/.omp/agent（defaultOmpAgentDir），models.yml 为 YAML 格式；
-//   - 模型选择走 --model provider/model（--provider 为 legacy 仍可用）；
-//   - 插件管理由 internal/ompplugin 服务承载（omp plugin list --json + 写操作
-//     CLI，npm 与 marketplace 双源，接线见 bind_list.go）。
-//
-// 主链路：terminal_presets 桥接（type "omp"）→ 写 ~/.omp/agent/models.yml
-// （BuildOmpModelsConfig + MergeOmpModelsConfig + WriteOmpAgentConfig，成功则
-// Provider=amagi-<name>，失败回退 ompProviderMapping）→ embedded/terminal 双模式。
-func (a *App) LaunchOmpSession(modelName string, providerID string, mode string, workDir string, shellPath string) (string, error) {
-	if err := a.Config.RejectPiLoginLaunchRefs(providerID, modelName); err != nil {
+// LaunchAgySession starts Antigravity CLI using its native login or a CodeBox gateway preset.
+func (a *App) LaunchAgySession(modelName, providerID, mode, workDir, shellPath string) (string, error) {
+	model, envOverrides, err := agyLaunchSettings(a.Config, modelName, providerID, func(id string, p config.Provider) string {
+		key, _ := a.getProviderAPIKey(id, p)
+		return key
+	})
+	if err != nil {
 		return "", err
 	}
-	a.Log.Info("session", "启动 omp 会话请求", fmt.Sprintf("model=%s provider=%s mode=%s workDir=%s shell=%s", modelName, providerID, mode, workDir, shellPath))
-
-	// ---- terminal_presets 桥接 ----
-	// modelName 可能是 terminal_preset 的 stable key（形如 "provider/presetName"）。
-	// 回退语义：先查 openai 桶（omp 原生桶，撞名优先），miss 后仅当 anthropic 桶
-	// 预设带 HarnessSync 标记（opt-in）才命中；unmarked anthropic 预设不解析。
-	tpProvider, tp, tpErr := a.Config.ResolvePiOmpTerminalPreset(modelName)
-	tpFound := tpErr == nil && tp != nil
-	// presetParams 收集命中的预设参数（contextWindow/thinking/effort/maxTokens），
-	// 供后续写入 omp models.yml 的 model 配置与解析 --thinking 级别。
-	var presetParams config.Parameters
-	if tpFound {
-		if tpProvider != "" {
-			providerID = tpProvider
-		}
-		modelName = tp.Model
-		presetParams = tp.Parameters
-		a.Log.Info("session", "omp 命中 terminal_preset", fmt.Sprintf("key=%s provider=%s model=%s", modelName, tpProvider, tp.Model))
-	}
-
-	// ---- legacy provider preset fallback ----
-	// 若未命中新体系，且 providerID 非空，检查是否是旧的 provider.Presets key。
-	if !tpFound && providerID != "" {
-		if provider, pErr := a.Config.GetProvider(providerID); pErr == nil {
-			if preset, ok := provider.Presets[modelName]; ok {
-				resolvedModel := preset.Model
-				if resolvedModel == "" {
-					resolvedModel = provider.DefaultModel
-				}
-				a.Log.Info("session", "omp 命中旧 provider preset", fmt.Sprintf("key=%s presetModel=%s defaultModel=%s -> resolved=%s", modelName, preset.Model, provider.DefaultModel, resolvedModel))
-				modelName = resolvedModel
-				presetParams = preset.Parameters
-			}
-		}
-	}
-
 	// 确定启动模式
 	launchMode := embeddedDefaultLaunchMode(mode)
 	if err := a.validateLaunchMode(string(launchMode)); err != nil {
@@ -1535,48 +1492,8 @@ func (a *App) LaunchOmpSession(modelName string, providerID string, mode string,
 	}
 	workDir = resolvedWorkDir
 
-	// WSL 终端模式判定（与 LaunchPiSession 对称，见其注释）。
-	wslDistro := ""
-	if platform.EmbeddedLaunchTargetsWSL(string(launchMode), shellPath, nil) {
-		wslDistro = platform.DefaultWSLDistro(nil)
-		if wslDistro == "" {
-			a.Log.Warn("omp", "WSL shell 会话但无可用发行版，配置仍写 Windows 侧", "")
-		}
-	}
-
-	launchSettings := ompLaunchSettings{
-		Model: strings.TrimSpace(modelName),
-	}
-
-	// 构建环境变量注入 + omp models.yml 配置写入。
-	//
-	// omp 从标准用户目录 ~/.omp/agent 读取 models.yml 的 providers 配置。
-	// amagi 把当前选中的 provider 翻译成 omp 的一个自定义命名 provider（"amagi-<name>"），
-	// 合并写入 ~/.omp/agent/models.yml。启动时显式移除 PI_CODING_AGENT_DIR，
-	// 避免系统或 CodeBox 自定义环境里的旧值又把 omp 导向独立副本
-	//（实测：PI_CODING_AGENT_DIR 只重定位会话目录，models.yml 始终从默认根读取）。
-	envOverrides := map[string]string{
-		// BuildEnv 约定：空值表示从子进程环境中删除该变量。
-		"PI_CODING_AGENT_DIR": "",
-	}
-	// 与 Pi 会话同理：跳过 omp 启动期网络操作（目录刷新/版本检查），避免网络
-	// 抖动时启动挂起；不影响模型推理。omp 与 pi 同源，读取同名环境变量。
-	if _, explicit := a.EnvVars.Get("PI_OFFLINE"); !explicit {
-		envOverrides["PI_OFFLINE"] = "1"
-	}
-	if providerID != "" {
-		// 临界区整体收进 writeOmpProviderModelsAtLaunch（与 Pi 的
-		// writePiProviderModelsAtLaunch 对称，D5）：WSL 路径构建/写入失败均阻断，
-		// 不静默回退丢自定义 baseURL 的 ompProviderMapping 兜底。
-		var ompWriteErr error
-		launchSettings, ompWriteErr = a.writeOmpProviderModelsAtLaunch(providerID, launchSettings, presetParams, wslDistro, envOverrides)
-		if ompWriteErr != nil {
-			return "", ompWriteErr
-		}
-	}
-
 	// Embedded identity stays hidden until its exact PTY run is active.
-	sess, authorityReservation, err := a.reserveLaunchSession(session.AppTypeOhMyPi, "omp", providerID, launchSettings.Model, launchMode, workDir)
+	sess, authorityReservation, err := a.reserveLaunchSession(session.AppTypeAgy, "agy", providerID, model, launchMode, workDir)
 	if err != nil {
 		return "", err
 	}
@@ -1586,55 +1503,28 @@ func (a *App) LaunchOmpSession(modelName string, providerID string, mode string,
 			a.Sessions.AbortCreate(authorityReservation)
 		}
 	}()
-	a.Log.Info("session", "omp 会话身份已预留", fmt.Sprintf("id=%s provider=%s model=%s mode=%s", sess.ID, launchSettings.Provider, launchSettings.Model, launchMode))
-
-	// 调试日志：输出 envOverrides 注入情况
-	envKeys := make([]string, 0, len(envOverrides))
-	for k := range envOverrides {
-		envKeys = append(envKeys, k)
-	}
-	a.Log.Info("omp", "envOverrides keys", fmt.Sprintf("%v", envKeys))
-
-	// 内嵌终端模式：使用 ConPTY
 	if launchMode == session.ModeEmbedded {
 		// 注入自定义环境变量（自定义 > 系统，再被 envOverrides 覆盖）
 		baseEnv := a.EnvVars.MergeWithSystem()
 		env := launcher.BuildEnv(baseEnv, envOverrides)
-		// 与 LaunchPiSession 对称：Windows 路径值剥离已上移到
-		// resolveEmbeddedLaunchSpec；fd/rg 探测移到会话成功启动后异步执行。
-
-		args := []string{}
-		if launchSettings.Provider != "" {
-			args = append(args, "--provider", launchSettings.Provider)
-		}
-		if launchSettings.Model != "" {
-			args = append(args, "--model", launchSettings.Model)
-		}
-		if launchSettings.Thinking != "" {
-			args = append(args, "--thinking", launchSettings.Thinking)
-		}
-		spec, err := a.resolveEmbeddedLaunchSpec(session.AppTypeOhMyPi, string(launchMode), shellPath, workDir, requestedWorkDir, env, args)
+		args := launcher.AgyArgs(model, envOverrides["AGY_LLM_GATEWAY_URL"] != "")
+		spec, err := a.resolveEmbeddedLaunchSpec(session.AppTypeAgy, string(launchMode), shellPath, workDir, requestedWorkDir, env, args)
 		if err != nil {
 			a.Sessions.MarkFailed(sess.ID, err.Error())
 			return "", err
 		}
 		workDir = spec.WorkDir
 
-		recipe := stableDesktopRecipe(session.AppTypeOhMyPi, workDir, providerID, modelName, launchSettings.Model, shellPath)
+		recipe := stableDesktopRecipe(session.AppTypeAgy, workDir, providerID, modelName, model, shellPath)
 		pid, err := a.launchEmbeddedPTY(authorityReservation, recipe, spec)
 		if err != nil {
 			a.Sessions.MarkFailed(sess.ID, err.Error())
-			a.Log.Error("session", "omp PTY启动失败", fmt.Sprintf("id=%s err=%v", sess.ID, err))
-			return "", fmt.Errorf("start omp pty: %w", err)
+			a.Log.Error("session", "agy PTY启动失败", fmt.Sprintf("id=%s err=%v", sess.ID, err))
+			return "", fmt.Errorf("start agy pty: %w", err)
 		}
 		authorityCommitted = true
 		a.Sessions.SetPID(sess.ID, pid)
-		a.Log.Info("session", "omp PTY进程已启动", fmt.Sprintf("id=%s pid=%d", sess.ID, pid))
-		if wslDistro != "" {
-			// 与 LaunchPiSession 对称：fd/rg 探测只是日志告警，不参与启动决策
-			// ——会话成功启动后异步执行，不占启动关键路径（缓存/单飞语义不变）。
-			go a.warnWSLSearchToolsOnce(wslDistro)
-		}
+		a.Log.Info("session", "agy PTY进程已启动", fmt.Sprintf("id=%s pid=%d", sess.ID, pid))
 
 		go func(id string) {
 			for a.Pty.IsRunning(id) {
@@ -1645,18 +1535,18 @@ func (a *App) LaunchOmpSession(modelName string, providerID string, mode string,
 				}
 			}
 			a.Sessions.MarkExited(id)
-			a.Log.Info("session", "omp PTY进程已退出", "id="+id)
+			a.Log.Info("session", "agy PTY进程已退出", "id="+id)
 		}(sess.ID)
 
 		return sess.ID, nil
 	}
 
 	// 外部终端/VSCode/Zed 模式：使用 Launcher
-	result, err := a.Launcher.LaunchOmp(sess.ID, launchSettings.Provider, launchSettings.Model, launchSettings.Thinking, launchMode, workDir, envOverrides)
+	result, err := a.Launcher.LaunchAgy(sess.ID, model, launchMode, workDir, envOverrides)
 	if err != nil {
 		a.Sessions.MarkFailed(sess.ID, err.Error())
-		a.Log.Error("session", "omp 进程启动失败", fmt.Sprintf("id=%s err=%v", sess.ID, err))
-		return "", fmt.Errorf("launch omp: %w", err)
+		a.Log.Error("session", "agy 进程启动失败", fmt.Sprintf("id=%s err=%v", sess.ID, err))
+		return "", fmt.Errorf("launch agy: %w", err)
 	}
 	externalBindingKey, externalBindingRegistered, err := a.registerExternalProcessEvidence(result)
 	if err != nil {
@@ -1664,7 +1554,7 @@ func (a *App) LaunchOmpSession(modelName string, providerID string, mode string,
 		a.Sessions.MarkFailed(sess.ID, err.Error())
 		return "", err
 	}
-	externalRecipe := stableDesktopRecipe(session.AppTypeOhMyPi, workDir, providerID, modelName, launchSettings.Model, shellPath)
+	externalRecipe := stableDesktopRecipe(session.AppTypeAgy, workDir, providerID, modelName, model, shellPath)
 	if err := a.finalizeExternalAuthority(sess.ID, result, externalBindingKey, externalBindingRegistered, externalRecipe); err != nil {
 		a.compensateExternalProcessEvidence(context.Background(), result, externalBindingKey, externalBindingRegistered)
 		a.Sessions.MarkFailed(sess.ID, err.Error())
@@ -1672,7 +1562,7 @@ func (a *App) LaunchOmpSession(modelName string, providerID string, mode string,
 	}
 
 	a.Sessions.SetPID(sess.ID, result.PID)
-	a.Log.Info("session", "omp 进程已启动", fmt.Sprintf("id=%s pid=%d", sess.ID, result.PID))
+	a.Log.Info("session", "agy 进程已启动", fmt.Sprintf("id=%s pid=%d", sess.ID, result.PID))
 
 	go func(id string) {
 		for a.Launcher.IsRunning(id) {
@@ -1683,7 +1573,7 @@ func (a *App) LaunchOmpSession(modelName string, providerID string, mode string,
 			}
 		}
 		a.Sessions.MarkExited(id)
-		a.Log.Info("session", "omp 进程已退出", "id="+id)
+		a.Log.Info("session", "agy 进程已退出", "id="+id)
 	}(sess.ID)
 
 	return sess.ID, nil
@@ -1694,7 +1584,7 @@ func (a *App) LaunchOmpSession(modelName string, providerID string, mode string,
 // wsl.exe）。
 var wslSearchToolsWarnOnce sync.Once
 
-// warnWSLSearchToolsOnce 在 WSL 模式启动 pi/omp 会话时探测 distro 内的
+// warnWSLSearchToolsOnce 在 WSL 模式启动 pi 会话时探测 distro 内的
 // fd/fdfind 与 ripgrep（PI_OFFLINE=1 下 pi 不会联网自下载，缺失即文件搜索
 // 能力降级）。缺失时打 WARN 给出安装引导；不做 apt 安装（需 sudo，范围外）。
 // 无会话启动期 warning UI 通道，日志 WARN 为本仓库既有可感知手段。
@@ -1715,7 +1605,7 @@ func (a *App) warnWSLSearchToolsOnce(distro string) {
 		missing = append(missing, "ripgrep")
 	}
 	wslSearchToolsWarnOnce.Do(func() {
-		a.Log.Warn("wsl", "WSL 内缺少 fd/ripgrep，pi/omp 的文件搜索能力受限",
+		a.Log.Warn("wsl", "WSL 内缺少 fd/ripgrep，pi 的文件搜索能力受限",
 			fmt.Sprintf("[CodeBox] distro=%s 缺少 %s。可在 WSL 内执行: sudo apt install fd-find ripgrep", distro, strings.Join(missing, "/")))
 	})
 }

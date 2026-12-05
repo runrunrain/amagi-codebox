@@ -854,7 +854,7 @@ export function useTerminalEngine() {
     term.attachCustomKeyEventHandler((ev: KeyboardEvent) => {
       if (ev.type !== 'keydown') return true
 
-      // Pi/OMP negotiate extended keyboard input, but xterm 6 ignores both
+      // Pi negotiate extended keyboard input, but xterm 6 ignores both
       // Kitty keyboard protocol and modifyOtherKeys. Mark the next CR emitted
       // by xterm so the normal onData path can preserve the Shift modifier
       // without sending both the replacement and xterm's original CR.

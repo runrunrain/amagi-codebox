@@ -139,8 +139,8 @@ export function useSessionLaunch() {
     if (dashState.engine === 'pi') {
       return !!(dashState.piProvider && dashState.piModel) && !dashState.piLoginStale
     }
-    if (dashState.engine === 'omp') {
-      return !!(dashState.ompProvider && dashState.ompModel)
+    if (dashState.engine === 'agy') {
+      return !dashState.agyProvider || !!dashState.agyModel
     }
     // OpenCode: "使用全局配置"时 preset 为空（openCodePresetKey），仍可启动
     // 只要有工作目录即可启动（provider 可为空，用全局配置）
@@ -162,12 +162,12 @@ export function useSessionLaunch() {
     const shell = dashState.engine === 'claudecode' ? dashState.claudeShell
       : dashState.engine === 'opencode' ? dashState.openCodeShell
       : dashState.engine === 'pi' ? dashState.piShell
-      : dashState.engine === 'omp' ? dashState.ompShell
+      : dashState.engine === 'agy' ? dashState.agyShell
       : dashState.codexShell
     const custom = dashState.engine === 'claudecode' ? dashState.claudeCustomShellPath
       : dashState.engine === 'opencode' ? dashState.openCodeCustomShellPath
       : dashState.engine === 'pi' ? dashState.piCustomShellPath
-      : dashState.engine === 'omp' ? dashState.ompCustomShellPath
+      : dashState.engine === 'agy' ? dashState.agyCustomShellPath
       : dashState.codexCustomShellPath
 
     if (shell === '') return ''
@@ -273,13 +273,13 @@ export function useSessionLaunch() {
           workDir: dashState.workDir,
           shellPath: dashState.piMode === 'embedded' ? resolveShellPath(dashState, platformCaps) : '',
         })
-      } else if (dashState.engine === 'omp') {
-        sessionId = await sessionApi.launchOmpSession({
-          modelName: dashState.ompModel,
-          providerID: dashState.ompProvider,
-          mode: dashState.ompMode,
+      } else if (dashState.engine === 'agy') {
+        sessionId = await sessionApi.launchAgySession({
+          modelName: dashState.agyModel,
+          providerID: dashState.agyProvider,
+          mode: dashState.agyMode,
           workDir: dashState.workDir,
-          shellPath: dashState.ompMode === 'embedded' ? resolveShellPath(dashState, platformCaps) : '',
+          shellPath: dashState.agyMode === 'embedded' ? resolveShellPath(dashState, platformCaps) : '',
         })
       }
 
@@ -308,7 +308,7 @@ export function useSessionLaunch() {
       const engineLabel = dashState.engine === 'claudecode' ? 'ClaudeCode'
         : dashState.engine === 'opencode' ? 'OpenCode'
         : dashState.engine === 'pi' ? 'Pi'
-        : dashState.engine === 'omp' ? 'Oh My Pi' : 'Codex'
+        : dashState.engine === 'agy' ? 'Antigravity CLI' : 'Codex'
 
       // 按当前引擎取对应 mode，决定是否跳 /terminal：
       //   - embedded：内嵌终端显示该会话，跳 /terminal
@@ -317,7 +317,7 @@ export function useSessionLaunch() {
       const launchMode = dashState.engine === 'claudecode' ? dashState.claudeMode
         : dashState.engine === 'opencode' ? dashState.openCodeMode
         : dashState.engine === 'pi' ? dashState.piMode
-        : dashState.engine === 'omp' ? dashState.ompMode
+        : dashState.engine === 'agy' ? dashState.agyMode
         : dashState.codexMode
 
       if (launchMode === 'embedded') {

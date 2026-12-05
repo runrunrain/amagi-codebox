@@ -129,7 +129,7 @@
     <div class="card-head">
       <div>
         <h2>会话 Web 平面</h2>
-        <p class="set-sub">pi / omp 会话的网页视图文字底色方向：深色＝深底浅字（与终端深墨底一致），浅色＝浅底深字；切换后已打开的 Web 平面立即重载生效</p>
+        <p class="set-sub">pi 会话的网页视图文字底色方向：深色＝深底浅字（与终端深墨底一致），浅色＝浅底深字；切换后已打开的 Web 平面立即重载生效</p>
       </div>
     </div>
     <div class="dir-row" role="radiogroup" aria-label="会话 Web 平面配色方向">

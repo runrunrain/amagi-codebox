@@ -42,7 +42,7 @@ const (
     AppTypeOpenCode   AppType = "opencode"   // OpenCode
     AppTypeCodex      AppType = "codex"      // Codex CLI
     AppTypePi         AppType = "pi"         // Pi coding agent
-    AppTypeOhMyPi     AppType = "omp"        // Oh My Pi (omp)
+    AppTypeAgy     AppType = "agy"        // Antigravity CLI
 )
 ```
 
@@ -56,7 +56,7 @@ const (
 | Codex | `LaunchCodexSession` | 启动时把模型与 provider BaseURL 同步进 `~/.codex/config.toml`（`syncCodexCustomProviderConfigFile`，`app.go`），密钥经环境/登录态处理 |
 | OpenCode | `LaunchOpenCode` | 使用 `opencode_presets`（完整 `opencode.json`）；provider 以 `amagi-*` 命名空间同步进 `~/.config/opencode/opencode.json` |
 | Pi | `LaunchPiSession` | provider 以 `amagi-*` 命名空间合并写入 `~/.pi/agent/models.json`（0600 权限，`internal/launcher/pi_config.go`） |
-| Oh My Pi | `LaunchOmpSession` | provider 以 `amagi-*` 命名空间合并写入 `~/.omp/agent/models.yml`（与 Pi 同构的 YAML，`internal/launcher/omp_config.go`） |
+| Antigravity CLI | `LaunchAgySession` | 启动 agy 终端会话 |
 
 ---
 
@@ -87,7 +87,7 @@ type Provider struct {
 - **认证类型常量**（`auth_key`）：`ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN`、`OAUTH`（Anthropic 官方 OAuth）、`OPENAI_API_KEY`（OpenAI 格式标识）。
 - **API 密钥不存储在 Provider 里**。`AnthropicFormat.APIKey` 与 `OpenAIFormat.APIKey` 仅用于导入旧 JSON / 兼容历史导出结构；运行时正式密钥来源始终是 provider 级 secrets（key = providerName），经平台机制保护后写入 `~/.amagi-codebox/secrets.enc`。密钥加密细节见 [../security.md](../security.md)。
 
-## 统一同步到 OpenCode、Pi 与 Oh My Pi
+## 统一同步到 OpenCode、Pi
 
 Provider Center 是以下三套 harness provider 配置的统一来源（同步逻辑见 `internal/launcher/provider_sync.go`）：
 
@@ -95,11 +95,10 @@ Provider Center 是以下三套 harness provider 配置的统一来源（同步�
 |---|---|---|
 | OpenCode | `~/.config/opencode/opencode.json` 的 `provider` | `amagi-*` provider |
 | Pi | `~/.pi/agent/models.json` 的 `providers` | `amagi-*` provider |
-| Oh My Pi | `~/.omp/agent/models.yml` 的 `providers` | `amagi-*` provider |
 
 新增、编辑、改名、删除或导入 Provider 后，CodeBox 会重新对账这三处的 `amagi-*` 条目。默认模型和关联的公共预设模型会一起登记；改名或删除后，失效的旧托管条目也会被清除。启动应用和执行"保存全部配置"时会再次对账，从而修复外部删除造成的不一致。
 
-同步只接管 `amagi-` 保留命名空间（`ManagedProviderPrefix`）：其他 provider 和其他顶层配置保持不变。OpenCode 的 `~/.local/share/opencode/auth.json`、Pi 的 `~/.pi/agent/auth.json`、Oh My Pi 的 `agent.db` 等 OAuth/登录认证数据不会被读取或修改。已有配置文件无法解析时，同步会报错并保留原文件，不会以空配置覆盖。
+同步只接管 `amagi-` 保留命名空间（`ManagedProviderPrefix`）：其他 provider 和其他顶层配置保持不变。OpenCode 的 `~/.local/share/opencode/auth.json`、Pi 的 `~/.pi/agent/auth.json` 等 OAuth/登录认证数据不会被读取或修改。已有配置文件无法解析时，同步会报错并保留原文件，不会以空配置覆盖。
 
 为了让三个 harness 脱离 CodeBox 也能直接使用自定义 provider，CodeBox secrets 中的 API Key 会写入各 harness 支持的 provider 字段；相关配置文件会收紧为 `0600` 权限。没有 Base URL 或没有模型的 Provider 仍保留在 CodeBox 中，但不会发布为无效的 harness 自定义 provider。
 
@@ -249,10 +248,10 @@ type TerminalPresetsConfig struct {
 ```
 
 - Claude Code 读取 Anthropic 格式预设。
-- Codex、Pi、OMP 以及后续 OpenAI-compatible CLI 读取同一份 OpenAI 格式预设。
+- Codex、Pi 以及后续 OpenAI-compatible CLI 读取同一份 OpenAI 格式预设。
 - OpenCode 使用独立的 `opencode_presets` 完整配置模型。
 
-旧 `claude_code` / `codex` / `pi` / `omp` 分组会在加载时自动合并；同 key 内容不同的条目保留为带来源后缀的预设，避免迁移丢配置。
+旧 `claude_code` / `codex` / `pi` 分组会在加载时自动合并；同 key 内容不同的条目保留为带来源后缀的预设，避免迁移丢配置。
 
 ```go
 type TerminalPreset struct {
@@ -274,7 +273,7 @@ type TerminalPreset struct {
 }
 ```
 
-**视觉能力标记**：在 Provider Center 的预设编辑弹窗中勾选"识图 Vision"/"识视频 Video"并设定优先级后，标记声明该模型具备对应能力——驱动 pi/omp 托管条目的 `input` 声明与 amagi-pi 守卫放行，并参与探测 / 知识库判定。是否写进导出清单另由同区的"导出到识图 / 识视频清单"开关控制（默认开）：开启时只要 Vision 或 Video 至少一个为 true，该预设就会作为视觉模型导出到 `~/.agents/amagi-media-models.json`（`internal/config/vision.go`），供 amagi-media-understanding 等外部 skill 按优先级降级调用；关闭后仅本地 CLI 守卫放行，不进 skill 清单（存盘写 `vision_export: false`，缺省字段等同开启）。标记独立于所在桶，anthropic 与 openai 桶的预设均可标记。完整契约见 `docs/vision-export-contract.md`。
+**视觉能力标记**：在 Provider Center 的预设编辑弹窗中勾选"识图 Vision"/"识视频 Video"并设定优先级后，标记声明该模型具备对应能力——驱动 pi 托管条目的 `input` 声明与 amagi-pi 守卫放行，并参与探测 / 知识库判定。是否写进导出清单另由同区的"导出到识图 / 识视频清单"开关控制（默认开）：开启时只要 Vision 或 Video 至少一个为 true，该预设就会作为视觉模型导出到 `~/.agents/amagi-media-models.json`（`internal/config/vision.go`），供 amagi-media-understanding 等外部 skill 按优先级降级调用；关闭后仅本地 CLI 守卫放行，不进 skill 清单（存盘写 `vision_export: false`，缺省字段等同开启）。标记独立于所在桶，anthropic 与 openai 桶的预设均可标记。完整契约见 `docs/vision-export-contract.md`。
 
 启动时（`App.LaunchSession` 等）按 CLI 所属格式查找 preset key。应用还会将旧的 `provider.presets` 幂等迁移到对应公共格式，OpenCode 目标预设迁移到 `opencode_presets`。
 
@@ -306,7 +305,6 @@ Provider Center 的"CLI 独立配置"一级 Tab 提供各 CLI 自有配置文件
 | CLI | 文件 | 后端服务 |
 |-----|------|----------|
 | Pi | `~/.pi/agent/amagi.json`（Agent 配置）、`~/.pi/agent/models.json`（模型提供商）、`~/.pi/agent/auth.json`（认证登录） | `internal/piconfig` |
-| OMP | `~/.omp/agent/config.yml`（Agent 配置）、`~/.omp/agent/models.yml`（模型提供商） | `internal/ompconfig` |
 | OpenCode | `~/.config/opencode/opencode.json`（全局配置，支持 JSON/JSONC） | `internal/opencodeconfig` |
 
 ### Pi 统一压缩模型
@@ -338,8 +336,8 @@ Pi → Agent 配置 →「上下文压缩（compaction）」管理 amagi-pi 的�
 
 Provider Center 顶部提供两个针对整个配置集的操作：
 
-- **导出完整配置**：基于 v2 `ExportConfig` 生成可移植 JSON 快照，除 providers、agent_teams、terminal_presets、opencode_presets 外，还包含全部密钥、应用设置、路径、自定义环境变量、价格表、OpenCode 全局配置，以及 CLI 独立配置全文快照：pi 的 `~/.pi/agent/models.json`、`auth.json`、`amagi.json` 与 omp 的 `~/.omp/agent/config.yml`、`models.yml`。CLI 独立配置仅在源设备对应文件存在且内容合法时导出；缺失或损坏的字段记 Warn 并跳过。导出文件含明文凭据（包括 pi `auth.json` 的 auth token、pi/omp models 配置中的内联 `apiKey`），请妥善保管。
-- **导入完整配置**：v2 快照按整体替换语义还原并在失败时尽力回滚，成功后需重启；v1 文件保持旧协议兼容。导入 provider 时通过 `ExportProvider.UnifiedAPIKey()` 解析统一密钥。CLI 独立配置按"完整快照替换"语义恢复：快照中存在的字段整体替换目标设备对应文件，缺失字段跳过不写入；内容非法会在写入前整体报错并触发回滚。注意 pi/omp 会话启动时仍会以合并方式把 `amagi-<name>` 托管条目写入同一文件（不会覆盖导入的自定义 provider），导入的快照仅在导入时整体替换一次。
+- **导出完整配置**：基于 v2 `ExportConfig` 生成可移植 JSON 快照，除 providers、agent_teams、terminal_presets、opencode_presets 外，还包含全部密钥、应用设置、路径、自定义环境变量、价格表、OpenCode 全局配置，以及 CLI 独立配置全文快照：pi 的 `~/.pi/agent/models.json`、`auth.json`、`amagi.json`。CLI 独立配置仅在源设备对应文件存在且内容合法时导出；缺失或损坏的字段记 Warn 并跳过。导出文件含明文凭据（包括 pi `auth.json` 的 auth token、pi models 配置中的内联 `apiKey`），请妥善保管。
+- **导入完整配置**：v2 快照按整体替换语义还原并在失败时尽力回滚，成功后需重启；v1 文件保持旧协议兼容。导入 provider 时通过 `ExportProvider.UnifiedAPIKey()` 解析统一密钥。CLI 独立配置按"完整快照替换"语义恢复：快照中存在的字段整体替换目标设备对应文件，缺失字段跳过不写入；内容非法会在写入前整体报错并触发回滚。注意 pi 会话启动时仍会以合并方式把 `amagi-<name>` 托管条目写入同一文件（不会覆盖导入的自定义 provider），导入的快照仅在导入时整体替换一次。
 
 导入/导出涉及的密钥同步经过 secrets 服务（加密存储），明文不会进入 `models.json`。安全机制详见 [../security.md](../security.md)。
 
@@ -383,7 +381,7 @@ Provider Center 顶部提供两个针对整个配置集的操作：
 
 ### 标记视觉模型
 
-在预设编辑弹窗的"视觉能力"区勾选"识图 Vision"或"识视频 Video"，并按需调整优先级（数值小者优先）。标记声明模型能力（驱动 pi/omp 托管条目的 `input` 声明与守卫放行）；同区的"导出到识图 / 识视频清单"开关（默认开）控制是否把该模型写入 `~/.agents/amagi-media-models.json` 导出清单——开启后系统里安装的 amagi-media-understanding skill 可直接使用；关闭则仅本地 CLI 守卫放行，不进 skill 清单。
+在预设编辑弹窗的"视觉能力"区勾选"识图 Vision"或"识视频 Video"，并按需调整优先级（数值小者优先）。标记声明模型能力（驱动 pi 托管条目的 `input` 声明与守卫放行）；同区的"导出到识图 / 识视频清单"开关（默认开）控制是否把该模型写入 `~/.agents/amagi-media-models.json` 导出清单——开启后系统里安装的 amagi-media-understanding skill 可直接使用；关闭则仅本地 CLI 守卫放行，不进 skill 清单。
 
 ---
 

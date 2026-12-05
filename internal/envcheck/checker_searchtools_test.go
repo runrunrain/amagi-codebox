@@ -66,16 +66,6 @@ func TestAppendSearchToolsIssuesWSLMatrix(t *testing.T) {
 			tools: platform.WSLSearchTools{Ripgrep: true}, wantIssue: true, wantCode: "pi_wsl_missing_search_tools",
 			wantDetail: []string{"Ubuntu", "fd"},
 		},
-		{
-			name: "omp rg missing only", tool: ToolOmp,
-			tools: platform.WSLSearchTools{FD: true}, wantIssue: true, wantCode: "omp_wsl_missing_search_tools",
-			wantDetail: []string{"Ubuntu", "ripgrep"},
-		},
-		{
-			name: "omp both present", tool: ToolOmp,
-			tools:     platform.WSLSearchTools{FD: true, Ripgrep: true},
-			wantIssue: false,
-		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -124,7 +114,6 @@ func TestAppendSearchToolsIssuesWSLMatrix(t *testing.T) {
 	}
 }
 
-// 门控矩阵：未安装 / 非 pi-omp 工具 / 非 Windows 宿主 / 无 distro 时不做 WSL 检测。
 func TestAppendSearchToolsIssuesGating(t *testing.T) {
 	probeCalled := false
 	withSimulatedWindowsSearchTools(t, "Ubuntu", func(string) platform.WSLSearchTools {
@@ -144,7 +133,7 @@ func TestAppendSearchToolsIssuesGating(t *testing.T) {
 	otherTool := &CheckStatus{Tool: ToolClaudeCode, Installed: true}
 	newTestService().appendSearchToolsIssues(otherTool)
 	if probeCalled {
-		t.Fatal("probe must not run for non-pi/omp tools")
+		t.Fatal("probe must not run for non-pi tools")
 	}
 	if codes := searchToolsIssueCodes(otherTool); len(codes) > 0 {
 		t.Fatalf("unexpected issues for claude: %v", codes)
@@ -211,9 +200,9 @@ func TestAppendSearchToolsIssuesNative(t *testing.T) {
 		t.Setenv("PATH", t.TempDir())
 		t.Setenv("HOME", home)
 		t.Setenv("USERPROFILE", home)
-		status := &CheckStatus{Tool: ToolOmp, Installed: true}
+		status := &CheckStatus{Tool: ToolPi, Installed: true}
 		newTestService().appendSearchToolsIssues(status)
-		issue := findIssueByCode(status, "omp_missing_search_tools_native")
+		issue := findIssueByCode(status, "pi_missing_search_tools_native")
 		if issue == nil {
 			t.Fatalf("native issue not found; got %+v", status.Issues)
 		}

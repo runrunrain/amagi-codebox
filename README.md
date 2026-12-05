@@ -4,9 +4,9 @@
 
 版本变更记录见 [CHANGELOG.md](./CHANGELOG.md)。
 
-**管理 Claude Code / OpenCode / Codex / Pi / Oh My Pi 多服务提供商配置的跨平台桌面应用**
+**管理 Claude Code / OpenCode / Codex / Pi / Antigravity CLI 多服务提供商配置的跨平台桌面应用**
 
-[![Version](https://img.shields.io/badge/version-1.3.155-blue)](https://github.com/runrunrain/amagi-codebox)
+[![Version](https://img.shields.io/badge/version-1.3.156-blue)](https://github.com/runrunrain/amagi-codebox)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.26.0-00ADD8?logo=go)](https://go.dev)
 [![Vue](https://img.shields.io/badge/Vue-3-4FC08D?logo=vue.js)](https://vuejs.org)
@@ -21,13 +21,13 @@
 ## 功能特性
 
 - **跨平台支持**：Windows 10/11 和 macOS 原生支持
-- **多应用管理**：Claude Code、OpenCode、Codex、Pi、Oh My Pi (omp) 五种应用统一管理
+- **多应用管理**：Claude Code、OpenCode、Codex、Pi、Antigravity CLI 五种应用统一管理
 - **多服务提供商**：Anthropic、OpenAI、GLM、MiniMax、Kimi 等，支持自定义添加
 - **AI 代理分流**：独立页面只读同步 v2rayN 节点，按服务编辑、添加与排序域名规则，分别选择代理节点或直连，CodeBox 新会话自动接入（[使用说明](docs/developer/ai-proxy-routing.md)）
 - **预设配置管理**：每个提供商支持多套预设，可配置模型、温度、思考模式等
 - **视觉/视频模型标记与导出**：终端预设可标记 vision / video 能力与优先级，并导出 `~/.agents/amagi-media-models.json` 供 `amagi-media-understanding` 等 Agent skill 消费（契约见 [docs/vision-export-contract.md](docs/vision-export-contract.md)）
 - **API 密钥安全存储**：Windows DPAPI / macOS Keychain 加密存储
-- **五引擎插件管理**：管理 Claude Code、OpenCode、Codex、Pi、Oh My Pi 插件，支持安装/卸载/更新；扩展中心另含「共用技能」子页，管理 `~/.agents/skills` 下的共用技能
+- **四引擎插件管理**：管理 Claude Code、OpenCode、Codex、Pi 插件，支持安装/卸载/更新；扩展中心另含「共用技能」子页，管理 `~/.agents/skills` 下的共用技能
 - **内嵌终端**：xterm.js + ConPTY/macOS PTY，多 Tab 并发运行
 - **AI 辅助 Git（GitAssist）**：对会话工作区做状态查询、分支切换、AI 总结变更生成提交信息并提交/推送
 - **用量统计（Usage）**：本地 SQLite 记录各会话 token 用量与费用（`usage.db`），支持自定义定价
@@ -80,11 +80,11 @@ wails build   # 生产构建，产物在 build/bin/
 
 Amagi CodeBox 基于 **Wails v2**：Go 后端与 Vue 3 + TypeScript 前端编译为**单一二进制**，前端产物由 `//go:embed` 嵌入。
 
-**绑定主干**：`main.go` 通过 Wails `Bind` 把 `App` 枢纽与 14 个服务 struct（共 15 个绑定，清单见 `bind_list.go` 的 `buildWailsBindList`）暴露给前端：Config、Paths、Settings、Plugins、CodexPlugins、OpenCodePlugins、PiPlugins、OmpPlugins、PiConfig、AgentProfiles、Usage、WebUI、Skins、GitAssist。raw `pty.Service` 以及收口后的 `secrets.SecretsService`、`envcheck.Service`、`logging.Service`、`updater.Service`、`ompconfig.Service`、`opencodeconfig.Service` 被有意排除在绑定之外，前端只能经 `App` 上的门控/窄门面方法（如 `PtyWrite`/`PtyResize`、`HasProviderAPIKey`/`GetProviderAPIKey`、`GetLogs` 等、`CheckForUpdate`/`DownloadAndApplyUpdate`、`RunEnvCheck`/`GetEnvCheckSnapshot` 等、`GetOmp*`/`SaveOmp*`、`GetOpenCodeConfig*`/`SaveOpenCodeConfig`）触达。`app.go` 是中央枢纽，持有所有服务指针并负责会话编排、环境检测、远程控制等跨服务协调（远程层内部桥接经未导出的 `remoteAppAdapter` 提供 `remote.AppInterface`）。每个被绑定 struct 的导出方法会被 Wails 自动生成为 TypeScript 绑定（`frontend/wailsjs/go/`），前端经 `frontend/src/api/*.ts` 包装层与 Pinia store 调用。
+**绑定主干**：`main.go` 通过 Wails `Bind` 把 `App` 枢纽与 14 个服务 struct（共 15 个绑定，清单见 `bind_list.go` 的 `buildWailsBindList`）暴露给前端：Config、Paths、Settings、Plugins、CodexPlugins、OpenCodePlugins、PiPlugins、PiConfig、AgentProfiles、Usage、WebUI、Skins、GitAssist。raw `pty.Service` 以及收口后的 `secrets.SecretsService`、`envcheck.Service`、`logging.Service`、`updater.Service`、`opencodeconfig.Service` 被有意排除在绑定之外，前端只能经 `App` 上的门控/窄门面方法（如 `PtyWrite`/`PtyResize`、`HasProviderAPIKey`/`GetProviderAPIKey`、`GetLogs` 等、`CheckForUpdate`/`DownloadAndApplyUpdate`、`RunEnvCheck`/`GetEnvCheckSnapshot` 等、`GetOpenCodeConfig*`/`SaveOpenCodeConfig`）触达。`app.go` 是中央枢纽，持有所有服务指针并负责会话编排、环境检测、远程控制等跨服务协调（远程层内部桥接经未导出的 `remoteAppAdapter` 提供 `remote.AppInterface`）。每个被绑定 struct 的导出方法会被 Wails 自动生成为 TypeScript 绑定（`frontend/wailsjs/go/`），前端经 `frontend/src/api/*.ts` 包装层与 Pinia store 调用。
 
-**后端服务包**：`internal/` 下 42 个顶层包（含子包共 55 个 Go 包）遵循「一个 `Service`/`ConfigService` struct + `New...()` 构造函数 + 导出方法」范式，包括 `config`（提供商/预设）、`secrets`（密钥存储）、`session`（会话管理）、`launcher`/`launchplan`（各 CLI 启动与配置写入）、`pty`（伪终端）、`plugin`/`opencodeplugin`/`codexplugin`/`piplugin`/`ompplugin`（五引擎插件系统）、`sharedskills`（`~/.agents` 共用技能）、`sharedmcp`（`~/.agents/.mcp.json` 共用 MCP 登记与四引擎分发）、`remote` + `remote/contract`（远程控制与 v1 契约）、`remoteclient`（作为客户端连接其他实例）、`gitassist`（AI 辅助 Git）、`usage`（用量统计）、`agentprofile`（Agent 档案）、`skins`（皮肤）、`webui`（pi Web UI 壳集成）、`wslsetup`（WSL 安装辅助）、`envcheck`（环境检测与修复）、`updater`（自动更新）等。
+**后端服务包**：`internal/` 下 42 个顶层包（含子包共 55 个 Go 包）遵循「一个 `Service`/`ConfigService` struct + `New...()` 构造函数 + 导出方法」范式，包括 `config`（提供商/预设）、`secrets`（密钥存储）、`session`（会话管理）、`launcher`/`launchplan`（各 CLI 启动与配置写入）、`pty`（伪终端）、`plugin`/`opencodeplugin`/`codexplugin`/`piplugin`（四引擎插件系统）、`sharedskills`（`~/.agents` 共用技能）、`sharedmcp`（`~/.agents/.mcp.json` 共用 MCP 登记与四引擎分发）、`remote` + `remote/contract`（远程控制与 v1 契约）、`remoteclient`（作为客户端连接其他实例）、`gitassist`（AI 辅助 Git）、`usage`（用量统计）、`agentprofile`（Agent 档案）、`skins`（皮肤）、`webui`（pi Web UI 壳集成）、`wslsetup`（WSL 安装辅助）、`envcheck`（环境检测与修复）、`updater`（自动更新）等。
 
-**五种应用类型**：`claudecode` / `opencode` / `codex` / `pi` / `omp`（定义于 `internal/session/types.go`）。Claude Code 走 `LaunchSession`，Pi / omp 走 `LaunchPiSession` / `LaunchOmpSession`（入口集中在 `app_session_pty.go`），由 `internal/launcher` 把提供商配置写入各 CLI 自己的 agent 根目录（如 `~/.pi/agent` / `~/.omp/agent`）。
+**会话启动**：`AppType` 决定启动入口。Pi 使用 `LaunchPiSession`，Antigravity CLI 使用 `LaunchAgySession`。
 
 **跨平台**：平台差异通过 Go `//go:build` 约束在编译期分流（如 secrets 在 Windows 用 DPAPI、macOS 用 Keychain、Linux 为不支持），启动时由 `platform.CurrentCapabilities()` 一次性解析能力集合，运行期只读。
 
@@ -165,7 +165,7 @@ Amagi CodeBox 内置一套面向 AI agent 的本机命令行 `codebox-agent`：a
 | `POST` | `/api/sessions/launch-codex` | 启动 Codex 会话 |
 | `POST` | `/api/sessions/launch-opencode` | 启动 OpenCode 会话 |
 | `POST` | `/api/sessions/launch-pi` | 启动 Pi 会话 |
-| `POST` | `/api/sessions/launch-omp` | 启动 Oh My Pi (omp) 会话 |
+| `POST` | `/api/sessions/launch-agy` | 启动 Antigravity CLI 会话 |
 | `POST` | `/api/sessions/clear-stopped` | 清理已停止会话 |
 | `DELETE` | `/api/sessions/{id}` | 停止会话 |
 | `DELETE` | `/api/sessions/{id}/remove` | 移除会话 |

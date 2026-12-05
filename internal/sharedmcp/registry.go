@@ -1,6 +1,5 @@
 // Package sharedmcp 管理共用 MCP 登记文件（~/.agents/.mcp.json）的条目
 // CRUD，并把登记条目分发到四个 Agent 引擎的真实 MCP 配置（Claude /
-// Codex / OpenCode / Pi；omp 无 MCP 配置面，静态 excluded）。
 //
 // 托管安全（spec 裁定一）：目标配置文件中的条目名保持原名（不加前缀），
 // 「只动自己写的」由 configDir 侧 shared-mcp-state.json 登记跟踪实现；

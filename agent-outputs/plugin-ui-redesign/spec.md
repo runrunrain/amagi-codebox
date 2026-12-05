@@ -10,12 +10,11 @@
 
 | 事实 | 出处 |
 |---|---|
-| 入口 `/extensions`：主 Segmented（插件管理/环境变量/其他工具）+ 引擎 Segmented（Claude/OpenCode/Codex/Pi/OMP）；添加市场 Dialog 内联在视图层 | `frontend/src/views/ExtensionsView.vue:9-123` |
+| 入口 `/extensions`：主 Segmented（插件管理/环境变量/其他工具）+ 引擎 Segmented（Claude/OpenCode/Codex/Pi）；添加市场 Dialog 内联在视图层 | `frontend/src/views/ExtensionsView.vue:9-123` |
 | Claude 与 Codex 共用面板（prop `engine:'claude'|'codex'`）；**事件现状（已实证断链）**：两面板声明/触发的是 camelCase `emit('addMarket')`（`PluginInstalledPanel.vue:329,844-846`），而 ExtensionsView 监听 `@add_market`（`ExtensionsView.vue:36,68`）。本机实测（仓库 vue，`@vue/compiler-dom` 编译 + `renderToString` 运行时）：模板 `@add_market` 编译为 prop `onAdd_market`；`emit('addMarket')` 只命中 `onAddMarket`、**不命中下划线监听**；仅 `emit('add_market')` 命中。且 `PluginMarketPanel` 声明的 `addMarket` emit 从未触发（其按钮只打开面板内 AddMarketDialog，`PluginMarketPanel.vue:374-377`）→ ExtensionsView 内联添加市场 Dialog **经面板事件当前不可达**。**第二处同类断链（已实证）**：市场视图的转发监听是 `@add-market`（`PluginInstalledPanel.vue:287`），编译为 prop `onAddMarket`，本机实测匹配矩阵：`emit('addMarket')`/`emit('add-market')` 命中 `onAddMarket`、**`emit('add_market')` 不命中**——故 §6.6 收敛为 `emit('add_market')` 时必须同时改此转发监听（§9 显式变更 ④），否则市场视图「添加市场」按钮死链。修复方案见 §3.3/§9 | `frontend/src/components/extensions/PluginInstalledPanel.vue:320-330,844-846,287`、`PluginMarketPanel.vue:196-206,374-377`、`frontend/src/views/ExtensionsView.vue:36,68` |
 | 视图类型（大小写双兼容） | `frontend/src/components/extensions/pluginViewTypes.ts` |
 | plugin store（claude+codex）：`ccInstalled/ccMarkets/ccAvailable`、`cxInstalled/cxMarkets/cxAvailable/cxWarnings`、`cxDuplicates`、既有计数 computed | `frontend/src/stores/plugin.ts:54-104,159-169` |
 | 数据形状：`plugin.InstalledPlugin`（含 `scope/gitCommitSha`）、`plugin.PluginDetail`（含 `subItems/mcpServers/pluginType`）、`codexplugin.CodexPlugin`（**无 scope、无 gitCommitSha**）、`CodexPluginDetail`（含 `manifest.interface.capabilities`）、`AvailablePlugin`（Go 侧含 `installCount`，`internal/plugin/types.go:242`） | `frontend/wailsjs/go/models.ts:302,460,4298,4418` |
-| OpenCode/Pi/OMP 独立 store 与 API 形状 | `frontend/src/stores/opencodePlugin.ts:11-103`、`stores/piPlugin.ts:11-111`、`stores/ompPlugin.ts:16-81`、`api/opencodePlugin.ts:16-49`、`api/piPlugin.ts:17-47`、`api/ompPlugin.ts:18-33` |
 | Codex 子项禁用是 no-op；OpenCode 无市场无子项；Claude 安装强制 user scope | `docs/user/plugins.md:90,104,180,183` |
 | UI 基建与 token | `frontend/src/components/ui/*`、`frontend/src/styles/tokens.css:6-65` |
 | 测试范式：`renderToString`（vue/server-renderer）+ `createPinia` + `vi.mock` api 层，**禁新增 DOM 测试库** | `frontend/src/__tests__/components/provider/claudeAccountsFix.test.ts:22-42` |
@@ -48,7 +47,7 @@
      └ 空态：EmptyStateCard
 ```
 
-- 视图状态机：`list ⇄ detail`、`list ⇄ market`（市场引擎才有）、`list ⇄ mcp`（仅 Claude）与 `list ⇄ 资源页`（仅 Pi）。**存储位置**：plugin store 的 `pluginView` 值域保持 `'installed'|'market'` 两值不变（`stores/plugin.ts:51,241-243`，不扩值域）、`activePluginId` 照旧；Claude 的 `mcp` 态与 Pi 的资源标签页态（`skills/extensions/prompts/themes`）为**面板本地 `resourceTab` ref**，面板切到市场标签时同步 `setPluginView('market')` 以保持既有 store 兼容；OpenCode/OMP 仅 `list ⇄ detail`，亦为面板本地 ref。
+- 视图状态机：`list ⇄ detail`、`list ⇄ market`（市场引擎才有）、`list ⇄ mcp`（仅 Claude）与 `list ⇄ 资源页`（仅 Pi）。**存储位置**：plugin store 的 `pluginView` 值域保持 `'installed'|'market'` 两值不变（`stores/plugin.ts:51,241-243`，不扩值域）、`activePluginId` 照旧；Claude 的 `mcp` 态与 Pi 的资源标签页态（`skills/extensions/prompts/themes`）为**面板本地 `resourceTab` ref**，面板切到市场标签时同步 `setPluginView('market')` 以保持既有 store 兼容；
 - 引擎切换时重置到列表态（`setPluginEngine` 已做 `activePluginId=null`，`stores/plugin.ts:235-239`；面板本地 `resourceTab` 需在 `watch(pluginEngine)` 中一并重置）。
 
 ---
@@ -63,7 +62,6 @@
 | **Codex** | `插件 N`：`cxInstalledCount`；`市场 K`：`cxMarkets.length` | **不设 MCP 标签**：`CodexPlugin` 无 `hasMcp/pluginType` 字段（`models.ts:302`），列表级无法推导 |
 | **OpenCode** | `插件 N`：`installed.length` | 无市场概念、无列表级资源数据，仅单标签 |
 | **Pi** | `包 N`：`installed.length`；`技能 Σskills`：`installed.reduce((s,p)=>s+(p.skills?.length??0),0)`；同式 `扩展 Σextensions`、`提示词 Σprompts`、`主题 Σthemes`（`PiPackage` 自带四个可选数组，`api/piPlugin.ts:32-35`） | 某类总和为 0 时**隐藏该标签**（后端可能未在列表级填充） |
-| **OMP** | `插件 N`：`installed.length` | 无市场、无子项数据，仅单标签 |
 
 搜索框（CountTabs 行尾，作用于当前标签，本地过滤，不发后端请求）placeholder：
 
@@ -81,7 +79,6 @@
 | Claude / Codex | `plugin.marketplace \|\| 'Unknown'`（沿用 `groupedPlugins` 逻辑，`PluginInstalledPanel.vue:463-479`） | 市场名 + 计数徽章 + 「更新市场」小按钮（Unknown 组不显示按钮） |
 | OpenCode | 不分组（单组） | 无 |
 | Pi | 不分组（单组）；技能/扩展/提示词/主题资源页按**所属包**分组 | 资源页分组头=包名 + 计数 |
-| OMP | 不分组（单组） | 无 |
 
 ### 3.3 工具栏操作组（ListToolbar actions，自左向右）
 
@@ -90,7 +87,7 @@
 | 刷新 | AppButton ghost small，文字「刷新/刷新中…」 | 全部引擎 | 强制 reload（见 §6 各引擎） |
 | 浏览插件市场 | AppButton **outline** small（描边） | 仅 Claude / Codex | 切到「市场」标签（`setPluginView('market')`） |
 | 添加 ▾ | **ActionMenu**（§4 #11，新共享组件；不用 ui/Dropdown——其无 options 模式仅是带 caret 的视觉容器、不渲染菜单项，`ui/Dropdown.vue:48-56`，且 ui/* 除 AppButton 外禁改） | 菜单项 ≥2 时：Claude、Codex（菜单：`添加市场`、`手动安装`）；单项时退化为普通 AppButton | 添加市场→`emit('add_market', engine)`——**事件名必须带下划线**：ExtensionsView 监听 `@add_market` 编译为 prop `onAdd_market`，本机实测仅 `emit('add_market')` 命中、`emit('addMarket')` 不命中（§0）；手动安装→打开按名称安装对话框（Claude `installCcPlugin(name)`；Codex `installCxPlugin(id, marketplaceName?)`） |
-| 安装插件 / 安装包 | AppButton primary small | OpenCode / Pi / OMP（无市场概念，不显示「浏览插件市场」与「添加 ▾」） | 打开安装对话框（沿用各面板现有 Dialog） |
+| 安装插件 / 安装包 | AppButton primary small | OpenCode / Pi（无市场概念，不显示「浏览插件市场」与「添加 ▾」） | 打开安装对话框（沿用各面板现有 Dialog） |
 
 ---
 
@@ -124,25 +121,25 @@
 
 ### 5.1 行字段映射（PluginRow）
 
-| 视图字段 | Claude | Codex | OpenCode | Pi | OMP |
-|---|---|---|---|---|---|
-| 图标 name | `name` | `name` | `name` | `name` | `name` |
-| 名称 | `name` | `name` | `name` | `name` | `name` |
-| 描述（单行截断） | `description` | —（列表无 description，`CodexPlugin` 无此字段，行内不显示描述行） | `description` | `description` | `description` |
-| 类型徽章 | `pluginTypeLabel(pluginType)`（集成/混合/Skill/…，沿用 `PluginInstalledPanel.vue:625-642` 映射） | 不显示（无 pluginType） | targets 徽章（`targets[]`） | `sourceType` 徽章（npm/Git/本地） | `kind` 徽章（npm/marketplace） |
-| 来源徽章 | `marketplace`（muted） | `source`（muted，有则显示） | `sourceLabel(source)` | `source`（mono muted，超长截断 title 提示） | 不显示（无来源字段） |
-| 版本徽章 | `v{version}`（有则显示） | `v{version}` | `v{version}` | `v{version}` | `v{version}` |
-| 警告徽章 | — | `warning \|\| duplicateOf` → 「重复诊断」（warning 色） | — | — | — |
-| 开关 | `enabled`，可切换 | `enabled`，可切换 | **不显示**（有 enabled 字段但无启停 API） | **不显示**（同左） | `enabled`，可切换 |
+| 视图字段 | Claude | Codex | OpenCode | Pi |
+|---|---|---|---|---|
+| 图标 name | `name` | `name` | `name` | `name` |
+| 名称 | `name` | `name` | `name` | `name` |
+| 描述（单行截断） | `description` | —（列表无 description，`CodexPlugin` 无此字段，行内不显示描述行） | `description` | `description` |
+| 类型徽章 | `pluginTypeLabel(pluginType)`（集成/混合/Skill/…，沿用 `PluginInstalledPanel.vue:625-642` 映射） | 不显示（无 pluginType） | targets 徽章（`targets[]`） | `sourceType` 徽章（npm/Git/本地） |
+| 来源徽章 | `marketplace`（muted） | `source`（muted，有则显示） | `sourceLabel(source)` | `source`（mono muted，超长截断 title 提示） |
+| 版本徽章 | `v{version}`（有则显示） | `v{version}` | `v{version}` | `v{version}` |
+| 警告徽章 | — | `warning \|\| duplicateOf` → 「重复诊断」（warning 色） | — | — |
+| 开关 | `enabled`，可切换 | `enabled`，可切换 | **不显示**（有 enabled 字段但无启停 API） | **不显示**（同左） |
 
 ### 5.2 详情字段映射（DetailHeader + MetaGrid）
 
-| 视图字段 | Claude（`plugin.PluginDetail`） | Codex（`CodexPluginDetail`） | OpenCode（`OpenCodePluginDetail`） | Pi（`PiPackageDetail`） | OMP（`OmpPlugin`，无详情接口） |
-|---|---|---|---|---|---|
-| 标题 | `name` | `displayName \|\| name` | `name` | `name` | `name` |
-| 描述 | `description` | `longDescription \|\| shortDescription \|\| description` | `description` | `description` | `description` |
-| 徽章 | 类型 + `v{version}` + scope（global→「全局」） | `v{version}` + `source` + 重复诊断（**PID 短码徽章删除**：`CodexPlugin/CodexPluginDetail` 只有 `id` 无 `pluginId` 字段，`models.ts:302,460`，现有徽章读 `activePlugin.pluginId` 恒 undefined 为死 UI，`PluginInstalledPanel.vue:151`；PID 信息由 MetaGrid「Plugin ID」行承担） | 来源 + `v{version}` + targets | 来源类型 + `v{version}` + `pinned` | kind + `v{version}` + `scope` |
-| **MetaGrid** | 来源市场=`marketplace`；版本=`version`；作用域=`scope`；安装时间=`installedAt`（zh-CN 日期）；最后更新=`lastUpdated`；提交=`gitCommitSha`（short 8 位，mono） | 状态=`enabled ? '已启用' : '已禁用'`；来源市场=`marketplace`；版本=`version`；安装时间=`installedAt`；最后更新=`lastUpdated`；Plugin ID=`id`（mono）；**scope/gitCommitSha 无字段不显示** | 模块 Spec=`spec`（mono）；来源=`source`；作用域=`scope`；安装路径=`installPath`；开发者=`author`；仓库=`repository`；缓存更新时间=`lastUpdated`。**installedAt 无字段不显示** | 包源=`source`（mono）；来源类型=`sourceType`；作用域=`scope`；安装路径=`installPath`；开发者=`author`；仓库=`repository`；更新时间=`lastUpdated`；Manifest=`manifestDeclared ? '已声明' : '未声明（按目录扫描）'` | 引用 ID=`id`（mono）；类型=`kind`；版本=`version`；作用域=`scope`；安装路径=`installPath`；启用特性=`enabledFeatures.join('、')`（空则不显示） |
+| 视图字段 | Claude（`plugin.PluginDetail`） | Codex（`CodexPluginDetail`） | OpenCode（`OpenCodePluginDetail`） | Pi（`PiPackageDetail`） |
+|---|---|---|---|---|
+| 标题 | `name` | `displayName \|\| name` | `name` | `name` |
+| 描述 | `description` | `longDescription \|\| shortDescription \| description` | `description` | `description` | `description` |
+| 徽章 | 类型 + `v{version}` + scope（global→「全局」） | `v{version}` + `source` + 重复诊断（**PID 短码徽章删除**：`CodexPlugin/CodexPluginDetail` 只有 `id` 无 `pluginId` 字段，`models.ts:302,460`，现有徽章读 `activePlugin.pluginId` 恒 undefined 为死 UI，`PluginInstalledPanel.vue:151`；PID 信息由 MetaGrid「Plugin ID」行承担） | 来源 + `v{version}` + targets | 来源类型 + `v{version}` + `pinned` |
+| **MetaGrid** | 来源市场=`marketplace`；版本=`version`；作用域=`scope`；安装时间=`installedAt`（zh-CN 日期）；最后更新=`lastUpdated`；提交=`gitCommitSha`（short 8 位，mono） | 状态=`enabled ? '已启用' : '已禁用'`；来源市场=`marketplace`；版本=`version`；安装时间=`installedAt`；最后更新=`lastUpdated`；Plugin ID=`id`（mono）；**scope/gitCommitSha 无字段不显示** | 模块 Spec=`spec`（mono）；来源=`source`；作用域=`scope`；安装路径=`installPath`；开发者=`author`；仓库=`repository`；缓存更新时间=`lastUpdated`。**installedAt 无字段不显示** | 包源=`source`（mono）；来源类型=`sourceType`；作用域=`scope`；安装路径=`installPath`；开发者=`author`；仓库=`repository`；更新时间=`lastUpdated`；Manifest=`manifestDeclared ? '已声明' : '未声明（按目录扫描）'` |
 
 ### 5.3 子项列表（详情页中部，SubItemRow）
 
@@ -152,7 +149,6 @@
 | Codex | 详情 `skills/agents/commands/hooks` + `mcpServers` keys 合成（沿用 `PluginSubItemsPanel.vue:99-169` 归一化逻辑） | **否**（后端 no-op，隐藏开关，只读展示） |
 | OpenCode | 详情 `skills/agents/commands/hooks`（`OpenCodeResourceInfo[]`）+ `hasMcp` 汇总行 | 否（无 API，只读） |
 | Pi | 详情 `resources[]`（type: extension/skill/prompt/theme，typeBadge 用对应中文：扩展/技能/提示词/主题） | 否（无 API，只读） |
-| OMP | 无子项数据，不渲染该区 | — |
 
 ### 5.4 主操作按钮（DetailHeader actions，语义按数据实情）
 
@@ -162,7 +158,6 @@
 | Codex | 「启用」（primary，`toggleCxPlugin(id, true)`——**第二参是「目标态」语义**，`stores/plugin.ts:565-575`，与 togglePlugin 相反） | 「更新」（primary，= `upgradeCxMarketplace(marketplace)` + reload detail；缺 marketplace 时按钮禁用并提示） | 「卸载」（danger → `uninstallCxPlugin(id, marketplace)`） |
 | OpenCode | 无启停概念：主操作恒为「检查更新」（`update(spec)`；`source==='file'` 禁用且文案「本地直载」） | 同左 | 「卸载」（danger → `uninstall(spec)`，提示缓存保留） |
 | Pi | 无启停概念：主操作恒为「更新」（`update(source)`；`sourceType==='local'` 禁用且文案「本地直载」） | 同左 | 「移除」（danger → `remove(source)`）；「切换源」卡片**功能与交互保留、样式必须 token 化**（`SwitchPackageSource`，`PiPluginPanel.vue:124-174`；其现用 `--border/--bg-elevated/--text-muted` 在全前端无定义——本机 grep 无任何定义处、tokens.css 亦无——fallback 渲染为深色卡片 `#171a21/#2a2f3a/#8b93a3`，`PiPluginPanel.vue:876-921`，与 §1 浅色基线冲突 → 改用 `--separator/--control/--secondary`） |
-| OMP | 「启用」（primary，`setEnabled(id, true)`） | 「升级」（primary，`upgrade(id)`） | 「卸载」（danger → `uninstall(id)`） |
 
 > 语义警示：`togglePlugin`（当前态）与 `toggleCxPlugin`（目标态）同名风格相反参数语义，§8 要求面板测试对二者参数分别断言（防「照抄启用」回归）。
 
@@ -178,7 +173,7 @@
 - 市场态：PluginMarketPanel（§6.6）。
 - 详情态：面包屑「插件 › {name}」+ DetailHeader + 描述 + 子项列表（PluginSubItemsPanel 改用 SubItemRow 渲染）+ MetaGrid。
 
-**加载/重试（门控实现变更，语义保留）**：三态语义沿用 `loadCcAllData` 容错（`PluginInstalledPanel.vue:400-422,849-874`），但**首屏 Loading/Error 门控必须由本地 `ref(true)` 改为 store 派生**——现实现 `initialLoading=ref(true)` 仅在 `onMounted` 装载后置 false（`PluginInstalledPanel.vue:379,849`；OpenCode/Pi/OMP 同型，`OpenCodePluginPanel.vue:238,337`、`PiPluginPanel.vue:299,579`、`OmpPluginPanel.vue:144,232`），SSR 测试（`renderToString` 不执行 `onMounted`）下主内容分支不可达，§8 面板断言全部写不出。契约门控：`showInitialLoading = computed(() => loadingCC && ccInstalled.length===0 && !ccLoadError)`、整页 ErrorState 条件 `= ccLoadError && ccInstalled.length===0`（数据字段来自 R5a store 成员）；面板本地仅保留 mutating/对话框等状态。重试按钮仍调 `loadCcAllData`。
+**加载/重试（门控实现变更，语义保留）**：三态语义沿用 `loadCcAllData` 容错（`PluginInstalledPanel.vue:400-422,849-874`），但**首屏 Loading/Error 门控必须由本地 `ref(true)` 改为 store 派生**——现实现 `initialLoading=ref(true)` 仅在 `onMounted` 装载后置 false（`PluginInstalledPanel.vue:379,849`；契约门控：`showInitialLoading = computed(() => loadingCC && ccInstalled.length===0 && !ccLoadError)`、整页 ErrorState 条件 `= ccLoadError && ccInstalled.length===0`（数据字段来自 R5a store 成员）；面板本地仅保留 mutating/对话框等状态。重试按钮仍调 `loadCcAllData`。
 
 **操作→store 动作**（签名全部不变）：
 - 刷新：`loadCcAllData()`（带 5min 缓存；工具栏刷新走 **R5a 在 `stores/plugin.ts` 新增的 `refreshCc()`**（§7 已列，内部失效缓存+三 load）——注意归属是 R5a（store 白名单），不是集成角色 R5b。
@@ -228,13 +223,6 @@
 **诊断**：errors=[store `loadError`（**R5a 新增**于 `stores/piPlugin.ts`，`refresh` 失败写入/成功清空；现实现为面板本地 `initialError`，`PiPluginPanel.vue:300`，一并迁移）]；warnings=`store.warnings`。首屏门控同 §6.1 改 store 派生。
 **WSL 区**：`PiPluginWSLSection` 整体保留（面板底部），不改契约。
 
-### 6.5 OMP（OmpPluginPanel）
-
-**布局**：DiagnosticBanner → CountTabs（插件 N + 搜索）→ ListToolbar（「已安装 N」+ 刷新 + 安装插件 primary）→ **行式列表带 Switch**（§5.1 唯一新增开关位：行尾启用开关替代原三按钮组；「升级/卸载」移入详情）→ 详情（面包屑 + DetailHeader + 描述 + MetaGrid；无子项区）。列表空态同理。OMP 无详情二级接口，点行即用列表数据渲染详情。
-**操作→store**：`refresh(true)` / `install(spec)` / `setEnabled(id, enabled)` / `upgrade(id)` / `uninstall(id)`（`stores/ompPlugin.ts:41-67`）。
-**空态**：「暂无 OMP 插件 / 点击『安装插件』，输入 npm 包名、GitHub 源、marketplace 引用或本地路径」+ primary=「安装插件」。
-**加载失败双形态（裁定）**：首次加载失败（列表为空且无缓存数据）→ **整页 ErrorState 替换内容区**（保持现行为，`OmpPluginPanel.vue:4-8`）；已有数据后的 `refresh` 失败 → `loadError` 并入 DiagnosticBanner errors；`warnings` 恒走 DiagnosticBanner（`stores/ompPlugin.ts:20,34-36`）。首屏门控改 store 派生（`loading/loadError/installed` 均已在 store，无需 R5a 新增）：`ErrorState 条件 = loadError && installed.length===0`，横幅条件 = 有数据后 `loadError`。两形态均为可断言行为（§8，经 store 状态种子驱动）。
-
 ### 6.6 市场视图（PluginMarketPanel，仅 Claude/Codex）
 
 - **进入**：CountTabs「市场」标签或工具栏「浏览插件市场」；**返回**：面包屑「插件 › 插件市场（› {activeMarketId}）」点击「插件」回列表态。
@@ -256,7 +244,6 @@
 | | `filteredBySearch` 不进 store | 搜索为面板本地 computed（避免污染共享态） |
 | `stores/opencodePlugin.ts` | `installedCount = computed(() => installed.value.length)`（可选，面板直接 `.length` 亦可）；`loadError = ref('')`（`refresh` 失败写入/成功清空——现失败只抛给面板本地 `initialError`，迁移入 store 以支撑 §6.3 诊断与 store 派生门控） | 面板门控与诊断数据源 |
 | `stores/piPlugin.ts` | `skillCount/extensionCount/promptCount/themeCount` 四个 Σ computed（§3.1 表达式）；`loadError = ref('')`（同上，支撑 §6.4） | Pi 资源标签 + 诊断数据源 |
-| `stores/ompPlugin.ts` | `enabledCount = computed(() => installed.value.filter(p => p.enabled).length)` | 可选统计 |
 
 > **交付顺序约束**：本节 store 新增（§9 的 R5a）必须先于面板（R1-R4）合入——均为纯新增 state/computed，无消费方，可独立过 §8 基线；面板随后消费。若面板因排期先行，允许面板内以本地 computed **按本节同名表达式一字不差地临时实现**，R5a 合入后替换为 store 成员并删除本地副本；最终态一律以 store 为准（避免「R1 引用不存在成员编译失败」或「R5 新增成死代码」两种失败模式）。
 
@@ -266,7 +253,7 @@
 
 **范式约束（已核实 `vitest.config.ts:11` environment 'node'；仓库无 @vue/test-utils / jsdom 且禁新增 DOM 测试库；既有范式测试 `claudeAccountsFix.test.ts` 全为渲染分支断言）**：
 - **渲染断言**：`renderToString` 输出做包含/不包含断言（scoped 样式不进 SSR 输出，样式相关只断言 class 名存在，颜色正确性由代码评审 + eslint 保证）。
-- **面板门控前提**：四个面板现以本地 `initialLoading=ref(true)` + `onMounted` 装载为门控（`PluginInstalledPanel.vue:379,849`、`OpenCodePluginPanel.vue:238,337`、`PiPluginPanel.vue:299,579`、`OmpPluginPanel.vue:144,232`），SSR 不执行 `onMounted` → 主内容分支在输出中不可达。**契约（§6.1/§6.3-§6.5）：门控一律改为 store 派生 computed**；测试以 **store 状态种子**驱动分支（直接写 store state 或经 vi.mock api + 真实 load 动作），不用也不要求 DOM 事件。
+- **契约（§6.1/§6.3-§6.5）：门控一律改为 store 派生 computed**；测试以 **store 状态种子**驱动分支（直接写 store state 或经 vi.mock api + 真实 load 动作），不用也不要求 DOM 事件。
 - **Teleport/Dialog 断言（已实证机制）**：`ui/Dialog.vue:2` 即 `<Teleport to="body">`，`renderToString(app, ctx)` 主输出只含 `<!--teleport start--><!--teleport end-->` 锚点，**Dialog 内容在 `ctx.teleports.body`**（本机实测：`open=false` → teleports 为空注释、`open=true` → 内容出现）。凡 Dialog/弹层断言一律查 `ctx.teleports`，不断言主输出字符串。
 - **交互断言**：不派发 DOM 事件——调用 §4 契约的 `defineExpose` 触发器（★ 组件）、面板 expose 的 handler，或 **ExtensionsView expose 的 `handleAddMarket/submitAddMarket`**（R5b 测试契约，见 §9），断言 emit 副作用（`h()` 传 `onXxx` spy prop）或 mocked store/api 动作被以正确参数调用；`PluginIcon` 确定性算法直接单测其导出纯函数 `pluginIconStyle`。
 - **store 断言**：`createPinia` + 直接构造 state 的纯单测（无渲染）。
@@ -287,8 +274,8 @@
 - Claude/Codex：分组渲染（多市场多行、分组头计数）；Codex 行无描述行、子项区无 switch 标记；`cxWarnings` 非空时横幅出现且计数正确；空列表渲染 EmptyStateCard 双按钮文案；市场条目「已安装」推导渲染正确。行为断言：expose `handleToggle` 调用后 `togglePlugin(id, false)`（启用=当前态语义）与 `toggleCxPlugin(id, true)`（目标态语义）参数分别正确（§5.4 语义警示的回归测试）；expose `handleAddMarket` 后断言收到的事件名为 **'add_market'**（camelCase 断链回归测试，§0）。
 - OpenCode：空态文案渲染（store 种子：`installed=[]`）；安装对话框**经 `ctx.teleports.body` 断言**（`showInstallDialog` 状态在面板本地，expose 该 ref 或以 store 种子+expose `openInstallDialog` 后重渲——二选一，R2 实现时在 expose 契约中声明）；warnings 横幅；行无开关。
 - Pi：资源标签 Σ 计数（store 种子带 skills/extensions 数组）；零计数标签隐藏；切换源卡片存在（class 断言）。
-- OMP：**双形态**——store 种子 `loadError 非空且 installed=[]` → ErrorState 整页渲染；`installed 非空 + loadError 非空` → DiagnosticBanner；行开关经 expose handler 调 `setEnabled(id, 目标态)`。
-- store（R5a 交付，纯 pinia 单测）：`ccMcpPluginCount`、Pi 四个 Σ computed、`omp enabledCount` 计数正确；**`cxLoadError`**：vi.mock `api/codexPlugin` 拒绝 → `loadCxPlugins` rethrow 路径写入、成功清空；**`ccLoadError`**：vi.mock `api/plugin` 单个子任务拒绝 → `loadCcAllData` 的 `track()` 写入（外层 catch 不可达，`stores/plugin.ts:364-381`，故写入点必须落在 track——§7），成功清空。
+- `installed 非空 + loadError 非空` → DiagnosticBanner；行开关经 expose handler 调 `setEnabled(id, 目标态)`。
+- **`cxLoadError`**：vi.mock `api/codexPlugin` 拒绝 → `loadCxPlugins` rethrow 路径写入、成功清空；**`ccLoadError`**：vi.mock `api/plugin` 单个子任务拒绝 → `loadCcAllData` 的 `track()` 写入（外层 catch 不可达，`stores/plugin.ts:364-381`，故写入点必须落在 track——§7），成功清空。
 - 集成（R5b 交付）：ExtensionsView 渲染五引擎 pane 与两个 Segmented；**ExtensionsView 须 `defineExpose({ handleAddMarket, submitAddMarket })`（R5b 测试契约）**，直调 `handleAddMarket(engine)` 后重渲，**内联 Dialog 打开经 `ctx.teleports.body` 断言**（标题按引擎出现），`submitAddMarket` 调用后按引擎分派 `addCcMarketplace/addCxMarketplace`（`ExtensionsView.vue:176-205` 流程）；面板链路回归：PluginMarketPanel→PluginInstalledPanel 转发（`@add_market`）→ ExtensionsView Dialog 打开（§9 显式变更 ④ 的端到端验证）。
 
 **质量基线（每角色交付前自跑，Windows 命令形态）**：
@@ -306,8 +293,6 @@
 | **R1 Claude+Codex 面板** | `frontend/src/components/extensions/PluginInstalledPanel.vue`、`PluginMarketPanel.vue`、`PluginSubItemsPanel.vue`、`AddMarketDialog.vue`（本次退役：删除挂载与文件，§6.6）；`frontend/src/__tests__/extensions/panels/**`（本面板测试） |
 | **R2 OpenCode** | `frontend/src/components/extensions/OpenCodePluginPanel.vue` + `__tests__/extensions/panels/**` 中本面板测试 |
 | **R3 Pi** | `frontend/src/components/extensions/PiPluginPanel.vue`、`PiPluginWSLSection.vue` + 本面板测试 |
-| **R4 OMP** | `frontend/src/components/extensions/OmpPluginPanel.vue` + 本面板测试 |
-| **R5a store 归一化** | `frontend/src/stores/plugin.ts`、`opencodePlugin.ts`、`piPlugin.ts`、`ompPlugin.ts`；`frontend/src/components/extensions/pluginViewTypes.ts`（**施工期类型缺口兜底**：R1-R4 发现缺口不得自行改文件，上报后由 R5a 补）；`frontend/src/__tests__/extensions/stores/**` |
 | **R5b 集成+文档** | `frontend/src/views/ExtensionsView.vue`（含新增 `defineExpose({ handleAddMarket, submitAddMarket })` 测试契约，§8）；`docs/user/plugins.md`；`frontend/src/__tests__/extensions/integration/**` |
 | **禁动** | `frontend/wailsjs/**`、任何 Go 文件、`mobile/**`、`WSLPluginTargetPlaceholder.vue`、`EnvVarsPanel.vue`、`OtherToolsPanel.vue`、其余 `ui/*` |
 
@@ -330,8 +315,8 @@
 5. **Pi 列表级资源数组可能未填充**。**默认：Σ=0 隐藏标签，宁可少显示不显示假零。**
 6. **移除五类资源筛选 chips（resFilter）**：现有 Claude chips 与 Codex 恒真 no-op chips 被「MCP 标签 + 类型徽章 + 搜索」替代，属功能收窄。**默认：按目标模式收窄；`resFilter` state 保留在 store 不删（避免破坏序列化），面板不再消费。**
 7. **市场「更新」态**：无版本比较数据（available.version 与 installed.version 可比但更新动作语义=重装/市场升级）。**默认：只做「已安装」禁用态，不做「可更新」徽章。**
-8. **OMP 行内开关 mutating 粒度**：现 `mutating` 全局禁用所有按钮。**默认：行级开关仅禁用当前行（面板内 per-id loading ref），详情按钮全局禁用保持。**
+8. **默认：行级开关仅禁用当前行（面板内 per-id loading ref），详情按钮全局禁用保持。**
 9. **AppButton outline** 为 ui 共享件变更。**默认：R0 统一落地并补 class 断言（含 btn-outline），其余角色不得改 ui/*。**
 10. **市场删除（Codex）直接调 wailsjs**（`PluginMarketPanel.vue:190` 绕过 store）。**默认：改走 store `removeCxMarketplace`，签名已存在（`stores/plugin.ts:624`），R1 顺带修正。**
 11. **Pi 切换源卡片深色 fallback**：`--border/--bg-elevated/--text-muted` 全前端无定义（本机 grep 验证），现渲染深色卡片与浅色基线冲突。**默认：功能保留、样式 token 化为 `--separator/--control/--secondary`（§5.4/§6.4，R3 白名单内完成）。**
-12. **OMP loadError 双形态**：整页 ErrorState 与 DiagnosticBanner 并存语义。**默认：首次失败=整页 ErrorState（保持现行为），刷新失败=横幅（§6.5）；§8 分别断言。**
+12. **默认：首次失败=整页 ErrorState（保持现行为），刷新失败=横幅（§6.5）；§8 分别断言。**

@@ -49,21 +49,21 @@ function dismissGuide(): void {
   }
 }
 
-// --- 会话形态分支（P1-A）：pi/omp 为全屏 TUI，默认进入终端仿真面；其余 CLI 维持结构化时间线 ---
+// --- 会话形态分支（P1-A）：pi/agy 为全屏 TUI，默认进入终端仿真面；其余 CLI 维持结构化时间线 ---
 const isTuiCli = computed(() => {
   const cli = store.detail?.cliType;
-  return cli === 'pi' || cli === 'omp';
+  return cli === 'pi' || cli === 'agy';
 });
 
 // --- Web 平面能力闸门（design §7.4 / t10）：Web 会话平面入口不再绑定 TUI 形态。
-// pi/omp 的平面由 CLI 扩展进程宿主提供；claudecode 的平面由 CodeBox 进程内
+// pi 的平面由 CLI 扩展进程宿主提供；claudecode 的平面由 CodeBox 进程内
 // claudewebui server 提供（服从同一 /webui 探测契约）；opencode/codex 无平面。
 // 取舍：本闸门只放行「显式入口」——探测 enable、「切换至 Web 平面视图」菜单项、
 // Web 平面徽标与 ?view=webplane 深链；**缺省视图策略不变**（claudecode 仍时间线，
 // 见 activeView 内 D5 注释），避免恒 available 的内置平面劫持既有主阅读面。 ---
-const webPlaneCapable = computed(() => isTuiCli.value || store.detail?.cliType === 'claudecode');
+const webPlaneCapable = computed(() => store.detail?.cliType === 'pi' || store.detail?.cliType === 'claudecode');
 
-// --- Web 会话平面探测与轮询（C2/C4）：仅针对具备平面的会话（pi/omp/claudecode，
+// --- Web 会话平面探测与轮询（C2/C4）：仅针对具备平面的会话（pi/claudecode，
 // §7.4；composable 本体 appType 无关，enabled=false 时不探测） ---
 const {
   state: webuiState,
@@ -80,7 +80,7 @@ export type WorkspaceView = 'timeline' | 'terminal' | 'webplane';
 //   - 非 TUI CLI（claudecode/opencode/codex）：默认结构化时间线（R3）
 //     · claudecode 虽具备 Web 平面，缺省仍时间线（D5 取舍：内置平面恒 available，
 //       不得劫持既有主阅读面）——仅经菜单项或 ?view=webplane 深链显式进入。
-//   - TUI CLI（pi/omp）：默认视图策略：
+//   - TUI CLI（pi/agy）：默认视图策略：
 //     - webui available → webplane
 //     - probing → webplane（显示加载态，0.5–1s 轮询）
 //     - unavailable/unknown → terminal（终端仿真，现状不回归）
@@ -277,7 +277,7 @@ function jumpToGap(): void {
     <header class="workspace-header">
       <!-- 页面返回按钮：
            1. 诊断面（非 TUI CLI 临时查看终端）：返回主阅读面；
-           2. TUI 会话（pi/omp）切到时间线时：返回终端面；
+           2. TUI 会话（pi/agy）切到时间线时：返回终端面；
            3. 默认主面（非 TUI 在时间线，或 TUI 在终端/Web 平面）：返回会话大厅 -->
       <button
         v-if="isDiagnostic"
@@ -326,7 +326,7 @@ function jumpToGap(): void {
           </svg>
         </button>
         <div v-if="menuOpen" ref="menuPanelRef" class="menu-panel" role="menu" aria-label="会话操作菜单">
-          <!-- TUI 会话 (pi/omp) 菜单项：三面切换（Web 平面/时间线/终端），webui 非 available 时隐藏 Web 平面入口 -->
+          <!-- TUI 会话 (pi/agy) 菜单项：三面切换（Web 平面/时间线/终端），webui 非 available 时隐藏 Web 平面入口 -->
           <template v-if="isTuiCli">
             <button
               v-if="webuiAvailable && activeView !== 'webplane'"
@@ -455,7 +455,7 @@ function jumpToGap(): void {
       <button type="button" class="banner-action" @click="router.replace({ name: 'lobby' })">返回大厅</button>
     </div>
 
-    <!-- 主阅读面：结构化内容转化时间线（其余 CLI 默认，或 pi/omp 切换至此） -->
+    <!-- 主阅读面：结构化内容转化时间线（其余 CLI 默认，或 pi/agy 切换至此） -->
     <TimelineView
       v-if="activeView === 'timeline'"
       ref="timelineRef"
@@ -471,7 +471,7 @@ function jumpToGap(): void {
       @open-diagnostic="openDiagnostic"
     />
 
-    <!-- 终端仿真面：xterm 仿真网格（pi/omp 默认主面，其余 CLI 诊断面） -->
+    <!-- 终端仿真面：xterm 仿真网格（pi/agy 默认主面，其余 CLI 诊断面） -->
     <RawTerminalView
       v-else-if="activeView === 'terminal'"
       :subscribe="store.subscribeRawOutput"
@@ -482,7 +482,7 @@ function jumpToGap(): void {
       @data="(data: string) => store.sendRaw(data)"
     />
 
-    <!-- Web 会话平面：嵌入 webui 页面（pi/omp 默认/首选，C2/C4；claudecode 仅显式进入，§7.4） -->
+    <!-- Web 会话平面：嵌入 webui 页面（pi/agy 默认/首选，C2/C4；claudecode 仅显式进入，§7.4） -->
     <template v-else-if="activeView === 'webplane'">
       <!-- 控制权引导条（条幅在上、iframe 在下，不遮挡 iframe 输入台；
            接管为显式用户动作，失败走 store 既有 controlNotice 展示） -->

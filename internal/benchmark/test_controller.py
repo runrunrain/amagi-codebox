@@ -75,9 +75,16 @@ class Trials(unittest.TestCase):
         binary = c.binary("0.28.0")
         binary.parent.mkdir(parents=True)
         binary.write_text("""#!/usr/bin/env python3
-import json,sys
+import json,os,sys
 from pathlib import Path
 arg=lambda key:sys.argv[sys.argv.index(key)+1]
+agent=arg('-a')
+if agent=='codex':
+ assert arg('--api-format')=='openai_responses' and '--ak' not in sys.argv
+ assert os.getenv('CODEBOX_MODEL_KEY')=='codex-fixture-key'
+else:
+ assert arg('--ak')=='version=1.7.0'
+ assert os.getenv('CODEBOX_MODEL_KEY')=='shared-fixture-key'
 root=Path(arg('--jobs-dir'))/arg('--job-name')
 trial=root/'fix-git__sample'
 trial.mkdir(parents=True)
@@ -88,7 +95,8 @@ trial.mkdir(parents=True)
         binary.chmod(0o700)
         plan = dict(
             c.read(self.folder / "plan.json"),
-            agents=["pi", "amagi"],
+            agents=["pi", "amagi", "codex"],
+            total=3,
             attempts=1,
             parallel=1,
             harbor="0.28.0",
@@ -98,15 +106,55 @@ trial.mkdir(parents=True)
         )
         with patch.object(c, "release_task") as stage:
             self.assertEqual(
-                c.execute(self.folder, plan, {"model": "openai/example"}), "completed"
+                c.execute(self.folder, plan, {"model": "anthropic/example", "key": "shared-fixture-key",
+                    "peers": {"codex": {"model": "openai/other", "format": "openai-responses", "key": "codex-fixture-key"}}}), "completed"
             )
             self.assertEqual(stage.call_count, 1)
         result = c.detail(self.id)
         self.assertEqual(
             {r["agent"]: r["reward"]["reward"] for r in result["rows"]},
-            {"pi": 0, "amagi": 1},
+            {"pi": 0, "amagi": 1, "codex": 1},
         )
-        self.assertEqual(len(result["jobs"]), 2)
+        self.assertEqual(len(result["jobs"]), 3)
+
+    def test_base_image_retries_only_pinned_images_from_selected_tasks(self):
+        data = self.folder / "dataset"
+        image = "node:22@sha256:" + "a" * 64
+        for task in ("chosen", "other"):
+            env = data / task / "environment"
+            env.mkdir(parents=True)
+            (env / "Dockerfile").write_text("FROM " + (image if task == "chosen" else "elsewhere:latest") + "\n")
+        with patch.object(c, "output", side_effect=[ValueError("missing"), ValueError("untagged"), ""]) as docker, patch.object(
+            c, "pull_base_image", side_effect=[ValueError("EOF"), None]
+        ) as pull:
+            c.warm_base_images(data, ["chosen"], self.folder)
+            self.assertEqual(pull.call_count, 2)
+            pull.assert_called_with(image, self.folder)
+            docker.assert_called_with("docker", "image", "tag", image, "node:22", timeout=10)
+        with patch.object(c, "output", return_value="already cached"), patch.object(c, "pull_base_image") as pull:
+            c.warm_base_images(data, ["chosen"], self.folder)
+            pull.assert_not_called()
+
+    def test_namespaced_docker_failure_survives_reopen(self):
+        plan = c.read(self.folder / "plan.json")
+        c.save(self.folder / "plan.json", {**plan, "tasks": ["cumulative-layout-shift"]})
+        c.save(self.folder / "state.json", {"status": "completed"})
+        for agent in ["pi", "antigravity-cli"]:
+            job = self.folder / "jobs" / (agent + "-1")
+            trial = job / "sample"
+            trial.mkdir(parents=True)
+            c.save(job / "result.json", {"stats": {"n_completed_trials": 1, "n_errored_trials": 1}})
+            c.save(trial / "config.json", {})
+            c.save(trial / "result.json", {"task_name": "terminal-bench/cumulative-layout-shift",
+                "finished_at": "today", "exception_info": {"exception_type": "RuntimeError",
+                "exception_message": "failed to resolve source metadata: EOF"}})
+            (trial / "trial.log").write_text("pull failed")
+        detail = c.detail(self.id)
+        self.assertEqual(c.status(self.folder)["status"], "failed")
+        self.assertEqual(detail["state"]["status"], "failed")
+        self.assertEqual([r["task"] for r in detail["rows"]], ["cumulative-layout-shift"] * 2)
+        self.assertTrue(all(r["error"] == "基础镜像拉取失败" for r in detail["rows"]))
+        self.assertEqual(c.artifact_text(dict(id=self.id, job="antigravity-cli-1", trial="sample", kind="trial")), "pull failed")
 
     def test_running_reconnect_and_interruption(self):
         pid = c.os.getpid()

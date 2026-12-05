@@ -7,7 +7,7 @@ import {
 } from '../../../components/terminal/webPlaneGate'
 
 // 五 AppType（internal/session/types.go）中不具备 Web 平面的三类 + 脏值。
-const NON_CAPABLE = ['omp', 'opencode', 'codex', 'unknown-cli']
+const NON_CAPABLE = ['agy', 'opencode', 'codex', 'unknown-cli']
 
 // ---- 支持平面集合 ----
 
@@ -23,7 +23,7 @@ describe('webPlaneCapable（切换控件 / webui 探测的类型闸门）', () =
     expect(webPlaneCapable('claudecode')).toBe(true)
   })
 
-  it('omp / opencode / codex / 未知类型：不具备（与 happy-path 成对）', () => {
+  it('agy / opencode / codex / 未知类型：不具备（与 happy-path 成对）', () => {
     for (const appType of NON_CAPABLE) {
       expect(webPlaneCapable(appType)).toBe(false)
     }

@@ -71,7 +71,7 @@ PI_CONFIG_BROWSER_CHANNEL=chrome npx playwright test --config e2e/pi-amagi-confi
 
 根目录 `bind_manifest_test.go` 用反射冻结 Wails 绑定表面，属于每次 `go test` 都会执行的硬断言：
 
-- **禁止原始服务入列**：Bind 列表中不得出现 `pty.Service` / `secrets.SecretsService` / `envcheck.Service` / `logging.Service` / `updater.Service` / `ompconfig.Service` / `opencodeconfig.Service`（C-01 及 Phase 1–4 绑定收敛）。
+- **禁止原始服务入列**：Bind 列表中不得出现 `pty.Service` / `secrets.SecretsService` / `envcheck.Service` / `logging.Service` / `updater.Service` / `opencodeconfig.Service`（C-01 及 Phase 1–4 绑定收敛）。
 - **禁止 App 旁路方法**：`StopAllSessions`、`GetOutputHistory`、`Register/Unregister{Output,Exit,Resize}Callback` 不得存在于 `App` 导出方法面。
 - **App 收口与窄门面冻结**：`HasProviderAPIKey`、`GetProviderAPIKey` 窄门面必须存在；已迁至 `remoteAppAdapter` 或下线/内部化的 `QuickLaunch`、`GetEnvCheckOperationState`、`GetEnvCheckStatus`、`GetConfigService`、`GetPathsService`、`GetSettingsService`、`GetSessionWebUI`、`ProbeSessionWebUI`、`SaveAllConfig`、`GetKeyDiagnostics`、`ClearStoppedSessionsDetailed`、`GetLaunchCompensationDebts`、`RetryLaunchCompensationDebt` 不得再暴露于 `App`。
 - **门控门面必须可达**：`PtyWrite`、`PtyWriteLarge`、`PtyResize`、`StopSession`、`RemoveSession`、`ClearStoppedSessions`、`GetOutputHistorySnapshot` 必须存在。

@@ -40,7 +40,7 @@ Amagi CodeBox 的桌面前端采用 hash 路由（`createWebHashHistory`），UR
 
 页面核心元素（按视觉顺序）：
 
-1. **引擎方块选择（engine tiles）**：在五种引擎间切换——**ClaudeCode、Pi、OpenCode、Oh My Pi、Codex**。每种引擎的后续可选项不同。
+1. **引擎方块选择（engine tiles）**：在五种引擎间切换——**ClaudeCode、Pi、OpenCode、Antigravity CLI、Codex**。每种引擎的后续可选项不同。
 2. **服务提供商**：下拉选择当前引擎对应的 provider。
 3. **预设配置**：下拉选择当前 provider 下的 preset。
 4. **启动模式**：下拉选择启动方式。常见取值包括：
@@ -110,10 +110,9 @@ WSL Pi 仍直接使用 Windows 的 agent 根读取配置、登录凭据与插件
 
 - **一级 Pill 导航**（`MAIN_TABS`）：
     - **服务提供商**：网格展示所有 provider，进入详情可编辑。
-    - **预设**：按协议格式管理公共预设，二级 Tab 为 **Anthropic 格式 / OpenAI 格式**。Claude Code 使用 Anthropic 格式；Codex、Pi、OMP 共享 OpenAI 格式。预设编辑弹窗（`PresetDialog.vue`）中含 **视觉能力标记**（识图 Vision / 识视频 Video / 优先级）与 **「导出到识图 / 识视频清单」开关**：前者声明模型能力（驱动 pi/omp 托管条目的 `input` 声明与守卫放行），后者控制是否写入 `~/.agents/amagi-media-models.json` 供 amagi-media-understanding 等 skill 消费（默认开启；关闭后仅本地守卫放行）。完整契约见 `docs/vision-export-contract.md`。
-    - **CLI 独立配置**：直接编辑各 CLI 自己的配置文件，二级 Tab 为 **Pi / OMP / OpenCode**：
+    - **预设**：按协议格式管理公共预设，二级 Tab 为 **Anthropic 格式 / OpenAI 格式**。Claude Code 使用 Anthropic 格式；Codex、Pi 共享 OpenAI 格式。预设编辑弹窗（`PresetDialog.vue`）中含 **视觉能力标记**（识图 Vision / 识视频 Video / 优先级）与 **「导出到识图 / 识视频清单」开关**：前者声明模型能力（驱动 pi 托管条目的 `input` 声明与守卫放行），后者控制是否写入 `~/.agents/amagi-media-models.json` 供 amagi-media-understanding 等 skill 消费（默认开启；关闭后仅本地守卫放行）。完整契约见 `docs/vision-export-contract.md`。
+    - **CLI 独立配置**：直接编辑各 CLI 自己的配置文件，二级 Tab 为 **Pi / OpenCode**：
         - Pi 三级 Tab：Agent 配置（`~/.pi/agent/amagi.json`）/ 模型提供商（`~/.pi/agent/models.json`）/ 认证登录（`~/.pi/agent/auth.json`）。
-        - OMP 三级 Tab：Agent 配置（`~/.omp/agent/config.yml`）/ 模型提供商（`~/.omp/agent/models.yml`）。
         - OpenCode 三级 Tab：预设管理 / 全局配置（`~/.config/opencode/opencode.json`）。
 - **顶部右侧操作**（仅本机模式可见）：
     - **导出完整配置**：导出可迁移到新设备的完整 JSON 快照，包含明文密钥、环境变量和 CLI 独立配置，请妥善保管。
@@ -125,12 +124,12 @@ Provider 与 Preset 的概念、字段含义与 `models.json` 结构详见 [./pr
 
 ## 扩展管理 `/extensions`（ExtensionsView）
 
-页面描述："管理 Claude Code、OpenCode、Codex、Pi、OMP 的插件，以及 ~/.agents 下的共用技能与共用 MCP"。
+页面描述："管理 Claude Code、OpenCode、Codex、Pi 的插件，以及 ~/.agents 下的共用技能与共用 MCP"。
 
 - **ZCode 式两栏子页布局**：左侧子页导航按「公共 / Agent」分组，右侧为子页内容区。
     - **公共 · 共用技能**：管理 `~/.agents/skills` 与 `~/.agents/skills-disabled` 下的共用技能（详见 [./plugins.md](./plugins.md#共用技能子页)）。
     - **公共 · 共用 MCP**：管理 `~/.agents/.mcp.json` 登记的 MCP 服务器并分发到四个引擎（详见 [./plugins.md](./plugins.md#共用-mcp-子页)）。
-    - **Agent · ClaudeCode / OpenCode / Codex / Pi / OMP**：五个引擎子页。Claude 与 Codex 支持 marketplace；OpenCode 直接按模块地址安装；Pi 管理 agent 目录下的 packages；OMP 通过 `omp plugin` 子命令管理。
+    - **Agent · ClaudeCode / OpenCode / Codex / Pi**：四个引擎子页。Claude 与 Codex 支持 marketplace；OpenCode 直接按模块地址安装；Pi 管理 agent 目录下的 packages。
 
 插件系统对应后端 `internal/plugin`、`internal/opencodeplugin`、`internal/codexplugin`、`internal/piplugin` 与 `internal/ompplugin`，共用技能对应 `internal/sharedskills`，共用 MCP 对应 `internal/sharedmcp`，能力差异详见 [./plugins.md](./plugins.md)。
 
@@ -138,7 +137,7 @@ Provider 与 Preset 的概念、字段含义与 `models.json` 结构详见 [./pr
 
 ## 环境检测 `/envcheck`（EnvCheckView）
 
-页面描述："CLI 工具安装状态、版本与 PATH 校验"。检测对象为五种工具：Claude Code、OpenCode、Codex、Pi 与 OMP（`internal/envcheck/types.go` 的 `CLITool` 枚举）。
+页面描述："CLI 工具安装状态、版本与 PATH 校验"。检测对象为五种工具：Claude Code、OpenCode、Codex、Pi 与 agy（`internal/envcheck/types.go` 的 `CLITool` 枚举）。
 
 `App.Startup` 异步触发首次全量检测（`CheckAll`），结果缓存并由本页展示。页面通常提供：
 
@@ -158,7 +157,7 @@ Provider 与 Preset 的概念、字段含义与 `models.json` 结构详见 [./pr
 
 ## 使用统计 `/usage`（UsageView）
 
-页面描述："模型用量、缓存经济性与成本趋势；默认只统计会话日志"。覆盖五种引擎：Claude Code、OpenCode、Codex、Pi、Oh My Pi（应用筛选器中的五个选项）。数据源为各 CLI 的会话日志（`~/.claude/projects`、`~/.codex/sessions`、OpenCode 存储、`~/.pi/agent/sessions`、`~/.omp/agent/sessions` 等，枚举逻辑见 `internal/usage/sync.go`），汇总进本地 `usage.db`。
+页面描述："模型用量、缓存经济性与成本趋势；默认只统计会话日志"。覆盖 Claude Code、OpenCode、Codex、Pi。数据源为各 CLI 的会话日志（`~/.claude/projects`、`~/.codex/sessions`、OpenCode 存储、`~/.pi/agent/sessions` 等，枚举逻辑见 `internal/usage/sync.go`），汇总进本地 `usage.db`。
 
 - **时间范围**：今日、近 7 天、近 30 天、本月，或自定义起止日期。默认"近 30 天 + 仅会话日志"，避免代理实时记录与会话日志重复计算。
 - **Token 用量**：以 `m`（百万 Token）展示新输入、输出、缓存读取和缓存写入；对 Codex 的缓存读取会先从原始输入中拆出，避免重复统计。
@@ -182,7 +181,7 @@ Provider 与 Preset 的概念、字段含义与 `models.json` 结构详见 [./pr
 ### 操作步骤
 
 1. 进入"会话设置"页（路由 `/`）。
-2. 在顶部引擎方块中选择：ClaudeCode / Pi / OpenCode / Oh My Pi / Codex。
+2. 在顶部引擎方块中选择：ClaudeCode / Pi / OpenCode / Antigravity CLI / Codex。
 3. 选择服务提供商与预设。ClaudeCode 要求所选 provider 兼容 Anthropic 格式。
 4. 选择启动模式（`embedded` 或外部模式）；（仅 `embedded`）按需选择终端 Shell。
 5. 设置工作目录（OpenCode 必填）。
@@ -202,7 +201,7 @@ Provider 与 Preset 的概念、字段含义与 `models.json` 结构详见 [./pr
 | Codex | `LaunchCodexSession` | `modelName, providerID, mode, workDir, shellPath` |
 | OpenCode | `LaunchOpenCode` | `providerName, presetName, mode, workDir, shellPath` |
 | Pi | `LaunchPiSession` | `modelName, providerID, mode, workDir, shellPath` |
-| Oh My Pi | `LaunchOmpSession` | `modelName, providerID, mode, workDir, shellPath` |
+| Antigravity CLI | `LaunchAgySession` | `modelName, providerID, mode, workDir, shellPath` |
 
 返回值为会话 ID（字符串）。会话状态、PID、启动时间等字段由 `internal/session.Session` 与 `SessionInfo` 承载。
 
@@ -218,7 +217,7 @@ const (
     AppTypeOpenCode   AppType = "opencode"
     AppTypeCodex      AppType = "codex"
     AppTypePi         AppType = "pi"
-    AppTypeOhMyPi     AppType = "omp"
+    AppTypeAgy     AppType = "agy"
 )
 ```
 

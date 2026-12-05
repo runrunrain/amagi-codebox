@@ -34,13 +34,12 @@ func (a *App) syncProvidersToHarnessesLocked() error {
 
 	providers := a.Config.GetProviders()
 	presets := a.Config.GetAllTerminalPresets()
-	// Pi/OMP consume the shared OpenAI preset bucket only (the Anthropic bucket
+	// Pi consume the shared OpenAI preset bucket only (the Anthropic bucket
 	// belongs to Claude Code); OpenCode keeps consuming both public buckets as
 	// before, so its opencode.json provider entries are unchanged.
-	piOmpModelsByProvider := collectManagedProviderModels(providers, presets, a.Config.GetModalityProbeCache(), []config.TerminalPresetType{config.TerminalPresetOpenAI})
+	piModelsByProvider := collectManagedProviderModels(providers, presets, a.Config.GetModalityProbeCache(), []config.TerminalPresetType{config.TerminalPresetOpenAI})
 	openCodeModelsByProvider := collectManagedProviderModels(providers, presets, a.Config.GetModalityProbeCache(), config.ValidTerminalPresetTypes())
 	piProviders := map[string]any{}
-	ompProviders := map[string]any{}
 	openCodeProviders := map[string]any{}
 	var syncErrs []error
 
@@ -53,9 +52,8 @@ func (a *App) syncProvidersToHarnessesLocked() error {
 	for _, name := range names {
 		provider := providers[name]
 		apiKey, _ := a.getProviderAPIKey(name, provider)
-		models := piOmpModelsByProvider[name]
+		models := piModelsByProvider[name]
 		openCodeModels := openCodeModelsByProvider[name]
-		// A harness custom provider without any model is unusable and some OMP
 		// versions reject the whole models.yml for it. Keep the CodeBox provider
 		// as the source of truth, but do not publish it until a model is set.
 		if len(models) == 0 && len(openCodeModels) == 0 {
@@ -76,13 +74,6 @@ func (a *App) syncProvidersToHarnessesLocked() error {
 			appendHarnessProviderEntries(piProviders, piCfg)
 		}
 
-		ompCfg, err := launcher.BuildOmpManagedProviderConfig(name, provider, apiKey, models)
-		if err != nil {
-			syncErrs = append(syncErrs, fmt.Errorf("build OMP provider %q: %w", name, err))
-		} else {
-			appendHarnessProviderEntries(ompProviders, ompCfg)
-		}
-
 		id, entry, err := launcher.BuildOpenCodeManagedProviderEntry(name, provider, apiKey, openCodeModels)
 		if err != nil {
 			syncErrs = append(syncErrs, fmt.Errorf("build OpenCode provider %q: %w", name, err))
@@ -95,15 +86,8 @@ func (a *App) syncProvidersToHarnessesLocked() error {
 	if strings.TrimSpace(piDir) == "" {
 		piDir = defaultPiAgentDir()
 	}
-	ompDir := a.providerSyncOmpDir
-	if strings.TrimSpace(ompDir) == "" {
-		ompDir = defaultOmpAgentDir()
-	}
 	if err := launcher.ReconcilePiAgentConfig(map[string]any{"providers": piProviders}, piDir); err != nil {
 		syncErrs = append(syncErrs, fmt.Errorf("sync Pi providers: %w", err))
-	}
-	if err := launcher.ReconcileOmpAgentConfig(map[string]any{"providers": ompProviders}, ompDir); err != nil {
-		syncErrs = append(syncErrs, fmt.Errorf("sync OMP providers: %w", err))
 	}
 	if err := a.OpenCodeConfig.SyncManagedProviders(openCodeProviders); err != nil {
 		syncErrs = append(syncErrs, fmt.Errorf("sync OpenCode providers: %w", err))
@@ -151,5 +135,5 @@ func (a *App) providerSyncError(operation string, err error) error {
 	if a.Log != nil {
 		a.Log.Warn("provider-sync", operation+"后同步 harness 配置失败", err.Error())
 	}
-	return fmt.Errorf("%s已保存，但同步 OpenCode/Pi/OMP 提供商配置失败: %w", operation, err)
+	return fmt.Errorf("%s已保存，但同步 OpenCode/Pi 提供商配置失败: %w", operation, err)
 }

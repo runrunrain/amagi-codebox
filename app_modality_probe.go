@@ -17,7 +17,7 @@ import (
 //     主动要求最新实证，绕过已知性判定直接探测。
 //
 // 有定论结论统一走 RecordModalityProbe 落盘：AppConfig 缓存（provider/model
-// 维度）+ 设备端学习层（model 维度，跨 provider 泛化）+ 重同步 pi/omp 托管
+// 维度）+ 设备端学习层（model 维度，跨 provider 泛化）+ 重同步 pi 托管
 // 配置（探测结论驱动托管条目的 input 声明；契约 v1.4 后不再改写视觉导出
 // 文件，收录回归手动标记）。
 
@@ -71,7 +71,7 @@ func (a *App) commitModalityProbe(providerName, model string, mods config.ModelM
 	if a.Log != nil {
 		a.Log.Info("modality-probe", "多模态能力探测完成: "+config.ModalityProbeKey(providerName, model)+" "+config.ModalityProbeEntry{Vision: mods.Vision, Video: mods.Video, Source: source}.String())
 	}
-	// 能力结论可能影响 pi/omp 托管条目的 input 声明（契约 v1.4：视觉导出文件
+	// 能力结论可能影响 pi 托管条目的 input 声明（契约 v1.4：视觉导出文件
 	// 收录回归手动标记，不受探测影响）：重跑统一同步（旁路产物，失败仅记
 	// 日志，不告警用户）。
 	if err := a.syncProvidersToHarnesses(); err != nil && a.Log != nil {

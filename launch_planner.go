@@ -38,9 +38,9 @@ import (
 type launchConfigPort interface {
 	GetProvider(name string) (*config.Provider, error)
 	ResolveTerminalPreset(terminalType, key string) (string, *config.TerminalPreset, error)
-	// ResolvePiOmpTerminalPreset：pi/omp 启动链专用 resolver（openai 桶优先，
+	// ResolvePiTerminalPreset：pi 启动链专用 resolver（openai 桶优先，
 	// marked anthropic 桶 HarnessSync 预设 opt-in 回退）。
-	ResolvePiOmpTerminalPreset(key string) (string, *config.TerminalPreset, error)
+	ResolvePiTerminalPreset(key string) (string, *config.TerminalPreset, error)
 	// ResolvePiLoginLaunch / RejectPiLoginLaunchRefs：登录引用分类与隔离拒绝
 	//（R1：与公共 stable key 不相交，仅精确命中登录存储或结构化来源 id 才算登录）。
 	ResolvePiLoginLaunch(modelRef, providerRef string) (*config.PiLoginPreset, bool, error)
@@ -134,7 +134,7 @@ func (p *appLaunchPlanner) BuildPlan(_ context.Context, req launchplan.BuildRequ
 	if !ok {
 		recipe = launchplan.StableRecipe{CLIType: req.CLIType}
 	}
-	if recipe.PresetRef != "" && (req.CLIType == contract.CLITypePi || req.CLIType == contract.CLITypeOmp) {
+	if recipe.PresetRef != "" && (req.CLIType == contract.CLITypePi || req.CLIType == contract.CLITypeAgy) {
 		recipe.ModelRef = recipe.PresetRef
 	}
 	if refs := req.StableRefs; refs != nil {
@@ -143,10 +143,10 @@ func (p *appLaunchPlanner) BuildPlan(_ context.Context, req launchplan.BuildRequ
 		}
 		if refs.PresetRef != "" {
 			recipe.PresetRef = refs.PresetRef
-			// Codex/Pi/Omp address terminal presets through ModelRef in their
+			// Codex/Pi address terminal presets through ModelRef in their
 			// existing desktop planners. Preserve that stable-key convention for
 			// a remote preset selection unless the caller supplied a model override.
-			if refs.ModelRef == "" && (req.CLIType == contract.CLITypeCodex || req.CLIType == contract.CLITypePi || req.CLIType == contract.CLITypeOmp) {
+			if refs.ModelRef == "" && (req.CLIType == contract.CLITypeCodex || req.CLIType == contract.CLITypePi || req.CLIType == contract.CLITypeAgy) {
 				recipe.ModelRef = refs.PresetRef
 			}
 		}
@@ -188,8 +188,8 @@ func (p *appLaunchPlanner) BuildPlan(_ context.Context, req launchplan.BuildRequ
 		plan, failure = p.buildCodexPlan(recipe, req)
 	case contract.CLITypePi:
 		plan, failure = p.buildPiPlan(recipe, req)
-	case contract.CLITypeOmp:
-		plan, failure = p.buildOmpPlan(recipe, req)
+	case contract.CLITypeAgy:
+		plan, failure = p.buildAgyPlan(recipe, req)
 	default:
 		return nil, &launchplan.BuildFailure{Kind: launchplan.FailureLaunchContext, CLIType: req.CLIType}
 	}
@@ -581,7 +581,7 @@ func (p *appLaunchPlanner) buildPiPlan(recipe launchplan.StableRecipe, req launc
 	modelRef := recipe.ModelRef
 	// 回退语义：openai 桶（pi 原生桶，撞名优先）→ anthropic 桶 HarnessSync
 	// 标记预设（opt-in）；unmarked anthropic 预设不命中，走 legacy 回退。
-	tpProvider, tp, tpErr := p.config.ResolvePiOmpTerminalPreset(modelRef)
+	tpProvider, tp, tpErr := p.config.ResolvePiTerminalPreset(modelRef)
 	tpFound := tpErr == nil && tp != nil
 	var presetParams config.Parameters
 	if tpFound {
@@ -603,86 +603,94 @@ func (p *appLaunchPlanner) buildPiPlan(recipe launchplan.StableRecipe, req launc
 			}
 		}
 	}
-	var result piOmpLaunchResult
+	var result piLaunchResult
 	if prov, pErr := p.config.GetProvider(providerID); pErr == nil && prov != nil {
 		s := resolvePiLaunchSettings(*prov, modelRef, presetParams)
-		result = piOmpLaunchResult(s)
+		result = piLaunchResult(s)
 	} else {
-		result = piOmpLaunchResult{Model: modelRef}
+		result = piLaunchResult{Model: modelRef}
 	}
-	return p.buildPiOmpPlan(recipe, req, session.AppTypePi, string(config.TerminalPresetOpenAI),
+	return p.buildConfiguredPiPlan(recipe, req, session.AppTypePi, string(config.TerminalPresetOpenAI),
 		launcher.BuildPiModelsConfig, launcher.MergePiAgentConfig,
 		defaultPiAgentDir, launchplan.ConfigPi, result,
 	)
 }
 
 // ---------------------------------------------------------------------------
-// Omp
 // ---------------------------------------------------------------------------
 
-func (p *appLaunchPlanner) buildOmpPlan(recipe launchplan.StableRecipe, req launchplan.BuildRequest) (*launchplan.Plan, *launchplan.BuildFailure) {
-	providerID := recipe.ProviderRef
-	modelRef := recipe.ModelRef
-	// 回退语义：openai 桶（omp 原生桶，撞名优先）→ anthropic 桶 HarnessSync
-	// 标记预设（opt-in）；unmarked anthropic 预设不命中，走 legacy 回退。
-	tpProvider, tp, tpErr := p.config.ResolvePiOmpTerminalPreset(modelRef)
-	tpFound := tpErr == nil && tp != nil
-	var presetParams config.Parameters
-	if tpFound {
-		if tpProvider != "" {
-			providerID = tpProvider
-		}
-		modelRef = tp.Model
-		presetParams = tp.Parameters
+func agyLaunchSettings(cfg launchConfigPort, model, providerID string, keyFor func(string, config.Provider) string) (string, map[string]string, error) {
+	if err := cfg.RejectPiLoginLaunchRefs(providerID, model); err != nil {
+		return "", nil, err
 	}
-	if !tpFound && providerID != "" {
-		if prov, pErr := p.config.GetProvider(providerID); pErr == nil && prov != nil {
-			if preset, ok := prov.Presets[modelRef]; ok {
-				resolved := preset.Model
-				if resolved == "" {
-					resolved = prov.DefaultModel
-				}
-				modelRef = resolved
-				presetParams = preset.Parameters
-			}
-		}
+	if id, preset, err := cfg.ResolveTerminalPreset("openai", model); err == nil && preset != nil {
+		providerID, model = id, preset.Model
 	}
-	var result piOmpLaunchResult
-	if prov, pErr := p.config.GetProvider(providerID); pErr == nil && prov != nil {
-		s := resolveOmpLaunchSettings(*prov, modelRef, presetParams)
-		result = piOmpLaunchResult(s)
-	} else {
-		result = piOmpLaunchResult{Model: modelRef}
+	if providerID == "" {
+		return model, nil, nil
 	}
-	return p.buildPiOmpPlan(recipe, req, session.AppTypeOhMyPi, string(config.TerminalPresetOpenAI),
-		launcher.BuildOmpModelsConfig, launcher.MergeOmpModelsConfig,
-		defaultOmpAgentDir, launchplan.ConfigOmp, result,
-	)
+	p, err := cfg.GetProvider(providerID)
+	if err != nil || p == nil || !p.IsOpenAICompatible() {
+		return "", nil, fmt.Errorf("agy 需要 OpenAI Chat Completions 网关预设")
+	}
+	if p.OpenAI != nil && p.OpenAI.EffectiveWireAPI() == "responses" {
+		return "", nil, fmt.Errorf("agy 网关使用 Chat Completions 协议")
+	}
+	key := keyFor(providerID, *p)
+	if key == "" {
+		return "", nil, fmt.Errorf("agy 网关缺少 API Key")
+	}
+	endpoint := p.EffectiveBaseURL("openai")
+	if endpoint == "" {
+		endpoint = "https://api.openai.com/v1"
+	}
+	env := map[string]string{"AGY_LLM_GATEWAY_URL": endpoint, "AGY_LLM_GATEWAY_WIRE_PROTOCOL": "openai", "AGY_LLM_GATEWAY_API_KEY": key}
+	if model != "" {
+		env["AGY_LLM_GATEWAY_MODELS"] = model
+	}
+	return model, env, nil
 }
 
-// piOmpConfigBuilder is the shared signature for BuildPiModelsConfig / BuildOmpModelsConfig.
-type piOmpConfigBuilder func(providerName string, provider config.Provider, model string, apiKey string, params config.Parameters, presetModels []launcher.ManagedProviderModel) (map[string]any, error)
+func (p *appLaunchPlanner) buildAgyPlan(recipe launchplan.StableRecipe, req launchplan.BuildRequest) (*launchplan.Plan, *launchplan.BuildFailure) {
+	model, overrides, err := agyLaunchSettings(p.config, recipe.ModelRef, recipe.ProviderRef, p.getAPIKey)
+	if err != nil {
+		return nil, &launchplan.BuildFailure{Kind: launchplan.FailureLaunchContext, CLIType: req.CLIType}
+	}
+	spec, err := p.resolveLaunch(platform.ResolveRequest{
+		AppType: string(session.AppTypeAgy), LaunchMode: string(session.ModeEmbedded),
+		RequestedShellPath: recipe.ShellRef, WorkDir: recipe.Workdir, CLIArgs: launcher.AgyArgs(model, overrides["AGY_LLM_GATEWAY_URL"] != ""),
+		Env: launcher.BuildEnv(p.envVars.MergeWithSystem(), overrides), PTYCols: 120, PTYRows: 40,
+	})
+	if err != nil {
+		return nil, &launchplan.BuildFailure{Kind: launchplan.FailureCapability, CLIType: req.CLIType}
+	}
+	return p.finalizePlan(recipe, nil, []launchplan.EffectSpec{
+		{Kind: launchplan.EffectPTYStart, Process: &launchplan.ProcessStartSpec{Mode: launchplan.ModeEmbedded, Resolved: spec, RequireRunHandle: true}},
+		buildBootstrapEffect(spec),
+	})
+}
 
-// piOmpConfigMerger is the shared signature for MergePiAgentConfig / MergeOmpModelsConfig.
-type piOmpConfigMerger func(cfg map[string]any, agentDir string) map[string]any
+type piConfigBuilder func(providerName string, provider config.Provider, model string, apiKey string, params config.Parameters, presetModels []launcher.ManagedProviderModel) (map[string]any, error)
 
-// piOmpLaunchResult holds the resolved provider/model/thinking for Pi/Omp.
-type piOmpLaunchResult struct {
+type piConfigMerger func(cfg map[string]any, agentDir string) map[string]any
+
+// piLaunchResult holds the resolved provider/model/thinking for Pi.
+type piLaunchResult struct {
 	Provider string
 	Model    string
 	Thinking string
 }
 
-func (p *appLaunchPlanner) buildPiOmpPlan(
+func (p *appLaunchPlanner) buildConfiguredPiPlan(
 	recipe launchplan.StableRecipe,
 	req launchplan.BuildRequest,
 	appType session.AppType,
 	terminalType string,
-	configBuilder piOmpConfigBuilder,
-	configMerger piOmpConfigMerger,
+	configBuilder piConfigBuilder,
+	configMerger piConfigMerger,
 	agentDirFn func() string,
 	configTarget launchplan.ConfigTarget,
-	launchResult piOmpLaunchResult,
+	launchResult piLaunchResult,
 ) (*launchplan.Plan, *launchplan.BuildFailure) {
 	fail := func(kind launchplan.BuildFailureKind) (*launchplan.Plan, *launchplan.BuildFailure) {
 		return nil, &launchplan.BuildFailure{Kind: kind, CLIType: req.CLIType}
@@ -692,10 +700,10 @@ func (p *appLaunchPlanner) buildPiOmpPlan(
 	modelRef := recipe.ModelRef
 
 	// Terminal preset / legacy fallback.
-	// 与 buildPiPlan/buildOmpPlan 同一回退语义：openai 桶优先 → marked
+	// 与 buildPiPlan 同一回退语义：openai 桶优先 → marked
 	// anthropic 预设（HarnessSync opt-in）。此处仅取 providerID 回退与
 	// presetParams（模型解析已在调用方写入 launchResult）。
-	tpProvider, tp, tpErr := p.config.ResolvePiOmpTerminalPreset(modelRef)
+	tpProvider, tp, tpErr := p.config.ResolvePiTerminalPreset(modelRef)
 	tpFound := tpErr == nil && tp != nil
 	var presetParams config.Parameters
 	if tpFound {
@@ -708,7 +716,7 @@ func (p *appLaunchPlanner) buildPiOmpPlan(
 	if !tpFound && providerID != "" {
 		if provider, pErr := p.config.GetProvider(providerID); pErr == nil && provider != nil {
 			// 预设命中时仅取 presetParams：模型解析已在调用方经
-			// resolvePiLaunchSettings/resolveOmpLaunchSettings 写入 launchResult，
+			// resolvePiLaunchSettings 写入 launchResult，
 			// 此处的 modelRef 解析结果不会被后续读取。
 			if preset, ok := provider.Presets[modelRef]; ok {
 				presetParams = preset.Parameters
@@ -813,7 +821,6 @@ func (p *appLaunchPlanner) buildPiOmpPlan(
 	}
 	// Claude 订阅账号轮换（design §6.3）：Pi 会话使用 canonical ~/.pi/agent
 	// 根（启动时 provider 无关，运行中可 /login），受管时保守持有凭据
-	// admission；OMP（~/.omp 独立根）不携带。
 	var piAdmissions []launchplan.SharedAdmissionSpec
 	if appType == session.AppTypePi {
 		if credSpec, ok, credErr := p.claudeCredentialAdmissionSpec(); credErr != nil {
@@ -1011,26 +1018,16 @@ func configFileName(target launchplan.ConfigTarget) string {
 	switch target {
 	case launchplan.ConfigPi:
 		return "models.json"
-	case launchplan.ConfigOmp:
-		return "models.yml"
 	default:
 		return ""
 	}
 }
 
-// piProviderMappingForType returns the provider mapping for pi or omp.
 func piProviderMappingForType(terminalType string, p config.Provider) (string, string) {
-	if terminalType == "omp" {
-		return ompProviderMapping(p)
-	}
 	return piProviderMapping(p)
 }
 
-// customProviderID returns the amagi-generated provider ID for Pi or Omp.
 func customProviderID(terminalType, providerID string) string {
-	if terminalType == "omp" {
-		return launcher.OmpProviderID(providerID)
-	}
 	return launcher.PiProviderID(providerID)
 }
 

@@ -2,12 +2,12 @@ package config
 
 import "testing"
 
-// ResolvePiOmpTerminalPreset：pi/omp 启动链专用 resolver 的回退语义——
-// openai 公共桶（pi/omp 原生桶）优先，miss 后仅当 anthropic 桶预设带
+// ResolvePiTerminalPreset：pi 启动链专用 resolver 的回退语义——
+// openai 公共桶（pi 原生桶）优先，miss 后仅当 anthropic 桶预设带
 // HarnessSync 标记（opt-in）才返回；unmarked anthropic 与两桶均 miss
 // 返回 ("", nil, nil)（与 ResolveTerminalPreset 的 not-found 形态一致）。
 
-func TestResolvePiOmpTerminalPreset_OpenAIBucketWinsOnKeyCollision(t *testing.T) {
+func TestResolvePiTerminalPreset_OpenAIBucketWinsOnKeyCollision(t *testing.T) {
 	svc := newTestConfigService(t)
 
 	// 两桶同名 key：openai 桶条目必须胜出。
@@ -22,9 +22,9 @@ func TestResolvePiOmpTerminalPreset_OpenAIBucketWinsOnKeyCollision(t *testing.T)
 		t.Fatalf("SaveTerminalPreset(anthropic): %v", err)
 	}
 
-	prov, tp, err := svc.ResolvePiOmpTerminalPreset("glm/dual")
+	prov, tp, err := svc.ResolvePiTerminalPreset("glm/dual")
 	if err != nil {
-		t.Fatalf("ResolvePiOmpTerminalPreset: %v", err)
+		t.Fatalf("ResolvePiTerminalPreset: %v", err)
 	}
 	if prov != "glm" || tp == nil {
 		t.Fatalf("resolve = (%q, %v), want (glm, preset)", prov, tp)
@@ -34,7 +34,7 @@ func TestResolvePiOmpTerminalPreset_OpenAIBucketWinsOnKeyCollision(t *testing.T)
 	}
 }
 
-func TestResolvePiOmpTerminalPreset_MarkedAnthropicOptIn(t *testing.T) {
+func TestResolvePiTerminalPreset_MarkedAnthropicOptIn(t *testing.T) {
 	svc := newTestConfigService(t)
 
 	if err := svc.SaveTerminalPreset("claude_code", "glm/marked", TerminalPreset{
@@ -44,9 +44,9 @@ func TestResolvePiOmpTerminalPreset_MarkedAnthropicOptIn(t *testing.T) {
 		t.Fatalf("SaveTerminalPreset(anthropic): %v", err)
 	}
 
-	prov, tp, err := svc.ResolvePiOmpTerminalPreset("glm/marked")
+	prov, tp, err := svc.ResolvePiTerminalPreset("glm/marked")
 	if err != nil {
-		t.Fatalf("ResolvePiOmpTerminalPreset: %v", err)
+		t.Fatalf("ResolvePiTerminalPreset: %v", err)
 	}
 	if prov != "glm" || tp == nil {
 		t.Fatalf("resolve = (%q, %v), want (glm, preset)", prov, tp)
@@ -59,7 +59,7 @@ func TestResolvePiOmpTerminalPreset_MarkedAnthropicOptIn(t *testing.T) {
 	}
 }
 
-func TestResolvePiOmpTerminalPreset_UnmarkedAnthropicReturnsNotFound(t *testing.T) {
+func TestResolvePiTerminalPreset_UnmarkedAnthropicReturnsNotFound(t *testing.T) {
 	svc := newTestConfigService(t)
 
 	if err := svc.SaveTerminalPreset("anthropic", "glm/plain", TerminalPreset{
@@ -68,16 +68,16 @@ func TestResolvePiOmpTerminalPreset_UnmarkedAnthropicReturnsNotFound(t *testing.
 		t.Fatalf("SaveTerminalPreset(anthropic): %v", err)
 	}
 
-	prov, tp, err := svc.ResolvePiOmpTerminalPreset("glm/plain")
+	prov, tp, err := svc.ResolvePiTerminalPreset("glm/plain")
 	if err != nil {
-		t.Fatalf("ResolvePiOmpTerminalPreset: %v", err)
+		t.Fatalf("ResolvePiTerminalPreset: %v", err)
 	}
 	if prov != "" || tp != nil {
 		t.Fatalf("unmarked anthropic resolved to (%q, %v), want empty not-found result", prov, tp)
 	}
 }
 
-func TestResolvePiOmpTerminalPreset_BothBucketsMiss(t *testing.T) {
+func TestResolvePiTerminalPreset_BothBucketsMiss(t *testing.T) {
 	svc := newTestConfigService(t)
 
 	if err := svc.SaveTerminalPreset("openai", "openai/only", TerminalPreset{
@@ -86,9 +86,9 @@ func TestResolvePiOmpTerminalPreset_BothBucketsMiss(t *testing.T) {
 		t.Fatalf("SaveTerminalPreset(openai): %v", err)
 	}
 
-	prov, tp, err := svc.ResolvePiOmpTerminalPreset("nonexistent/key")
+	prov, tp, err := svc.ResolvePiTerminalPreset("nonexistent/key")
 	if err != nil {
-		t.Fatalf("ResolvePiOmpTerminalPreset: %v", err)
+		t.Fatalf("ResolvePiTerminalPreset: %v", err)
 	}
 	if prov != "" || tp != nil {
 		t.Fatalf("resolve = (%q, %v), want empty not-found result", prov, tp)

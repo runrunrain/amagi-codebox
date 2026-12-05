@@ -189,8 +189,8 @@ describe('setExtSubPage（子页状态迁移，重构契约 §1.3）', () => {
     expect(store.pluginView).toBe('market');
 
     // 从 shared-skills 切回引擎子页恢复引擎联动契约
-    store.setExtSubPage('omp');
-    expect(store.pluginEngine).toBe('omp');
+    store.setExtSubPage('pi');
+    expect(store.pluginEngine).toBe('pi');
     expect(store.activePluginId).toBeNull();
     expect(store.pluginView).toBe('installed');
   });

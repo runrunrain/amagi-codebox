@@ -114,7 +114,7 @@ Key DTO invariants:
 - `ControlSnapshot` is a 4-variant union on `state`; `deviceName` present ONLY when `state="other"`.
 - `SessionDetail.earliestSeq`/`latestSeq` required even when 0.
 - Response bodies NEVER carry `credential`/`token`/`apiKey`/`remoteToken`/`cookie`. Pairing `code` appears ONLY in `PairingCompleteRequest`.
-- `cliType` 的闭合枚举是 **5 个**：`claudecode` / `opencode` / `codex` / `pi` / `omp`（`contract.KnownCLITypes`，与 `internal/session/types.go` 的五种 AppType 一一对应）。
+- `cliType` 的闭合枚举是 **5 个**：`claudecode` / `opencode` / `codex` / `pi` / `agy`（`contract.KnownCLITypes`，与 `internal/session/types.go` 的五种 AppType 一一对应）。
 
 ## 4. WebSocket v1
 
@@ -229,4 +229,4 @@ Unified REST error body (top-level, NO `{error:{...}}` envelope):
 | 2026-09-13 | 1.3.70 | G2 修复批（remote-webui-plane）：§3.1 代理面增补——CORS 预检豁免（OPTIONS+`Origin:null`+ACRM 本地应答 204+完整 CORS 头，镜像 v1 OPTIONS 纪律，不转发后端）；出向 `Origin` 语义修订为「null 透传、其余删除」（G1 实证，同步此前文档漂移）；控制门写面集合化 `POST /api/input`+`POST /api/agent-interact`+`PUT /api/draft`（快照判定，grace 持有者视为控制者），`GET /api/fs/dirs` 维持配对可读（diting 裁定）；`/api/*` 响应统一 `Cache-Control: no-store`；reqID 解析失败对齐 v1 fail-closed 503。 |
 | 2026-09-13 | 1.3.69 | remote-webui-plane 切片：新增增量面 §3.1 —— `GET /session/{id}/webui` 状态端点（`WebUIStatus{state,url?}`，5 值闭合枚举；token 只经 fragment）与 `/webui/{sid}/...` 反向代理面（device Cookie 鉴权、sid 白名单、出向 Host/Origin/Authorization 改写、WS 子协议透传、`/api/input` 控制门 403、probing→503/其余→404）。两者均在冻结 10 端点清单之外（`contract.V1RestEndpoints`/fixture manifest 不变）；Go 侧符号在 `internal/remote/contract/webui.go`。 |
 | 2026-09-10 | 1.3.65+ | P2-B 读面解耦：`GET /host/summary` provider/探测失败从 503 改为保守降级 200（全部 CLI `available:false`，`launchSettings` 省略；降级方向 fail-closed）。wire DTO/错误码/路径无变更；`pairing/complete` 保持 fail-closed 503；会话列表/详情端点从未依赖该探测。Go 骨架/TS 骨架/fixture 无需同步（无 wire 变更），新增 Go 回归锚 `host_summary_degrade_test.go`。 |
-| 2026-08-22 | 1.3.50 | 对照 `internal/remote/contract` 复核：协议本体（8 事件、12 错误码、关闭码、seq 不变式）无漂移；修正三处过时表述——§1 阶段表标注已全部落地、§6.3 删除「auth.go 待 M1 修复」并描述现行 v1 派发器、§7 从「M0 未接线」更新为已接线现状，`HostSummary.CLIAvailability` 从 4 个 CLI 类型更正为 5 个（补 `omp`）。 |
+| 2026-08-22 | 1.3.50 | 对照 `internal/remote/contract` 复核：协议本体（8 事件、12 错误码、关闭码、seq 不变式）无漂移；修正三处过时表述——§1 阶段表标注已全部落地、§6.3 删除「auth.go 待 M1 修复」并描述现行 v1 派发器、§7 从「M0 未接线」更新为已接线现状，`HostSummary.CLIAvailability` 从 4 个 CLI 类型更正为 5 个（补 `agy`）。 |

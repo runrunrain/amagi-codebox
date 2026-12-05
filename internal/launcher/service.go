@@ -523,59 +523,55 @@ func (s *LauncherService) buildPiCmd(providerName, modelName, thinkingLevel, wor
 	return cmd
 }
 
-// LaunchOmp 启动一个新的 Oh My Pi (omp) 进程，返回启动结果。
-// 支持两种模式：terminal（独立终端）、embedded（内嵌终端）。
-// providerName 非空时附加 --provider providerName；modelName 非空时附加 --model modelName；
-// thinkingLevel 非空时附加 --thinking thinkingLevel（值域 off/minimal/low/medium/high/xhigh/max/auto）。
-// envOverrides 中的键值对（如 OPENAI_API_KEY/ANTHROPIC_API_KEY）会注入到进程环境变量。
-// 复刻 LaunchPi：omp 与 pi 同源，CLI 参数契约一致（--provider/--model/--thinking）。
-func (s *LauncherService) LaunchOmp(
+func (s *LauncherService) LaunchAgy(
 	sessionID string,
-	providerName string,
 	modelName string,
-	thinkingLevel string,
 	mode session.LaunchMode,
 	workDir string,
 	envOverrides map[string]string,
 ) (*LaunchResult, error) {
-	env, networkErr := s.buildEnv(session.AppTypeOhMyPi, envOverrides)
+	env, networkErr := s.buildEnv(session.AppTypeAgy, envOverrides)
 	if networkErr != nil {
 		return nil, networkErr
 	}
 
-	cmd := s.buildOmpCmd(providerName, modelName, thinkingLevel, workDir, env)
+	cmd := s.buildAgyCmd(AgyArgs(modelName, envOverrides["AGY_LLM_GATEWAY_URL"] != ""), workDir, env)
 
-	s.log.Info("launcher", "正在启动 omp 进程", fmt.Sprintf("sessionID=%s mode=%s provider=%s model=%s thinking=%s", sessionID, mode, providerName, modelName, thinkingLevel))
+	s.log.Info("launcher", "正在启动 agy 进程", fmt.Sprintf("sessionID=%s mode=%s model=%s", sessionID, mode, modelName))
 
 	bindingID, err := s.reserveBindingID(sessionID)
 	if err != nil {
 		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
-		s.log.Error("launcher", "omp 进程启动失败", err.Error())
-		return nil, fmt.Errorf("start omp process: %w", err)
+		s.log.Error("launcher", "agy 进程启动失败", err.Error())
+		return nil, fmt.Errorf("start agy process: %w", err)
 	}
 	result := s.registerStartedProcess(sessionID, cmd, bindingID)
-	s.log.Info("launcher", "omp 进程已启动", fmt.Sprintf("sessionID=%s pid=%d", sessionID, result.PID))
+	s.log.Info("launcher", "agy 进程已启动", fmt.Sprintf("sessionID=%s pid=%d", sessionID, result.PID))
 	return result, nil
 }
 
-// buildOmpCmd 构建 omp 进程命令（复刻 buildPiCmd）。
-// providerName 非空时附加 --provider providerName；
-// modelName 非空时附加 --model modelName；
-// thinkingLevel 非空时附加 --thinking thinkingLevel。
-func (s *LauncherService) buildOmpCmd(providerName, modelName, thinkingLevel, workDir string, env []string) *exec.Cmd {
-	args := []string{}
-	if providerName != "" {
-		args = append(args, "--provider", providerName)
+// AgyArgs selects gateway authentication for this session. Credentials stay in
+// the process environment. Native login uses the user's own CLI settings.
+func AgyArgs(model string, gateway bool) []string {
+	var args []string
+	if gateway {
+		settings := map[string]any{"modelProvider": "gateway"}
+		if model != "" {
+			settings["customModelsConfig"] = map[string]any{"customModels": map[string]any{model: map[string]string{"modelName": model}}}
+		}
+		payload, _ := json.Marshal(settings)
+		args = append(args, "--settings", string(payload))
 	}
-	if modelName != "" {
-		args = append(args, "--model", modelName)
+	if model != "" {
+		args = append(args, "--model", model)
 	}
-	if thinkingLevel != "" {
-		args = append(args, "--thinking", thinkingLevel)
-	}
-	cmd := exec.Command(s.resolveCLIPath("omp", env), args...)
+	return args
+}
+
+func (s *LauncherService) buildAgyCmd(args []string, workDir string, env []string) *exec.Cmd {
+	cmd := exec.Command(s.resolveCLIPath("agy", env), args...)
 	cmd.Dir = workDir
 	cmd.Env = env
 	cmd.Stdin = os.Stdin

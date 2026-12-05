@@ -69,7 +69,7 @@ func TestConcurrentRegistryAccess(t *testing.T) {
 		go func(id int) {
 			defer wg.Done()
 			enabled := id%2 == 0
-			if err := env.svc.SetSharedSkillTargets(victim, []Engine{EnginePi, EngineOmp}); err != nil {
+			if err := env.svc.SetSharedSkillTargets(victim, []Engine{EnginePi}); err != nil {
 				errs <- err
 				return
 			}

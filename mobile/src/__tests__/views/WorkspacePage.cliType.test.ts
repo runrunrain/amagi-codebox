@@ -2,7 +2,7 @@
  * __tests__/views/WorkspacePage.cliType.test.ts — P1-A cliType 默认视图分支
  * ---------------------------------------------------------------------------
  * 验证：
- *   · pi / omp 会话默认渲染终端仿真面（RawTerminalView），无诊断视图降级标记，
+ *   · pi / agy 会话默认渲染终端仿真面（RawTerminalView），无诊断视图降级标记，
  *     返回按钮为「大厅」；
  *   · claudecode / opencode / codex 会话维持时间线主面（TimelineView），
  *     ?view=terminal 维持诊断视图语义（带「诊断视图」徽标、返回主阅读面）；

@@ -13,7 +13,7 @@
 
   布局（provider-center-layout-redesign §4.6）：导航即标题，不再有 h2 / subtitle；EditorToolbar 常显
   「即时生效」；空配置不再放大块 EmptyState（下方分类卡本身就能编辑），只在工具栏保留「空文件」状态词；
-  卡片标题统一「中文标题 + code 键名」，和 Pi / OMP 一致。
+  卡片标题统一「中文标题 + code 键名」，和 Pi 一致。
 -->
 <template>
   <div class="oc-global" :class="{ 'editor-local-layout': navigation === 'local' }">

@@ -12,7 +12,6 @@
  *
  * 范式：node 环境 renderToString + store 状态种子驱动门控分支（SSR 不执行 onMounted）；
  * 交互断言走 defineExpose 触发器；ConfirmDialog 弹层内容查 ctx.teleports
- * （renderInstanceAgain 追加到同一 __teleportBuffers，同 ompPluginPanel.test.ts）。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
@@ -52,7 +51,6 @@ import { useToast } from '../../../../composables/useToast';
 import type { SharedSkillView } from '../../../../api/sharedSkills';
 import { renderInstanceAgain } from '../ui/testUtils';
 
-// ---- 测试基建：渲染 + 实例捕获 + 保留 ssr 上下文（teleport buffer 断言用，同 omp 范式） ----
 
 type PushItem = string | Promise<unknown> | PushItem[];
 
@@ -102,7 +100,6 @@ function panelInstance(result: PanelRenderResult): ComponentInternalInstance {
   return found;
 }
 
-/** 同 omp 范式：状态变更后重渲并展开本趟新增的 body teleport 内容 */
 async function rerenderTeleports(result: PanelRenderResult): Promise<string> {
   const bodyBuffer = result.context.__teleportBuffers?.body ?? [];
   const before = bodyBuffer.length;

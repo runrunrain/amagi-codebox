@@ -14,8 +14,6 @@ import (
 	"amagi-codebox/internal/piconfig"
 	"amagi-codebox/internal/settings"
 	"amagi-codebox/internal/usage"
-
-	"gopkg.in/yaml.v3"
 )
 
 const completeConfigExportVersion = "2.0"
@@ -36,11 +34,9 @@ type portableConfigSnapshot struct {
 	// 这些字段时行为完全不变。内容含明文凭据（pi auth.json token、
 	// models.json/models.yml 内联 apiKey 等），与顶层 provider api_key
 	// 明文导出语义一致。
-	PiModelsConfig  json.RawMessage `json:"pi_models_config,omitempty"`  // ~/.pi/agent/models.json
-	PiAuthConfig    json.RawMessage `json:"pi_auth_config,omitempty"`    // ~/.pi/agent/auth.json
-	PiAmagiConfig   json.RawMessage `json:"pi_amagi_config,omitempty"`   // ~/.pi/agent/amagi.json
-	OmpConfig       string          `json:"omp_config,omitempty"`        // ~/.omp/agent/config.yml
-	OmpModelsConfig string          `json:"omp_models_config,omitempty"` // ~/.omp/agent/models.yml
+	PiModelsConfig json.RawMessage `json:"pi_models_config,omitempty"` // ~/.pi/agent/models.json
+	PiAuthConfig   json.RawMessage `json:"pi_auth_config,omitempty"`   // ~/.pi/agent/auth.json
+	PiAmagiConfig  json.RawMessage `json:"pi_amagi_config,omitempty"`  // ~/.pi/agent/amagi.json
 }
 
 func (p portableConfigSnapshot) validate() error {
@@ -130,21 +126,7 @@ func validateJSONObjectConfig(content string) error {
 	return nil
 }
 
-// validateYAMLMappingConfig 校验 omp 配置内容：合法 YAML 且根为映射，与
-// ompconfig Save* 方法的写入校验保持一致。
-func validateYAMLMappingConfig(content string) error {
-	var root map[string]any
-	if err := yaml.Unmarshal([]byte(content), &root); err != nil {
-		return fmt.Errorf("invalid YAML: %w", err)
-	}
-	if root == nil {
-		return errors.New("root must be a YAML mapping")
-	}
-	return nil
-}
-
-// appendCLIConfigSections 将 CLI 独立配置（pi 的 models.json/auth.json/
-// amagi.json 与 omp 的 config.yml/models.yml）全文读入 portable 快照。
+// appendCLIConfigSections 读取 Pi 的 models.json、auth.json 和 amagi.json。
 // 这些 section 采用尽力而为语义：对应文件不存在时静默跳过（不导出占位
 // 骨架，避免把“源设备未使用该 CLI”误表达为“空注册表”），读取失败或
 // 内容非法时记 Warn 跳过该字段，单个 CLI 配置损坏不阻断完整导出
@@ -157,12 +139,6 @@ func (a *App) appendCLIConfigSections(portable *portableConfigSnapshot) {
 			a.PiConfig.GetAuthConfigPath, a.PiConfig.GetAuthConfig, validateJSONObjectConfig)
 		portable.PiAmagiConfig = readCLIConfigSection(a, "pi_amagi_config",
 			a.PiConfig.GetAmagiConfigPath, a.PiConfig.GetAmagiConfig, validateJSONObjectConfig)
-	}
-	if a.OmpConfig != nil {
-		portable.OmpConfig = string(readCLIConfigSection(a, "omp_config",
-			a.OmpConfig.GetOmpConfigPath, a.OmpConfig.GetOmpConfig, validateYAMLMappingConfig))
-		portable.OmpModelsConfig = string(readCLIConfigSection(a, "omp_models_config",
-			a.OmpConfig.GetModelsConfigPath, a.OmpConfig.GetModelsConfig, validateYAMLMappingConfig))
 	}
 }
 
@@ -225,20 +201,6 @@ func (a *App) applyCLIConfigSections(portable portableConfigSnapshot) error {
 			errs = errors.Join(errs, fmt.Errorf("replace pi amagi config: %w", err))
 		}
 	}
-	if portable.OmpConfig != "" {
-		if a.OmpConfig == nil {
-			errs = errors.Join(errs, errors.New("replace omp config: omp config service is not initialized"))
-		} else if err := a.OmpConfig.SaveOmpConfig(portable.OmpConfig); err != nil {
-			errs = errors.Join(errs, fmt.Errorf("replace omp config: %w", err))
-		}
-	}
-	if portable.OmpModelsConfig != "" {
-		if a.OmpConfig == nil {
-			errs = errors.Join(errs, errors.New("replace omp models config: omp config service is not initialized"))
-		} else if err := a.OmpConfig.SaveModelsConfig(portable.OmpModelsConfig); err != nil {
-			errs = errors.Join(errs, fmt.Errorf("replace omp models config: %w", err))
-		}
-	}
 	return errs
 }
 
@@ -256,8 +218,6 @@ func validateCLIConfigSections(portable portableConfigSnapshot) error {
 		{"pi models config", len(portable.PiModelsConfig) > 0, string(portable.PiModelsConfig), validateJSONObjectConfig},
 		{"pi auth config", len(portable.PiAuthConfig) > 0, string(portable.PiAuthConfig), validateJSONObjectConfig},
 		{"pi amagi config", len(portable.PiAmagiConfig) > 0, string(portable.PiAmagiConfig), piconfig.ValidateAmagiConfig},
-		{"omp config", portable.OmpConfig != "", portable.OmpConfig, validateYAMLMappingConfig},
-		{"omp models config", portable.OmpModelsConfig != "", portable.OmpModelsConfig, validateYAMLMappingConfig},
 	}
 	var errs error
 	for _, section := range sections {

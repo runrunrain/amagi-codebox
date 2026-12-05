@@ -52,7 +52,7 @@ $ npm --prefix frontend run build    # vue-tsc --noEmit && vite build
 1. **插件更新/卸载后**：调 `invalidateSharedExtCache()`（api 层已导出）+ 各面板 `loadAggregated(true)`；P3 的技能面板无自动失效（30s TTL 兜底），P4 在五引擎 update/uninstall 成功路径挂上即可。
 2. **「查看插件」选中态增强**：`setActivePlugin(pluginId)` 目前仅 Claude（`p.id`=插件名）与 Codex（`pluginId`）列表消费；opencode 的 PluginID=Spec、pi 的=source，两引擎的 activePlugin 详情链路是 P4 范围（P2 §二已注明）。跳转时插件列表若未加载，选中态无落点——P4 可在 ExtensionsView 切 engine 时按 activePluginId 触发 load。
 3. **plugin 行 enabled 展示**：目前只有 claude 聚合带回 subitem 禁用态（「已停用」标记）；codex/opencode/pi 的 SubItemsDisabled 为空（P2 §二），P4 补齐后无需改 P3 模板（行模型自动跟随）。
-4. omp 引擎暂无 provider（P2 §二），聚合不会出现 omp 插件行；P4 补 provider 后 UI 零改动。
+4. P4 补 provider 后 UI 零改动。
 
 ## 五、偏差与边界记录
 

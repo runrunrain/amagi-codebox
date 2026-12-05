@@ -33,7 +33,7 @@ func TestWSLSharedGateBeforeDesktopAndRemotePTYForEveryCLI(t *testing.T) {
 		}, nil
 	}
 	t.Cleanup(func() { wslLaunchPreflightProbeFn = origProbe })
-	for _, cli := range []session.AppType{session.AppTypeClaudeCode, session.AppTypeCodex, session.AppTypeOpenCode, session.AppTypePi, session.AppTypeOhMyPi} {
+	for _, cli := range []session.AppType{session.AppTypeClaudeCode, session.AppTypeCodex, session.AppTypeOpenCode, session.AppTypePi, session.AppTypeAgy} {
 		t.Run(string(cli), func(t *testing.T) {
 			runner := &gateStubRunner{result: wslsupply.RunResult{Results: []wslsupply.UnitResult{{
 				Unit: wslsupply.UnitSharedVisionExport, Outcome: wslsupply.UnitBlocked, Detail: "withdrawal-unconfirmed-frozen",

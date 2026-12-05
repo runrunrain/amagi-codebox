@@ -8,7 +8,7 @@ import {
   LaunchOpenCode,
   LaunchCodexSession,
   LaunchPiSession,
-  LaunchOmpSession,
+  LaunchAgySession,
   StopSession,
   GetSessions,
   RemoveSession
@@ -97,16 +97,15 @@ export function launchPiSession(params: {
 }
 
 /**
- * Launch an Oh My Pi (omp) coding agent session
  */
-export function launchOmpSession(params: {
+export function launchAgySession(params: {
   modelName: string;
   providerID: string;
   mode: string;
   workDir: string;
   shellPath?: string;
 }): Promise<string> {
-  return callApi('[api.session.launchOmpSession]', () => LaunchOmpSession(
+  return callApi('[api.session.launchAgySession]', () => LaunchAgySession(
     params.modelName,
     params.providerID,
     params.mode,

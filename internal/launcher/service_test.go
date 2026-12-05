@@ -24,7 +24,7 @@ func TestExternalLaunchEnvAddsHintOnlyForPi(t *testing.T) {
 		return append(env, "amagi_codebox_pi_launch_v1=stale", "AMAGI_TEST_NETWORK_ENV=kept"), nil
 	})
 	overrides := map[string]string{"PI_CODING_AGENT_DIR": "fixture-root", "OPENAI_API_KEY": ""}
-	for _, cli := range []session.AppType{session.AppTypePi, session.AppTypeOhMyPi, session.AppTypeOpenCode, session.AppTypeCodex, session.AppTypeClaudeCode} {
+	for _, cli := range []session.AppType{session.AppTypePi, session.AppTypeAgy, session.AppTypeOpenCode, session.AppTypeCodex, session.AppTypeClaudeCode} {
 		t.Run(string(cli), func(t *testing.T) {
 			out, err := svc.buildEnv(cli, overrides)
 			if err != nil {
@@ -311,54 +311,6 @@ func TestBuildClaudeCmdUsesEffectivePATHWithNativeDefaultAfterPathOverride(t *te
 	}
 	if !pathListContainsForTest(pathValue, overriddenPathDir) {
 		t.Fatalf("launcher PATH %q does not preserve caller override dir %q", pathValue, overriddenPathDir)
-	}
-}
-
-// TestBuildOmpCmdArgs 验证 buildOmpCmd 的参数拼装（复刻 buildPiCmd 契约）：
-// --provider/--model/--thinking 仅在非空时附加；命令经 resolveCLIPath("omp") 解析。
-func TestBuildOmpCmdArgs(t *testing.T) {
-	fakeBinDir := t.TempDir()
-	fakeName := "omp"
-	if runtime.GOOS == "windows" {
-		fakeName += ".exe"
-	}
-	fakeOmpPath := filepath.Join(fakeBinDir, fakeName)
-	if err := os.WriteFile(fakeOmpPath, []byte("test executable"), 0o755); err != nil {
-		t.Fatalf("write fake omp executable: %v", err)
-	}
-
-	svc := NewLauncherService(nil, nil)
-	env := []string{"PATH=" + fakeBinDir}
-
-	// 全参数：provider + model + thinking
-	cmd := svc.buildOmpCmd("amagi-glm", "glm-5", "max", "/work", env)
-	if cmd.Path != fakeOmpPath {
-		t.Errorf("cmd path = %q, want controlled fake omp path %q", cmd.Path, fakeOmpPath)
-	}
-	if cmd.Dir != "/work" {
-		t.Errorf("cmd.Dir = %q, want /work", cmd.Dir)
-	}
-	wantArgs := []string{"--provider", "amagi-glm", "--model", "glm-5", "--thinking", "max"}
-	if strings.Join(cmd.Args[1:], " ") != strings.Join(wantArgs, " ") {
-		t.Errorf("args = %v, want %v", cmd.Args[1:], wantArgs)
-	}
-
-	// 空 thinking：不附加 --thinking
-	cmd2 := svc.buildOmpCmd("amagi-glm", "glm-5", "", "/work", env)
-	if strings.Join(cmd2.Args[1:], " ") != "--provider amagi-glm --model glm-5" {
-		t.Errorf("args without thinking = %v", cmd2.Args[1:])
-	}
-
-	// 全空：无任何附加参数
-	cmd3 := svc.buildOmpCmd("", "", "", "/work", env)
-	if len(cmd3.Args) != 1 {
-		t.Errorf("args with empty inputs = %v, want only the program path", cmd3.Args)
-	}
-
-	// 环境变量透传
-	cmd4 := svc.buildOmpCmd("", "", "", "/work", []string{"OPENAI_API_KEY=sk-test", "PATH=/usr/bin"})
-	if got := envValueForTest(cmd4.Env, "OPENAI_API_KEY"); got != "sk-test" {
-		t.Errorf("env OPENAI_API_KEY = %q, want sk-test", got)
 	}
 }
 

@@ -238,7 +238,9 @@
         </AppButton>
       </template>
 
-      <!-- Non-Claude tools: keep the generic install / update flow. -->
+      <template v-else-if="activeCard.key === 'agy'">
+        <AppButton size="small" variant="ghost" @click="BrowserOpenURL('https://antigravity.google/docs/cli/tutorial/')">官方安装说明</AppButton>
+      </template>
       <template v-else>
         <!--
           canInstall gating：npm 不可用（node/npm 缺失）时后端 StartInstallTool
@@ -266,7 +268,7 @@
           {{ activeCard.isUpdating ? '更新中...' : '更新' }}
         </AppButton>
         <!--
-          Four agent CLIs (opencode/codex/pi/omp): generic uninstall via
+          Four agent CLIs (opencode/codex/pi/agy): generic uninstall via
           RunEnvFixAction('uninstall_tool', tool, '') (E1 shared contract).
           The returned FixActionResult.success only means ACCEPTED — the real
           outcome comes from snapshot.operation (kind=uninstall) terminal
@@ -338,6 +340,7 @@
 </template>
 
 <script setup lang="ts">
+import { BrowserOpenURL } from "../../../wailsjs/runtime/runtime"
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { envcheck } from '../../../wailsjs/go/models'
 import {
@@ -419,7 +422,7 @@ const TOOL_METAS: ToolMeta[] = [
   { key: 'opencode', displayName: 'OpenCode', iconChar: 'O', bgColor: 'rgba(79,195,247,0.15)' },
   { key: 'codex', displayName: 'Codex', iconChar: 'X', bgColor: 'rgba(102,187,106,0.15)' },
   { key: 'pi', displayName: 'Pi', iconChar: 'P', bgColor: 'rgba(52,199,89,0.15)' },
-  { key: 'omp', displayName: 'Oh My Pi', iconChar: 'O', bgColor: 'rgba(48,176,199,0.15)' },
+  { key: 'agy', displayName: 'Antigravity CLI', iconChar: 'A', bgColor: 'rgba(48,176,199,0.15)' },
 ]
 
 const POLL_INTERVAL = 1500
@@ -1380,7 +1383,7 @@ async function handleUninstallAgentCLI(card: CardView): Promise<void> {
 }
 
 /**
- * 四个 Agent CLI（opencode/codex/pi/omp）的通用卸载入口（E1 共享契约）。
+ * 四个 Agent CLI（opencode/codex/pi/agy）的通用卸载入口（E1 共享契约）。
  * RunEnvFixAction('uninstall_tool', tool, '') 的 FixActionResult.success 只
  * 表示「已受理」：绝不能据此显示卸载成功；真实结果以 snapshot.operation
  * （kind=uninstall）的终态为准，由轮询 + watch 出终态横幅并刷新。

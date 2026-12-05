@@ -514,12 +514,12 @@ func TestUpdateToolValidationAndDistroFailure(t *testing.T) {
 	if _, err := svc.UpdateTool("nope"); err == nil {
 		t.Error("UpdateTool(nope) must return an error for unknown tools")
 	}
-	res, err := svc.UpdateTool("omp")
+	res, err := svc.UpdateTool("codex")
 	if err != nil {
-		t.Fatalf("UpdateTool(omp): %v", err)
+		t.Fatalf("UpdateTool(codex): %v", err)
 	}
-	if res.Success || res.Error != "no usable WSL distro installed" || res.Tool != "omp" || res.Package != "@oh-my-pi/pi-coding-agent" {
-		t.Errorf("result = %+v, want structured no-distro failure for omp", res)
+	if res.Success || res.Error != "no usable WSL distro installed" || res.Tool != "codex" || res.Package != "@openai/codex" {
+		t.Errorf("result = %+v, want structured no-distro failure for codex", res)
 	}
 	if calls := f.recorded(); len(calls) != 0 {
 		t.Errorf("no distro means no side effects, got %d runner calls", len(calls))
@@ -556,7 +556,7 @@ func TestCommandFailuresReported(t *testing.T) {
 
 	t.Run("npm upgrade failure", func(t *testing.T) {
 		f := injectFake(t, &fakeWSL{distro: "Ubuntu-Test"})
-		f.cliFlow("omp", "1.0.0", []string{"/home/u/.npm-global/bin/omp"})
+		f.cliFlow("codex", "1.0.0", []string{"/home/u/.npm-global/bin/codex"})
 		base := f.user
 		f.user = func(f *fakeWSL, script string, timeout time.Duration) (string, error) {
 			if strings.Contains(script, "npm i -g") {
@@ -566,7 +566,7 @@ func TestCommandFailuresReported(t *testing.T) {
 		}
 		f.login = effectiveLogin
 
-		res, err := NewService(nil).UpdateTool("omp")
+		res, err := NewService(nil).UpdateTool("codex")
 		if err != nil {
 			t.Fatalf("UpdateTool: %v", err)
 		}
@@ -661,12 +661,12 @@ func TestLongStepsBoundedByTimeouts(t *testing.T) {
 	}
 }
 
-// TestGetStatusReportsFiveCLIs pins the Status surface incl. omp: five tool
+// TestGetStatusReportsManagedCLIs pins the Status surface incl. codex: five tool
 // rows in canonical order, per-tool install detection via native PATH probe,
 // version probe, node version and WSL generation badge.
-func TestGetStatusReportsFiveCLIs(t *testing.T) {
+func TestGetStatusReportsManagedCLIs(t *testing.T) {
 	f := injectFake(t, &fakeWSL{distro: "Ubuntu-Test", wslVer: 2})
-	installed := map[string]bool{"claude": true, "omp": true}
+	installed := map[string]bool{"claude": true, "codex": true}
 	f.user = func(_ *fakeWSL, script string, _ time.Duration) (string, error) {
 		for key := range cliPackages {
 			if strings.Contains(script, "type -P '"+key+"'") {
@@ -683,7 +683,7 @@ func TestGetStatusReportsFiveCLIs(t *testing.T) {
 			return "v22.23.2\n", nil
 		case strings.Contains(script, "claude --version"):
 			return "1.0.0\n", nil
-		case strings.Contains(script, "omp --version"):
+		case strings.Contains(script, "codex --version"):
 			return "9.9.9\n", nil
 		}
 		return "\n", nil
@@ -712,9 +712,9 @@ func TestGetStatusReportsFiveCLIs(t *testing.T) {
 			t.Errorf("%s package = %q, want %q", key, byTool[key].Package, wantPkg)
 		}
 	}
-	ompTs := byTool["omp"]
-	if !ompTs.Installed || ompTs.Version != "9.9.9" || ompTs.ExecutablePath != "/home/u/.npm-global/bin/omp" {
-		t.Errorf("omp status = %+v, want installed with version and path", ompTs)
+	codexTs := byTool["codex"]
+	if !codexTs.Installed || codexTs.Version != "9.9.9" || codexTs.ExecutablePath != "/home/u/.npm-global/bin/codex" {
+		t.Errorf("codex status = %+v, want installed with version and path", codexTs)
 	}
 	if byTool["pi"].Installed {
 		t.Errorf("pi must report not installed:\n%+v", byTool["pi"])

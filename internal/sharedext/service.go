@@ -100,7 +100,6 @@ func (s *Service) SetEngineBaseDir(engine Engine, dir string) {
 //   - codex:     home/.codex（skills → base/skills；mcp → base/config.toml）
 //   - opencode:  home/.config/opencode（skills → base/skills；mcp → base/opencode.json）
 //   - pi:        $PI_CODING_AGENT_DIR → ~/.pi/agent（复刻 internal/piconfig agentDir()）
-//   - omp:       $PI_CODING_AGENT_DIR → ~/.omp/agent（复刻 internal/ompconfig agentDir()）
 func (s *Service) engineBase(engine Engine) (string, error) {
 	if dir, ok := s.overrides[engine]; ok && strings.TrimSpace(dir) != "" {
 		return dir, nil
@@ -118,8 +117,6 @@ func (s *Service) engineBase(engine Engine) (string, error) {
 		return filepath.Join(home, ".config", "opencode"), nil
 	case EnginePi:
 		return piAgentDir(home), nil
-	case EngineOmp:
-		return ompAgentDir(home), nil
 	default:
 		return "", fmt.Errorf("unknown engine %q", engine)
 	}
@@ -134,17 +131,6 @@ func piAgentDir(home string) string {
 		return filepath.Join(home, ".pi", "agent")
 	}
 	return filepath.Join(".", ".pi", "agent")
-}
-
-// ompAgentDir 复刻 internal/ompconfig agentDir()：优先 $PI_CODING_AGENT_DIR。
-func ompAgentDir(home string) string {
-	if env := strings.TrimSpace(os.Getenv("PI_CODING_AGENT_DIR")); env != "" {
-		return env
-	}
-	if strings.TrimSpace(home) != "" {
-		return filepath.Join(home, ".omp", "agent")
-	}
-	return filepath.Join(".", ".omp", "agent")
 }
 
 // engineSkillsDir 解析某引擎的 skills 目标目录。
@@ -180,7 +166,7 @@ func (s *Service) engineMCPTarget(engine Engine) (mcpTarget, error) {
 		return mcpTarget{Path: filepath.Join(base, "config.toml"), Style: "toml"}, nil
 	case EngineOpenCode:
 		return mcpTarget{Path: filepath.Join(base, "opencode.json"), Key: "mcp", Style: "json", BackedUp: true}, nil
-	case EnginePi, EngineOmp:
+	case EnginePi:
 		return mcpTarget{Path: filepath.Join(base, "mcp.json"), Key: "mcpServers", Style: "json"}, nil
 	default:
 		return mcpTarget{}, fmt.Errorf("unknown engine %q", engine)
@@ -250,7 +236,7 @@ func normalizeEngines(engines []Engine) ([]Engine, error) {
 	out := make([]Engine, 0, len(engines))
 	for _, e := range engines {
 		if !ValidEngine(e) {
-			return nil, fmt.Errorf("未知引擎标识 %q（支持 claude/codex/opencode/pi/omp）", string(e))
+			return nil, fmt.Errorf("未知引擎标识 %q（支持 claude/codex/opencode/pi）", string(e))
 		}
 		if seen[e] {
 			continue

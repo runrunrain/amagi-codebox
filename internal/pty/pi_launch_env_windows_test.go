@@ -30,7 +30,7 @@ func TestPiLaunchHintOnExactPTYRestart(t *testing.T) {
 	runs := []struct{ appType, stale, want string }{
 		{"pi", "external-direct", `pi-hint: present=true value="embedded-other"`},
 		{"pi", "embedded-wsl", `pi-hint: present=true value="embedded-other"`},
-		{"omp", "embedded-pwsh", `pi-hint: present=false value=""`},
+		{"agy", "embedded-pwsh", `pi-hint: present=false value=""`},
 	}
 	for i, run := range runs {
 		spec.AppType = run.appType

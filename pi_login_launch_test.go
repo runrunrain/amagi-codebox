@@ -122,7 +122,7 @@ func TestPiLoginBuildPlanAndStableRestart(t *testing.T) {
 		plan.Secrets.Dispose()
 		t.Fatal("logout silently fell back")
 	}
-	for _, cli := range []contract.CLIType{contract.CLITypeClaudeCode, contract.CLITypeCodex, contract.CLITypeOpenCode, contract.CLITypeOmp} {
+	for _, cli := range []contract.CLIType{contract.CLITypeClaudeCode, contract.CLITypeCodex, contract.CLITypeOpenCode, contract.CLITypeAgy} {
 		plan, failure := planner.BuildPlan(context.Background(), launchplan.BuildRequest{CLIType: cli, Origin: launchplan.OriginRemote, StableRefs: &launchplan.StableLaunchRefs{ProviderRef: config.PiLoginProviderID(preset.Provider), PresetRef: key, ModelRef: key}})
 		if failure == nil {
 			plan.Secrets.Dispose()
@@ -140,7 +140,7 @@ func TestPiLoginDesktopRejectsForeignCLIsAndStaleSelection(t *testing.T) {
 		func() (string, error) { return app.LaunchSession(source, key, "embedded", "", "") },
 		func() (string, error) { return app.LaunchCodexSession(key, source, "embedded", "", "") },
 		func() (string, error) { return app.LaunchOpenCode(source, key, "embedded", "", "") },
-		func() (string, error) { return app.LaunchOmpSession(key, source, "embedded", "", "") },
+		func() (string, error) { return app.LaunchAgySession(key, source, "embedded", "", "") },
 	}
 	for _, call := range calls {
 		if _, err := call(); err == nil {

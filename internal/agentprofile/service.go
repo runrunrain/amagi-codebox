@@ -1,16 +1,10 @@
 // Package agentprofile 管理命名 agent 配置档（公司/家一键切换）：
-// 把当前 live 的 agent 配置（pi 的 ~/.pi/agent/amagi.json 与 omp 的
-// ~/.omp/agent/config.yml）快照为命名配置档，并一键应用回 live 文件。
 //
 // 存储：~/.amagi-codebox/agent-profiles.json（0600，临时文件 + rename
 // 原子写入，目录 0700），形状：
 //
 //	{"version":1,"profiles":{"<name>":{"pi":"<amagi.json 全文>",
-//	  "omp":"<config.yml 全文，可为空串>","updatedAt":<epoch ms>}},
 //	 "lastApplied":"<name 或空>"}
-//
-// agentDir 解析复刻 piconfig / ompconfig 现有语义：
-// 优先 $PI_CODING_AGENT_DIR（pi 落 ~/.pi/agent，omp 落 ~/.omp/agent）。
 package agentprofile
 
 import (
@@ -22,8 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"amagi-codebox/internal/fsutil"
 )
 
@@ -33,10 +25,8 @@ const storeVersion = 1
 // maxProfileNameLength 配置档名长度上限（字符，非字节）。
 const maxProfileNameLength = 64
 
-// profile 是单个命名配置档：pi 的 amagi.json 与 omp 的 config.yml 全文快照。
 type profile struct {
 	Pi        string `json:"pi"`
-	Omp       string `json:"omp"`
 	UpdatedAt int64  `json:"updatedAt"`
 }
 
@@ -66,18 +56,6 @@ func piAgentDir() string {
 		return filepath.Join(home, ".pi", "agent")
 	}
 	return filepath.Join(".", ".pi", "agent")
-}
-
-// ompAgentDir 返回 omp 的配置根目录（复刻 ompconfig agentDir 语义）。
-func ompAgentDir() string {
-	if env := strings.TrimSpace(os.Getenv("PI_CODING_AGENT_DIR")); env != "" {
-		return env
-	}
-	home, err := os.UserHomeDir()
-	if err == nil && strings.TrimSpace(home) != "" {
-		return filepath.Join(home, ".omp", "agent")
-	}
-	return filepath.Join(".", ".omp", "agent")
 }
 
 // storeDir 返回配置档存储目录（~/.amagi-codebox）。
@@ -167,7 +145,6 @@ func (s *Service) ListAgentProfiles() (string, error) {
 	return string(out), nil
 }
 
-// GetAgentProfile 返回单个配置档的 JSON（{pi,omp,updatedAt}，预览用）。
 func (s *Service) GetAgentProfile(name string) (string, error) {
 	n, err := validateProfileName(name)
 	if err != nil {
@@ -189,7 +166,6 @@ func (s *Service) GetAgentProfile(name string) (string, error) {
 }
 
 // CaptureAgentProfile 把当前 live 配置快照为命名配置档（存在则覆盖）：
-// pi 的 amagi.json 必须存在且可读；omp 的 config.yml 缺失时记空串。
 func (s *Service) CaptureAgentProfile(name string) error {
 	n, err := validateProfileName(name)
 	if err != nil {
@@ -200,34 +176,24 @@ func (s *Service) CaptureAgentProfile(name string) error {
 	if err != nil {
 		return fmt.Errorf("read live pi amagi config: %w", err)
 	}
-	ompData, err := os.ReadFile(filepath.Join(ompAgentDir(), "config.yml"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("read live omp config: %w", err)
-	}
-
 	store, err := loadStore()
 	if err != nil {
 		return err
 	}
 	store.Profiles[n] = profile{
 		Pi:        string(piData),
-		Omp:       string(ompData),
 		UpdatedAt: time.Now().UnixMilli(),
 	}
 	return saveStore(store)
 }
 
 // SaveAgentProfile 显式内容保存（前端编辑后落档）。pi 侧非空内容必须是
-// 合法 JSON，omp 侧非空内容必须是合法 YAML 且根为映射；非法报错不写。
-func (s *Service) SaveAgentProfile(name, piContent, ompContent string) error {
+func (s *Service) SaveAgentProfile(name, piContent string) error {
 	n, err := validateProfileName(name)
 	if err != nil {
 		return err
 	}
 	if err := validateJSONContent("pi", piContent); err != nil {
-		return err
-	}
-	if err := validateYAMLMappingContent("omp", ompContent); err != nil {
 		return err
 	}
 
@@ -237,7 +203,6 @@ func (s *Service) SaveAgentProfile(name, piContent, ompContent string) error {
 	}
 	store.Profiles[n] = profile{
 		Pi:        piContent,
-		Omp:       ompContent,
 		UpdatedAt: time.Now().UnixMilli(),
 	}
 	return saveStore(store)
@@ -254,30 +219,11 @@ func validateJSONContent(side, content string) error {
 	return nil
 }
 
-// validateYAMLMappingContent 校验非空内容是合法 YAML 且根为映射（空串表示
-// “该侧不管理”，放行），与 ompconfig Save* / app_config_portable 的校验一致。
-func validateYAMLMappingContent(side, content string) error {
-	if content == "" {
-		return nil
-	}
-	var root map[string]any
-	if err := yaml.Unmarshal([]byte(content), &root); err != nil {
-		return fmt.Errorf("invalid %s content: not valid YAML: %w", side, err)
-	}
-	if root == nil {
-		return fmt.Errorf("invalid %s content: root must be a YAML mapping", side)
-	}
-	return nil
-}
-
 // ApplyAgentProfile 应用命名配置档到 live 文件：
 //   - pi 内容非空则写入 ~/.pi/agent/amagi.json（原子写 + 0600）；
-//   - omp 内容非空且 omp agentDir 存在时写入 ~/.omp/agent/config.yml；
 //   - 写前对每个被覆盖的已有 live 文件生成 <file>.bak-<epoch ms> 备份
 //     （仅保留一份，新备份覆盖旧）；
 //   - 成功后更新 lastApplied。
-//
-// 内容非法（pi 非合法 JSON、omp 非映射根 YAML）时报错且不写任何文件。
 func (s *Service) ApplyAgentProfile(name string) error {
 	n, err := validateProfileName(name)
 	if err != nil {
@@ -295,9 +241,6 @@ func (s *Service) ApplyAgentProfile(name string) error {
 	if err := validateJSONContent("pi", p.Pi); err != nil {
 		return err
 	}
-	if err := validateYAMLMappingContent("omp", p.Omp); err != nil {
-		return err
-	}
 
 	nowMs := time.Now().UnixMilli()
 
@@ -311,19 +254,6 @@ func (s *Service) ApplyAgentProfile(name string) error {
 		}
 		if err := fsutil.WritePrivateFile(path, []byte(p.Pi)); err != nil {
 			return err
-		}
-	}
-
-	if p.Omp != "" {
-		dir := ompAgentDir()
-		if dirExists(dir) {
-			path := filepath.Join(dir, "config.yml")
-			if err := backupLiveFile(path, nowMs); err != nil {
-				return err
-			}
-			if err := fsutil.WritePrivateFile(path, []byte(p.Omp)); err != nil {
-				return err
-			}
 		}
 	}
 
@@ -349,12 +279,6 @@ func (s *Service) DeleteAgentProfile(name string) error {
 		store.LastApplied = ""
 	}
 	return saveStore(store)
-}
-
-// dirExists 判断目录是否存在（错误视为不存在）。
-func dirExists(dir string) bool {
-	info, err := os.Stat(dir)
-	return err == nil && info.IsDir()
 }
 
 // backupLiveFile 为将被覆盖的 live 文件生成 <file>.bak-<epoch ms> 备份；

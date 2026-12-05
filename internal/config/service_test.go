@@ -1,7 +1,6 @@
 package config
 
 import (
-	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -170,7 +169,6 @@ func TestSaveTerminalPreset_CommonFormatsAndLegacyAliases(t *testing.T) {
 	cc, _ := svc.GetTerminalPresets("claude_code")
 	cx, _ := svc.GetTerminalPresets("codex")
 	pi, _ := svc.GetTerminalPresets("pi")
-	omp, _ := svc.GetTerminalPresets("omp")
 
 	if len(cc) != 1 || cc["tp1"].Name != "Claude Preset" {
 		t.Fatalf("claude_code presets = %v, want exactly tp1", cc)
@@ -178,8 +176,8 @@ func TestSaveTerminalPreset_CommonFormatsAndLegacyAliases(t *testing.T) {
 	if len(cx) != 2 || cx["tp2"].Name != "Codex Preset" || cx["tp3"].Name != "Pi Preset" {
 		t.Fatalf("openai presets = %v, want shared tp2 + tp3", cx)
 	}
-	if !reflect.DeepEqual(cx, pi) || !reflect.DeepEqual(cx, omp) {
-		t.Fatalf("OpenAI aliases diverged: codex=%v pi=%v omp=%v", cx, pi, omp)
+	if !reflect.DeepEqual(cx, pi) {
+		t.Fatalf("OpenAI aliases diverged: codex=%v pi=%v", cx, pi)
 	}
 }
 
@@ -190,7 +188,6 @@ func TestMigrateTerminalPresetsToFormats_DeduplicatesAndPreservesConflicts(t *te
 		ClaudeCode: map[string]TerminalPreset{"anthropic/default": {Name: "Claude", Provider: "anthropic", Model: "claude-sonnet-4-6"}},
 		Codex:      map[string]TerminalPreset{"openai/shared": shared},
 		Pi:         map[string]TerminalPreset{"openai/shared": piVariant, "openai/same": shared},
-		Omp:        map[string]TerminalPreset{"openai/same": shared},
 	}}
 
 	if !MigrateTerminalPresetsToFormats(cfg) {
@@ -210,7 +207,7 @@ func TestMigrateTerminalPresetsToFormats_DeduplicatesAndPreservesConflicts(t *te
 	if !ok || conflict.Parameters.ReasoningEffort != "max" || !strings.Contains(conflict.Name, "PI") {
 		t.Fatalf("Pi conflict not preserved with provenance: %#v", tp.OpenAI)
 	}
-	if tp.ClaudeCode != nil || tp.Codex != nil || tp.Pi != nil || tp.Omp != nil {
+	if tp.ClaudeCode != nil || tp.Codex != nil || tp.Pi != nil {
 		t.Fatalf("legacy buckets were not cleared: %#v", tp)
 	}
 	if MigrateTerminalPresetsToFormats(cfg) {
@@ -247,7 +244,7 @@ func TestLoadMigratesLegacyCLIBucketsToCommonFormats(t *testing.T) {
 	if _, ok := buckets["openai"]; !ok {
 		t.Fatal("openai common bucket missing after persistence")
 	}
-	for _, old := range []string{"claude_code", "codex", "pi", "omp", "opencode"} {
+	for _, old := range []string{"claude_code", "codex", "pi", "opencode"} {
 		if _, exists := buckets[old]; exists {
 			t.Fatalf("legacy bucket %q persisted after migration: %s", old, data)
 		}
@@ -2962,103 +2959,7 @@ func TestSaveProviderRetainsHeadersAndAuthHeader(t *testing.T) {
 }
 
 // ============================================================================
-// Omp 干净初始环境
 // ============================================================================
-
-// TestOmpPresetSeedingSeedsDefaults 验证首轮 Load 不注入 omp 服务商预设。
-func TestOmpPresetSeedingSeedsDefaults(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "models.json")
-	// 空配置（无 terminal_presets）必须保持干净。
-	if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	svc := NewConfigService(dir)
-	if err := svc.Load(); err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	presets, err := svc.GetTerminalPresets("omp")
-	if err != nil {
-		t.Fatalf("GetTerminalPresets: %v", err)
-	}
-	if len(presets) != 0 {
-		t.Fatalf("expected clean omp presets, got %#v", presets)
-	}
-	// Load 不应为了种子生成 terminal_presets。
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(data), `"omp"`) {
-		t.Fatal("models.json should not contain a seeded terminal_presets.omp")
-	}
-}
-
-// TestOmpPresetSeedingIdempotent 验证二次 Load 零变更（不重复写盘）。
-func TestOmpPresetSeedingIdempotent(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "models.json")
-	if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	svc := NewConfigService(dir)
-	if err := svc.Load(); err != nil {
-		t.Fatalf("first Load: %v", err)
-	}
-	first, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.Load(); err != nil {
-		t.Fatalf("second Load: %v", err)
-	}
-	second, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(first, second) {
-		t.Fatal("second Load rewrote models.json -- omp seeding not idempotent")
-	}
-}
-
-// TestOmpPresetSeedingKeepsUserEntry 验证用户条目保留且不补入其它预设。
-func TestOmpPresetSeedingKeepsUserEntry(t *testing.T) {
-	dir := t.TempDir()
-	userModel := "claude-user-model"
-	cfg := map[string]any{
-		"terminal_presets": map[string]any{
-			"omp": map[string]any{
-				"anthropic/default": map[string]any{
-					"name":     "user-anthropic",
-					"provider": "anthropic",
-					"model":    userModel,
-				},
-			},
-		},
-	}
-	data, err := json.Marshal(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "models.json"), data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	svc := NewConfigService(dir)
-	if err := svc.Load(); err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	presets, err := svc.GetTerminalPresets("omp")
-	if err != nil {
-		t.Fatalf("GetTerminalPresets: %v", err)
-	}
-	// 用户条目保留原值
-	if got := presets["anthropic/default"]; got.Model != userModel {
-		t.Fatalf("user entry was overwritten: got %+v, want model=%s", got, userModel)
-	}
-	if len(presets) != 1 {
-		t.Fatalf("expected only the user preset, got %d: %#v", len(presets), presets)
-	}
-}
 
 // boolPtr remains a small helper used by configuration tests constructing
 // optional boolean fields.

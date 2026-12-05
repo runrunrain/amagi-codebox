@@ -67,7 +67,6 @@ const (
 	ConfigOpenCode ConfigTarget = iota + 1
 	ConfigCodex
 	ConfigPi
-	ConfigOmp
 )
 
 type EffectKind uint8

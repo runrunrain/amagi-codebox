@@ -550,7 +550,7 @@ func TestExportVisionModels_VisionExportTriState(t *testing.T) {
 				"kimi/nil-export": {Name: "nil-export", Provider: "kimi", Model: "gemini-3.7-flash", Vision: true},
 				// 显式 true：与 nil 一致导出。
 				"kimi/explicit-true": {Name: "explicit-true", Provider: "kimi", Model: "gemini-3.7-pro", Vision: true, VisionExport: &explicitTrue},
-				// 显式 false：能力标记保留（驱动 pi/omp input 声明），仅不进清单。
+				// 显式 false：能力标记保留（驱动 pi input 声明），仅不进清单。
 				"kimi/explicit-false": {Name: "explicit-false", Provider: "kimi", Model: "gemini-3.7-nano",
 					Vision: true, Video: true, VisionExport: &explicitFalse},
 			},

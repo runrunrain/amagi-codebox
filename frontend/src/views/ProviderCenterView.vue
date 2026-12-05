@@ -87,7 +87,6 @@
             <div class="pc-subnav-context" role="group" :aria-label="currentCliLabel + ' 配置类型'">
               <span class="pc-subnav-owner">{{ currentCliLabel }} 配置</span>
               <Segmented v-if="store.presetEngine === 'pi'" v-model="piMode" :options="PI_MODES" variant="pill" class="pc-subnav-modes" />
-              <Segmented v-else-if="store.presetEngine === 'omp'" v-model="ompMode" :options="OMP_MODES" variant="pill" class="pc-subnav-modes" />
               <Segmented v-else-if="store.presetEngine === 'opencode'" v-model="openCodeMode" :options="OPENCODE_MODES" variant="pill" class="pc-subnav-modes" />
             </div>
           </template>
@@ -101,10 +100,6 @@
             <PiAmagiConfig v-if="piMode === 'agents'" :key="presetLoadKey" />
             <ProviderRegistryEditor v-else-if="piMode === 'registry'" :key="presetLoadKey" engine="pi" />
             <AuthConfigEditor v-else :key="presetLoadKey" />
-          </template>
-          <template v-else-if="store.presetEngine === 'omp'">
-            <OmpGlobalConfig v-if="ompMode === 'agents'" :key="presetLoadKey" />
-            <ProviderRegistryEditor v-else :key="presetLoadKey" engine="omp" />
           </template>
           <template v-else-if="store.presetEngine === 'opencode'">
             <OpenCodePresets v-if="openCodeMode === 'presets'" :key="presetLoadKey" />
@@ -179,21 +174,18 @@ const MAIN_TABS = [
 
 // 顶侧页签选项（二级：预设分类 / CLI；三级：各 CLI 内的配置文件模式）。
 // 只从纯导航表（configNavigation.ts）派生，文案单一来源，不在此复制；
-// 值与 PresetEngine 以及 piMode / ompMode / openCodeMode 的联合类型字面一致。
 const PRESET_TABS = PRESET_ITEMS.map(({ value, label }) => ({ value, label }));
 const CLI_TABS = [...new Map(CONFIG_PAGES.map((p): [string, string] => [p.id.split(':')[0], p.cli])).entries()]
   .map(([value, label]) => ({ value, label }));
 const modeTabs = (engine: string) => CONFIG_PAGES.filter(p => p.id.startsWith(`${engine}:`))
   .map(p => ({ value: p.id.slice(engine.length + 1), label: p.label }));
 const PI_MODES = modeTabs('pi');
-const OMP_MODES = modeTabs('omp');
 const OPENCODE_MODES = modeTabs('opencode');
 
 const mainTab = ref<'providers' | 'presets' | 'cliconfigs'>('providers');
 const piLoginFilter = ref('');
 const openCodeMode = ref<'presets' | 'global'>('global');
 const piMode = ref<'agents' | 'registry' | 'auth'>('agents');
-const ompMode = ref<'agents' | 'registry'>('agents');
 const showExportConfirm = ref(false);
 const showImportConfirm = ref(false);
 const transferAction = ref<'export' | 'import' | null>(null);
@@ -222,7 +214,7 @@ function onTokenChanged() {
 
 // 二级 engine 双向绑定（写入 store + 触发按需加载）。
 const isPresetPage = (value: string): value is PresetPage => PRESET_ITEMS.some(tab => tab.value === value);
-const CLI_ENGINES: readonly PresetEngine[] = ['pi', 'omp', 'opencode'];
+const CLI_ENGINES: readonly PresetEngine[] = ['pi', 'opencode'];
 
 const presetModel = computed<PresetPage>({
   get: () => (isPresetPage(store.presetEngine) ? store.presetEngine : 'anthropic'),
@@ -255,7 +247,6 @@ const presetLoadKey = ref(0);
 const isWorkspace = computed(() => mainTab.value !== 'providers' && !store.activeProviderId);
 const activePageId = computed<ConfigPageId | `preset:${PresetPage}`>(() => {
   if (mainTab.value === 'presets') return `preset:${presetModel.value}`;
-  if (cliModel.value === 'omp') return `omp:${ompMode.value}`;
   if (cliModel.value === 'opencode') return `opencode:${openCodeMode.value}`;
   return `pi:${piMode.value}`;
 });
@@ -300,7 +291,6 @@ function lazyPreset<T extends Component>(loader: () => Promise<T>) {
 const OpenCodePresets = lazyPreset(() => import('../components/provider/OpenCodePresets.vue'));
 const OpenCodeGlobalConfig = lazyPreset(() => import('../components/provider/OpenCodeGlobalConfig.vue'));
 const PiAmagiConfig = lazyPreset(() => import('../components/provider/PiAmagiConfig.vue'));
-const OmpGlobalConfig = lazyPreset(() => import('../components/provider/OmpGlobalConfig.vue'));
 const ProviderRegistryEditor = lazyPreset(() => import('../components/provider/ProviderRegistryEditor.vue'));
 const AuthConfigEditor = lazyPreset(() => import('../components/provider/AuthConfigEditor.vue'));
 

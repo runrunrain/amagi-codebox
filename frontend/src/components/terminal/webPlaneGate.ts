@@ -17,7 +17,6 @@
 
 /**
  * 具备 Web 平面的会话 AppType 集合（取值对齐 internal/session/types.go 的 AppType）。
- * omp/opencode/codex 无 Web 平面数据面，不在集合内。
  */
 export const WEB_PLANE_APP_TYPES = ['pi', 'claudecode'] as const
 

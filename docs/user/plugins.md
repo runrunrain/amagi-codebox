@@ -1,6 +1,6 @@
 # 插件系统
 
-面向 Amagi CodeBox 的终端用户。本篇说明应用内扩展中心的三类对象——五套引擎插件（Claude Code、OpenCode、Codex、Pi、OMP）、`~/.agents` 下的共用技能与共用 MCP（`~/.agents/.mcp.json` 登记 + 四引擎分发）——各自的安装与管理路径，以及跨引擎子项启停的统一入口。Amagi CodeBox 不自行实现插件运行时；安装和更新优先调用各 CLI 的正式命令，并在其上叠加配置读取、资源展示和子项级启停等能力。
+面向 Amagi CodeBox 的终端用户。本篇说明应用内扩展中心的三类对象——五套引擎插件（Claude Code、OpenCode、Codex、Pi）、`~/.agents` 下的共用技能与共用 MCP（`~/.agents/.mcp.json` 登记 + 四引擎分发）——各自的安装与管理路径，以及跨引擎子项启停的统一入口。Amagi CodeBox 不自行实现插件运行时；安装和更新优先调用各 CLI 的正式命令，并在其上叠加配置读取、资源展示和子项级启停等能力。
 
 相关参考：
 
@@ -21,11 +21,10 @@ Amagi CodeBox 同时管理五套独立的插件/包生态：
 | OpenCode | `internal/opencodeplugin` | `opencode plugin <module> --global`；真相源全局 `opencode.json` / `opencode.jsonc` 的 `plugin` 数组 | `~/.config/opencode/` |
 | Codex | `internal/codexplugin` | `codex plugin ...`；真相源 `~/.codex/` 下的状态与缓存 | `~/.codex/`（或 `CODEX_HOME`） |
 | Pi | `internal/piplugin` | `pi install/remove/update <source>`；真相源 `~/.pi/agent/settings.json` 的 `packages[]` 数组 | `~/.pi/agent/`（或 `PI_CODING_AGENT_DIR`） |
-| OMP | `internal/ompplugin` | `omp plugin list/install/uninstall/enable/disable/upgrade`（CLI `--json` 输出） | `~/.omp/agent/` |
 
-五套引擎与公共对象在应用内统一通过 `/extensions`（扩展管理）页暴露。页面顶部提供「共用技能」「共用 MCP」「共用市场」，以及 Claude Code / OpenCode / Codex / Pi / OMP 五个引擎页签。子页选中状态保存在 `frontend/src/stores/plugin.ts` 的 `extSubPage`（`setExtSubPage` 是唯一写入口；切到引擎子页会联动重置插件视图态，切到共用技能子页不影响引擎态）。
+五套引擎与公共对象在应用内统一通过 `/extensions`（扩展管理）页暴露。页面顶部提供「共用技能」「共用 MCP」「共用市场」，以及 Claude Code / OpenCode / Codex / Pi 五个引擎页签。子页选中状态保存在 `frontend/src/stores/plugin.ts` 的 `extSubPage`（`setExtSubPage` 是唯一写入口；切到引擎子页会联动重置插件视图态，切到共用技能子页不影响引擎态）。
 
-每个引擎子页面板自上而下为：诊断横幅（仅在加载出错或存在警告时出现）、资源计数标签行（Claude 另有「MCP」标签，Pi 另有技能 / 扩展 / 提示词 / 主题标签，行尾为当前标签的搜索框）、工具栏（刷新与安装 / 市场入口）和内容区。插件列表为按市场分组的行式条目（Claude / Codex）或单组平铺，Claude / Codex 点选插件后在右侧查看详情，其余引擎则切换到详情页。Claude / Codex 经「市场」标签或工具栏「浏览插件市场」进入市场视图，「添加市场」统一由扩展管理页弹出的对话框处理。前端 API 层分别落在 `frontend/src/api/` 的 `plugin.ts`、`opencodePlugin.ts`、`codexPlugin.ts`、`piPlugin.ts`、`ompPlugin.ts` 与 `sharedSkills.ts`；公共子页另有 `sharedMcp.ts`。
+每个引擎子页面板自上而下为：诊断横幅（仅在加载出错或存在警告时出现）、资源计数标签行（Claude 另有「MCP」标签，Pi 另有技能 / 扩展 / 提示词 / 主题标签，行尾为当前标签的搜索框）、工具栏（刷新与安装 / 市场入口）和内容区。插件列表为按市场分组的行式条目（Claude / Codex）或单组平铺，Claude / Codex 点选插件后在右侧查看详情，其余引擎则切换到详情页。Claude / Codex 经「市场」标签或工具栏「浏览插件市场」进入市场视图，「添加市场」统一由扩展管理页弹出的对话框处理。前端 API 层分别落在 `frontend/src/api/` 的 `plugin.ts`、`opencodePlugin.ts`、`codexPlugin.ts`、`piPlugin.ts` 与 `sharedSkills.ts`；公共子页另有 `sharedMcp.ts`。
 
 Amagi CodeBox 在 CLI 之上添加的能力：
 
@@ -77,7 +76,6 @@ Amagi CodeBox 在 CLI 之上添加的能力：
 - **状态矩阵**：每格实测目标文件，取值：已分发（distributed，目标内容与登记一致）/ 有更新（drift，登记改过、目标仍是旧内容，可「重新分发」）/ 未分发（not-distributed）/ 冲突（conflict）/ 不支持（unsupported，该引擎无法表达此形态）。
 - **还原语义**：关闭某格开关 = 从该引擎配置移除该条目（带确认弹窗，警示「将移除已写入该引擎配置的托管条目」）；删除登记条目时先逐引擎还原已分发条目，任一引擎失败则整体中止（登记保留、已成功还原的引擎保持已还原、未处理的引擎不再改动）。`mcpServers` / `mcp` 清空后保留空对象，不删键。
 - **外部修改保护**：目标引擎中的条目被外部改过（与上次分发的哈希不一致）时，覆盖或移除都会被拒绝，需在 danger 确认弹窗中强制执行（force）。登记条目内容更新后**不自动重分发**——已分发引擎如实转「有更新」，由用户逐引擎「重新分发」（幂等，等于用当前登记内容重新写入）。
-- **OMP 排除**：OMP（`config.yml`）没有 MCP 配置面，矩阵中恒为只读的 excluded 行——这是当前事实裁定，不是待办；应用不会写任何 OMP 文件。
 
 后端机制在 `internal/sharedmcp`（登记 CRUD / 引擎写入器 / 状态跟踪），前端经 `App` 的共用 MCP 门面访问（见 [../api.md](../api.md)）；`sharedmcp.Service` 不进 Wails Bind 列表。工具栏「打开登记目录」复用通用的 `OpenFileInEditor` 门面。
 
@@ -171,22 +169,6 @@ Pi 的扩展单位是 **package**（包），真相源为 `~/.pi/agent/settings.
 
 agent 目录解析复刻 pi CLI：优先 `$PI_CODING_AGENT_DIR`，否则 `~/.pi/agent`。
 
-## OMP 插件
-
-OMP 的插件管理完全委托给 `omp` CLI（`internal/ompplugin.Service`）：
-
-| 服务方法 | 实际命令 |
-|----------|----------|
-| `ListPlugins()` / `RefreshPlugins()` | `omp plugin list --json`（解析失败的条目降级为 Warnings 信封） |
-| `InstallPlugin(spec)` | `omp install <spec>`（npm / git / local / marketplace ref 均支持） |
-| `UninstallPlugin(name)` | `omp plugin uninstall <name>`（npm 与 marketplace 由 CLI 自动路由） |
-| `SetPluginEnabled(name, enabled)` | `omp plugin enable/disable <name>` |
-| `UpgradePlugin(name)` | marketplace 插件 → `omp plugin upgrade <id>`；npm 或未识别 → `omp install <name> --force`（重装即升级） |
-
-与 Pi 一样，所有 spec 经 `validatePluginSpec` 校验，拒绝命令行元字符。OMP 配置目录优先 `$PI_CODING_AGENT_DIR`，否则 `~/.omp/agent`。
-
----
-
 ## 子项启停统一入口
 
 由于 Claude 与 Codex 两个引擎的 pluginId 都形如 `name@marketplace`，不能通过字符特征区分。`App.SetPluginSubItemEnabled` 采用"查 Claude 注册表"的方式分派：
@@ -218,9 +200,8 @@ func (a *App) SetPluginSubItemEnabled(pluginId, subItemType, subItemId string, e
 | Codex | ✅ 原生 | ❌ CLI 无机制（不提供假开关） |
 | OpenCode | ❌ 无原生 disable | ❌ 无子项概念（降级为只读展示） |
 | Pi | 模拟（`!**` 四键全排除过滤标记，与 `pi config` TUI 互通可逆） | ✅ 原生（packages `skills[]` 过滤，与 TUI 算法对齐） |
-| OMP | ✅ 原生 | ❌ 无子项机制（只读展示） |
 
-单插件更新：Claude/OpenCode/Pi/OMP 用各自 CLI 原生命令；Codex CLI 无原生 update，采用「市场刷新 → 卸载重装 → 恢复启用状态」的模拟实现（重装失败会如实提示旧版已卸载需手动重装）。
+单插件更新：Claude/OpenCode/Pi 用各自 CLI 原生命令；Codex CLI 无原生 update，采用「市场刷新 → 卸载重装 → 恢复启用状态」的模拟实现（重装失败会如实提示旧版已卸载需手动重装）。
 
 ---
 
@@ -234,7 +215,6 @@ func (a *App) SetPluginSubItemEnabled(pluginId, subItemType, subItemId string, e
 | `~/.cache/opencode/packages/` | `opencode` CLI | OpenCode 插件包缓存 |
 | `~/.codex/` 下的状态与缓存（待核实：具体文件名） | `codex` CLI | Codex 插件状态 |
 | `~/.pi/agent/settings.json` 的 `packages[]` | `pi` CLI | Pi 已登记包（真相源） |
-| `~/.omp/agent/` 下的插件状态 | `omp` CLI | OMP 已安装插件 |
 | `~/.amagi-codebox/shared/` | 旧版共用中心（保留；不再写入） | 旧版技能文件和 MCP 登记，不进入现行列表 |
 | `~/.agents/skills/` 与 `~/.agents/skills-disabled/` | Amagi CodeBox（`internal/sharedskills`） | 共用技能目录（启用态 / 禁用态） |
 | `~/.agents/.mcp.json` | Amagi CodeBox（`internal/sharedmcp`） | 共用 MCP 登记文件（真相源；未知键原样保留） |
@@ -256,7 +236,7 @@ func (a *App) SetPluginSubItemEnabled(pluginId, subItemType, subItemId string, e
 - **子项启停分派依赖 Claude 注册表**：注册表读取失败时按 Codex 分派，Claude 插件开关会静默不生效；需要看日志定位。
 - **共用 MCP 不自动重分发**：编辑登记条目后已分发引擎只显示「有更新」，需在矩阵逐引擎「重新分发」；http 形态带自定义 `headers` 无法分发到 Codex（该格显示「不支持」）。
 - **`--scope user` 固定**：Claude 插件安装/卸载强制使用 user scope，不支持 project / local scope 的管理 UI。
-- **依赖外部 CLI**：`claude`、`opencode`、`codex`、`pi` 或 `omp` 未安装、PATH 未配置时，对应引擎的安装与更新功能不可用。环境检测（`/envcheck`）会标记这些问题并提供一键修复入口，详见 [./faq.md](./faq.md)。
+- **依赖外部 CLI**：`claude`、`opencode`、`codex`、`pi` 未安装、PATH 未配置时，对应引擎的安装与更新功能不可用。环境检测（`/envcheck`）会标记这些问题并提供一键修复入口，详见 [./faq.md](./faq.md)。
 - **`RefreshPlugins` 聚合错误**：Claude 的 `RefreshPlugins` 把各子调用错误用 `errors.Join` 聚合返回；调用方应同时处理"部分成功"。
 
 > 待核实：Codex `~/.codex/` 下市场与状态文件的确切命名。

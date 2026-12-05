@@ -273,7 +273,7 @@ type agentSessionLauncher interface {
 	LaunchOpenCode(providerName, presetName, mode, workDir, shellPath string) (string, error)
 	LaunchCodexSession(modelName, providerID, mode, workDir, shellPath string) (string, error)
 	LaunchPiSession(modelName, providerID, mode, workDir, shellPath string) (string, error)
-	LaunchOmpSession(modelName, providerID, mode, workDir, shellPath string) (string, error)
+	LaunchAgySession(modelName, providerID, mode, workDir, shellPath string) (string, error)
 }
 
 var _ agentSessionLauncher = (*App)(nil)
@@ -313,9 +313,9 @@ func (h *agentCLIHost) sessionLaunch(ctx context.Context, args spec.Args) (any, 
 // normalizeAgentLaunchParams 校验并归一化 launch 参数（纯函数，返回业务错误）。
 func normalizeAgentLaunchParams(p agentLaunchParams) (agentLaunchParams, *spec.Error) {
 	switch p.AppType {
-	case "claudecode", "opencode", "codex", "pi", "omp":
+	case "claudecode", "opencode", "codex", "pi", "agy":
 	default:
-		return p, spec.Errorf(spec.ErrBadArgs, "appType 必须是 claudecode/opencode/codex/pi/omp 之一，得到 %q", p.AppType)
+		return p, spec.Errorf(spec.ErrBadArgs, "appType 必须是 claudecode/opencode/codex/pi/agy 之一，得到 %q", p.AppType)
 	}
 	if p.Mode == "" {
 		p.Mode = "embedded" // 显式默认，避免依赖各 Launch* 入口的空 mode 语义
@@ -343,7 +343,7 @@ func normalizeAgentLaunchParams(p agentLaunchParams) (agentLaunchParams, *spec.E
 		if p.Preset == "" && p.Provider == "" {
 			return p, spec.Errorf(spec.ErrBadArgs, "opencode 启动需要 --preset（opencode 预设键）或 --provider 至少其一")
 		}
-	case "codex", "pi", "omp":
+	case "codex", "pi":
 		if p.Model == "" && p.Preset == "" {
 			return p, spec.Errorf(spec.ErrBadArgs, "%s 启动需要 --model 或 --preset（terminal preset 键）至少其一", p.AppType)
 		}
@@ -374,7 +374,7 @@ func normalizeAgentLaunchWorkDir(workDir string) (string, *spec.Error) {
 }
 
 // dispatchAgentLaunch 按类型把统一参数映射到 App 的五个启动入口（纯映射层）。
-// codex/pi/omp 的首参数（模型位）支持 terminal preset 键：显式 model 优先，
+// codex/pi/agy 的首参数（模型位）支持 terminal preset 键：显式 model 优先，
 // 否则用 preset 键传入（LaunchCodexSession 等内部会做 preset 桥接）。
 func dispatchAgentLaunch(l agentSessionLauncher, p agentLaunchParams) (string, error) {
 	switch p.AppType {
@@ -386,8 +386,8 @@ func dispatchAgentLaunch(l agentSessionLauncher, p agentLaunchParams) (string, e
 		return l.LaunchCodexSession(agentModelOrPreset(p), p.Provider, p.Mode, p.WorkDir, p.Shell)
 	case "pi":
 		return l.LaunchPiSession(agentModelOrPreset(p), p.Provider, p.Mode, p.WorkDir, p.Shell)
-	case "omp":
-		return l.LaunchOmpSession(agentModelOrPreset(p), p.Provider, p.Mode, p.WorkDir, p.Shell)
+	case "agy":
+		return l.LaunchAgySession(agentModelOrPreset(p), p.Provider, p.Mode, p.WorkDir, p.Shell)
 	}
 	return "", fmt.Errorf("未知 appType %q", p.AppType)
 }

@@ -292,10 +292,10 @@ const piLoginProviders = ref<PiLoginProvider[]>([])
 // 供侧栏/启动 composable 共同禁启；两者都不持久化。
 const piLoginLoadError = ref<string | null>(null)
 const piLoginNotice = ref('')
-const ompPresets = ref<MergedTerminalPreset[]>([])
+const agyPresets = ref<MergedTerminalPreset[]>([])
 const openCodePresetList = ref<Array<{ key: string; name: string; description: string; bindingCount: number }>>([])
 
-// --- 引擎选项（方块浮标数据，顺序：ClaudeCode -> Pi -> OpenCode -> Oh My Pi -> Codex）---
+// --- 引擎选项（方块浮标数据，顺序：ClaudeCode -> Pi -> OpenCode -> Antigravity CLI -> Codex）---
 const ENGINE_TILES = [
   {
     value: 'claudecode',
@@ -319,9 +319,9 @@ const ENGINE_TILES = [
     icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="4"/><path d="m8 10-2 2 2 2"/><path d="m16 10 2 2-2 2"/><path d="m13 9-2 6"/></svg>`,
   },
   {
-    value: 'omp',
-    label: 'Oh My Pi',
-    sublabel: 'oh-my-pi',
+    value: 'agy',
+    label: 'Antigravity CLI',
+    sublabel: 'Google Antigravity',
     color: '#30B0C7',
     icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
   },
@@ -339,14 +339,14 @@ const currentMode = computed(() => {
   if (dashState.engine === 'claudecode') return dashState.claudeMode
   if (dashState.engine === 'opencode') return dashState.openCodeMode
   if (dashState.engine === 'pi') return dashState.piMode
-  if (dashState.engine === 'omp') return dashState.ompMode
+  if (dashState.engine === 'agy') return dashState.agyMode
   return dashState.codexMode
 })
 function setMode(v: string) {
   if (dashState.engine === 'claudecode') dashState.claudeMode = v
   else if (dashState.engine === 'opencode') dashState.openCodeMode = v
   else if (dashState.engine === 'pi') dashState.piMode = v
-  else if (dashState.engine === 'omp') dashState.ompMode = v
+  else if (dashState.engine === 'agy') dashState.agyMode = v
   else dashState.codexMode = v
 }
 
@@ -354,14 +354,14 @@ const currentShell = computed(() => {
   if (dashState.engine === 'claudecode') return dashState.claudeShell
   if (dashState.engine === 'opencode') return dashState.openCodeShell
   if (dashState.engine === 'pi') return dashState.piShell
-  if (dashState.engine === 'omp') return dashState.ompShell
+  if (dashState.engine === 'agy') return dashState.agyShell
   return dashState.codexShell
 })
 function setShell(v: string) {
   if (dashState.engine === 'claudecode') dashState.claudeShell = v
   else if (dashState.engine === 'opencode') dashState.openCodeShell = v
   else if (dashState.engine === 'pi') dashState.piShell = v
-  else if (dashState.engine === 'omp') dashState.ompShell = v
+  else if (dashState.engine === 'agy') dashState.agyShell = v
   else dashState.codexShell = v
 }
 
@@ -369,28 +369,28 @@ const currentCustomShellPath = computed(() => {
   if (dashState.engine === 'claudecode') return dashState.claudeCustomShellPath
   if (dashState.engine === 'opencode') return dashState.openCodeCustomShellPath
   if (dashState.engine === 'pi') return dashState.piCustomShellPath
-  if (dashState.engine === 'omp') return dashState.ompCustomShellPath
+  if (dashState.engine === 'agy') return dashState.agyCustomShellPath
   return dashState.codexCustomShellPath
 })
 function setCustomShellPath(v: string) {
   if (dashState.engine === 'claudecode') dashState.claudeCustomShellPath = v
   else if (dashState.engine === 'opencode') dashState.openCodeCustomShellPath = v
   else if (dashState.engine === 'pi') dashState.piCustomShellPath = v
-  else if (dashState.engine === 'omp') dashState.ompCustomShellPath = v
+  else if (dashState.engine === 'agy') dashState.agyCustomShellPath = v
   else dashState.codexCustomShellPath = v
 }
 
 const currentProvider = computed(() => {
   if (dashState.engine === 'codex') return dashState.codexProvider
   if (dashState.engine === 'pi') return dashState.piProvider
-  if (dashState.engine === 'omp') return dashState.ompProvider
+  if (dashState.engine === 'agy') return dashState.agyProvider
   return dashState.provider
 })
 
 const currentPreset = computed(() => {
   if (dashState.engine === 'codex') return dashState.codexModel
   if (dashState.engine === 'pi') return dashState.piModel
-  if (dashState.engine === 'omp') return dashState.ompModel
+  if (dashState.engine === 'agy') return dashState.agyModel
   if (dashState.engine === 'opencode') return dashState.openCodePresetKey
   return dashState.preset
 })
@@ -400,8 +400,9 @@ const providerOptions = computed(() => {
   if (dashState.engine === 'codex') {
     return Object.keys(openaiProviders.value).sort().map(name => ({ value: name, label: name }))
   }
-  if (dashState.engine === 'pi' || dashState.engine === 'omp') {
-    const list = dashState.engine === 'pi' ? piPresets.value : ompPresets.value
+  if (dashState.engine === 'pi' || dashState.engine === 'agy') {
+    if (dashState.engine === 'agy') return [{value: '', label: '使用 agy 本机认证'}, ...Array.from(new Set(agyPresets.value.map(p => p.provider))).map(name => ({value: name, label: name}))]
+    const list = piPresets.value
     const set = new Set<string>(Object.keys(openaiProviders.value))
     for (const p of list) {
       if (p.provider) set.add(p.provider)
@@ -426,8 +427,9 @@ const presetOptions = computed(() => {
   }
   const list = dashState.engine === 'codex' ? codexPresets.value
     : dashState.engine === 'pi' ? piPresets.value
-    : dashState.engine === 'omp' ? ompPresets.value
+    : dashState.engine === 'agy' ? agyPresets.value
     : claudePresets.value
+  if (dashState.engine === 'agy' && !currentProvider.value) return [{ value: '', label: 'agy 默认模型', title: '' }]
   const targetProvider = currentProvider.value
   return list
     .filter(p => !targetProvider || p.provider === targetProvider)
@@ -505,29 +507,29 @@ function validatePiPreset() {
   piLoginNotice.value = result.message
 }
 
-function validateOmpPreset() {
-  if (dashState.engine !== 'omp') return
-  if (dashState.ompModel) {
-    const entry = ompPresets.value.find(p => p.key === dashState.ompModel)
-    if (entry && entry.provider === dashState.ompProvider) return
+function validateAgyPreset() {
+  if (dashState.engine !== 'agy' || !dashState.agyProvider) return
+  if (dashState.agyModel) {
+    const entry = agyPresets.value.find(p => p.key === dashState.agyModel)
+    if (entry && entry.provider === dashState.agyProvider) return
   }
-  if (ompPresets.value.length > 0) {
-    const match = ompPresets.value.find(p => p.provider === dashState.ompProvider)
+  if (agyPresets.value.length > 0) {
+    const match = agyPresets.value.find(p => p.provider === dashState.agyProvider)
     if (match) {
-      dashState.ompModel = match.key
+      dashState.agyModel = match.key
     } else {
-      const first = ompPresets.value[0]
-      dashState.ompProvider = first.provider
-      dashState.ompModel = first.key
+      const first = agyPresets.value[0]
+      dashState.agyProvider = first.provider
+      dashState.agyModel = first.key
     }
   } else {
-    dashState.ompModel = ''
+    dashState.agyModel = ''
   }
 }
 
 // --- 事件处理 ---
 type EngineValue = typeof dashState.engine
-const ENGINE_VALUES: readonly string[] = ['claudecode', 'opencode', 'codex', 'pi', 'omp']
+const ENGINE_VALUES: readonly string[] = ['claudecode', 'opencode', 'codex', 'pi', 'agy']
 function isEngineValue(v: string): v is EngineValue {
   return ENGINE_VALUES.includes(v)
 }
@@ -548,10 +550,10 @@ function handleProviderChange(v: string) {
     // 用户显式选择了新的认证来源：清除失效锁与提示
     dashState.piLoginStale = false
     piLoginNotice.value = ''
-  } else if (dashState.engine === 'omp') {
-    dashState.ompProvider = v
-    const first = ompPresets.value.find(p => p.provider === v)
-    dashState.ompModel = first ? first.key : ''
+  } else if (dashState.engine === 'agy') {
+    dashState.agyProvider = v
+    const first = agyPresets.value.find(p => p.provider === v)
+    dashState.agyModel = first ? first.key : ''
   } else {
     dashState.provider = v
     const first = claudePresets.value.find(p => p.provider === v)
@@ -570,10 +572,10 @@ function handlePresetChange(v: string) {
     if (entry && entry.provider) dashState.piProvider = entry.provider
     dashState.piLoginStale = false
     piLoginNotice.value = ''
-  } else if (dashState.engine === 'omp') {
-    dashState.ompModel = v
-    const entry = ompPresets.value.find(p => p.key === v)
-    if (entry && entry.provider) dashState.ompProvider = entry.provider
+  } else if (dashState.engine === 'agy') {
+    dashState.agyModel = v
+    const entry = agyPresets.value.find(p => p.key === v)
+    if (entry && entry.provider) dashState.agyProvider = entry.provider
   } else if (dashState.engine === 'opencode') {
     dashState.openCodePresetKey = v
   } else {
@@ -720,14 +722,14 @@ async function loadTerminalPresets() {
       providerApi.getMergedTerminalPresets('openai'),
     ])
     claudePresets.value = anthropic || []
-    // Codex / Pi / OMP consume OpenAI-format preset collection.
-    // Pi / OMP additionally include Anthropic presets marked with HarnessSync (harness_sync: true).
+    // Codex / Pi consume OpenAI-format preset collection.
+    // Pi additionally include Anthropic presets marked with HarnessSync (harness_sync: true).
     // Marked Anthropic presets are appended after OpenAI presets so that if key names collide,
     // the first matching OpenAI preset wins (consistent with the backend resolver priority).
     const sharedOpenAI = openai || []
     const markedAnthropic = (anthropic || []).filter(p => p.harness_sync)
     codexPresets.value = sharedOpenAI
-    ompPresets.value = [...sharedOpenAI, ...markedAnthropic]
+    agyPresets.value = sharedOpenAI
     let loginSelections: MergedTerminalPreset[] = []
     try {
       const [providers, presets] = await Promise.all([getPiLoginProviders(), getPiLoginPresets()])
@@ -774,7 +776,7 @@ async function loadOpenCodePresets() {
 watch(claudePresets, () => { if (dashState.engine === 'claudecode') validateClaudePreset() })
 watch(codexPresets, () => { if (dashState.engine === 'codex') validateCodexPreset() })
 watch(piPresets, () => { if (dashState.engine === 'pi') validatePiPreset() })
-watch(ompPresets, () => { if (dashState.engine === 'omp') validateOmpPreset() })
+watch(agyPresets, () => { if (dashState.engine === 'agy') validateAgyPreset() })
 
 onMounted(async () => {
   await platformCaps.ensure()
@@ -796,13 +798,10 @@ onMounted(async () => {
   if (!dashState.piProvider && Object.keys(openaiProviders.value).length > 0) {
     dashState.piProvider = Object.keys(openaiProviders.value)[0]
   }
-  if (!dashState.ompProvider && Object.keys(openaiProviders.value).length > 0) {
-    dashState.ompProvider = Object.keys(openaiProviders.value)[0]
-  }
   validateClaudePreset()
   validateCodexPreset()
   validatePiPreset()
-  validateOmpPreset()
+  validateAgyPreset()
 })
 </script>
 

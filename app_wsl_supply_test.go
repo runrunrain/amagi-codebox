@@ -185,10 +185,8 @@ func TestVisionFaceConsentedNotSynced(t *testing.T) {
 	}
 }
 
-// --- D5：OMP WSL 侧 provider 写入失败阻断（不回退丢 baseURL 的内置映射） ---
 //
 // 非 Windows 宿主上 launcher.WSLUserHome 恒返回 ""（runtime.GOOS 守卫），
-// WriteWSLPi/ompAgentConfig 在 resolveWSLAgentTarget 即失败——本组测试用
 // "FakeDistro" 真实触发 WSL 写失败分支，不需要注入点。
 
 // 可构建（有 baseURL）的 openai 兼容 provider：构建成功、WSL 写失败。
@@ -201,46 +199,12 @@ func saveBuildableProvider(t *testing.T, app *App, id string) {
 	}
 }
 
-// TestOmpProviderWriteWSLFailureBlocksLaunch（D5）：omp 与 pi 同判——WSL 写入
-// 失败阻断，不静默回退；锁可用。
-func TestOmpProviderWriteWSLFailureBlocksLaunch(t *testing.T) {
-	app := newTestApp(t)
-	saveBuildableProvider(t, app, "wsl-write-fail")
-	env := map[string]string{"PI_OFFLINE": "1"}
-	_, err := app.writeOmpProviderModelsAtLaunch("wsl-write-fail", ompLaunchSettings{Model: "m"}, config.Parameters{}, "FakeDistro", env)
-	if err == nil || !strings.Contains(err.Error(), "无法写入 omp 供应商") || !strings.Contains(err.Error(), "未改用默认模型") {
-		t.Fatalf("expected WSL write-failure block error, got %v", err)
-	}
-	if !app.providerSyncMu.TryLock() {
-		t.Fatal("providerSyncMu leaked by the omp WSL write-failure return path")
-	}
-	app.providerSyncMu.Unlock()
-}
-
-// TestOmpProviderBuildWSLFailureBlocksLaunch（D5）：WSL 路径构建失败从「告警
-// 回退」收紧为阻断。
-func TestOmpProviderBuildWSLFailureBlocksLaunch(t *testing.T) {
-	app := newTestApp(t)
-	if err := app.Config.SaveProvider("omp-no-base", config.Provider{}); err != nil {
-		t.Fatalf("save provider: %v", err)
-	}
-	_, err := app.writeOmpProviderModelsAtLaunch("omp-no-base", ompLaunchSettings{Model: "m"}, config.Parameters{}, "FakeDistro", map[string]string{})
-	if err == nil || !strings.Contains(err.Error(), "无法构建 omp 供应商") || !strings.Contains(err.Error(), "未改用默认模型") {
-		t.Fatalf("expected WSL build-failure block error, got %v", err)
-	}
-	if !app.providerSyncMu.TryLock() {
-		t.Fatal("providerSyncMu leaked by the omp WSL build-failure return path")
-	}
-	app.providerSyncMu.Unlock()
-}
-
-// TestPiOmpWindowsPathWriteFailureKeepsFallback（D5 回归钉）：非 WSL 路径
+// TestPiWindowsPathWriteFailureKeepsFallback（D5 回归钉）：非 WSL 路径
 // 维持既有回退语义——写入失败（agent 根被同名文件占位）不阻断启动，
 // Provider 回退到内置映射。隔离 home 防止触碰真实用户目录。
-func TestPiOmpWindowsPathWriteFailureKeepsFallback(t *testing.T) {
+func TestPiWindowsPathWriteFailureKeepsFallback(t *testing.T) {
 	home := isolatedHome(t)
-	// .pi / .omp 都被同名文件占位 → MkdirAll 失败 → 写入失败路径。
-	for _, dir := range []string{".pi", ".omp"} {
+	for _, dir := range []string{".pi"} {
 		if err := os.WriteFile(filepath.Join(home, dir), []byte("blocked"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -253,12 +217,5 @@ func TestPiOmpWindowsPathWriteFailureKeepsFallback(t *testing.T) {
 	}
 	if piSettings.Provider == "" || strings.HasPrefix(piSettings.Provider, "amagi-") {
 		t.Fatalf("pi fallback must map to the builtin provider, got %q", piSettings.Provider)
-	}
-	ompSettings, ompErr := app.writeOmpProviderModelsAtLaunch("win-fallback", ompLaunchSettings{Model: "m"}, config.Parameters{}, "", map[string]string{})
-	if ompErr != nil {
-		t.Fatalf("Windows path must keep fallback semantics (omp): %v", ompErr)
-	}
-	if ompSettings.Provider == "" || strings.HasPrefix(ompSettings.Provider, "amagi-") {
-		t.Fatalf("omp fallback must map to the builtin provider, got %q", ompSettings.Provider)
 	}
 }

@@ -10,7 +10,6 @@ package main
 //     Windows 侧失败则 WSL 侧 skipped（无锚点，不盲装）；
 //   - WSL 侧状态面：缓存快照（不唤醒停机 distro）+ 显式检查（允许唤醒）；
 //   - 其他 CLI（claude/codex/opencode）仅目标状态占位（原生操作契约未验证，
-//     不开放操作入口）；omp 排除（B7 主上裁定）。
 //
 // 结构性保证：插件重放不经 RunUnits/Plan/Apply 单元词汇表——启动链与保存
 // 推送路径无法触达插件安装；保存事件只标脏（沿用 S1 调度规则，停机 distro
@@ -32,20 +31,18 @@ import (
 
 // WSLPluginTargetEntry 是一个 CLI 的 WSL 插件面支持状态。
 type WSLPluginTargetEntry struct {
-	CLI     string `json:"cli"`     // pi / claude / codex / opencode / omp
+	CLI     string `json:"cli"`
 	Support string `json:"support"` // operations / status-placeholder / excluded
 	Detail  string `json:"detail"`
 }
 
 // GetWSLPluginTargetSupport 返回各 CLI 插件面板的 WSL 目标支持描述（静态
-// 契约面；omp 排除是 B7 主上裁定的声明，不是待办）。
 func (a *App) GetWSLPluginTargetSupport() []WSLPluginTargetEntry {
 	return []WSLPluginTargetEntry{
 		{CLI: "pi", Support: "operations", Detail: "支持目标化安装/更新/移除：WSL 侧经 distro 内原生 pi CLI 重放（npm 固定版本、git 固定 ref），每目标独立结果"},
 		{CLI: "claude", Support: "status-placeholder", Detail: "原生操作契约未验证：仅展示目标状态占位，不开放 WSL 侧操作入口"},
 		{CLI: "codex", Support: "status-placeholder", Detail: "原生操作契约未验证：仅展示目标状态占位，不开放 WSL 侧操作入口"},
 		{CLI: "opencode", Support: "status-placeholder", Detail: "原生操作契约未验证：仅展示目标状态占位，不开放 WSL 侧操作入口"},
-		{CLI: "omp", Support: "excluded", Detail: "omp 不纳入 WSL 供给（B7 裁定保持关闭）"},
 	}
 }
 

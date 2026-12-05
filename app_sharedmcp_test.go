@@ -3,7 +3,6 @@ package main
 // app_sharedmcp_test.go — App 门面层测试（共用 MCP spec §2.4/§3）：临时
 // home + configDir 夹具端到端（Create → Distribute 四引擎 → Overview 状态
 // distributed×4 → Undistribute → Delete 后各目标文件无残留、顶层键集复
-// 原）；DTO 无 token 字段名；omp excluded 行存在。绝不触碰真实用户配置
 // （SharedMcp 服务经 env 注入指向临时目录）。
 
 import (
@@ -218,26 +217,6 @@ func TestAppSharedMcp_DTOHasNoTokenFieldNames(t *testing.T) {
 		if strings.Contains(name, "token") {
 			t.Fatalf("DTO 字段 %s 含 token 字样", typ.Field(i).Name)
 		}
-	}
-}
-
-func TestAppSharedMcp_OMPExcludedRowPresent(t *testing.T) {
-	app, _, _ := newSharedMcpFacadeTestApp(t)
-	ov, err := app.ListSharedMcp()
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, m := range ov.EnginesMeta {
-		if m.ID == "omp" {
-			found = true
-			if m.Support != "excluded" || !strings.Contains(m.Detail, "裁定") {
-				t.Fatalf("omp excluded 行不符: %+v", m)
-			}
-		}
-	}
-	if !found {
-		t.Fatal("EnginesMeta 缺 omp excluded 行")
 	}
 }
 

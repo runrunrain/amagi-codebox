@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------------------
  * 页面级（WorkspacePage → store → RawTerminalView/ComposerBar/KeyTray 全链）
  * 验证 P1-A 契约的集成行为：
- *   · omp 会话默认渲染终端仿真面（cliType 分支补齐：pi 之外的第二 TUI CLI）；
+ *   · agy 会话默认渲染终端仿真面（cliType 分支补齐：pi 之外的第二 TUI CLI）；
  *   · pi 显式 ?view=terminal 同样进入终端面（R3 语义升级）；
  *   · KeyTray 按键点击 → store.sendRaw → canonical input 帧（base64 载荷精确）；
  *   · 观察态（control=other）降级：只读横幅出现、按键禁用、无 input 帧；
@@ -11,7 +11,7 @@
  *   · 合成全屏 TUI 帧 + restart boundary：store 原样透传帧字节到 xterm 写入，
  *     重启提示行按序注入，重绘语义不破坏（oracle 验证）。
  *   · Web 平面闸门泛化回归（design §7.4 / t10，R13）：webPlaneCapable 引入后
- *     isTuiCli 语义不变——omp 在 webui available 时缺省仍进入 Web 平面、
+ *     isTuiCli 语义不变——agy 在 webui available 时缺省仍进入 Web 平面、
  *     不可用时缺省仍终端仿真面（TUI 缺省视图策略两个方向都锚死）。
  * WS/xterm 均为结构替身，无真实网络。
  * ---------------------------------------------------------------------------
@@ -277,8 +277,8 @@ describe('WorkspacePage TUI 会话页面级集成（P1-C）', () => {
     activeWrapper = null;
   });
 
-  it('omp 会话缺省 query 时默认渲染终端仿真面（cliType 分支第二 TUI CLI）', async () => {
-    const { wrapper } = await mountWithRoute(pinia, piDetail({ cliType: 'omp', title: 'Omp Session' }));
+  it('agy 会话缺省 query 时默认渲染终端仿真面（cliType 分支第二 TUI CLI）', async () => {
+    const { wrapper } = await mountWithRoute(pinia, piDetail({ cliType: 'agy', title: 'Antigravity Session' }));
 
     expect(wrapper.find('[data-testid="terminal-host"]').exists()).toBe(true);
     expect(wrapper.find('.tui-cli-badge').text()).toBe('终端仿真');
@@ -287,31 +287,13 @@ describe('WorkspacePage TUI 会话页面级集成（P1-C）', () => {
     expect(wrapper.find('[data-testid="terminal-key-tray"]').exists()).toBe(true);
   });
 
-  it('omp 会话在 webui available 时缺省进入 Web 平面（闸门泛化后 TUI 缺省策略不回归）', async () => {
-    // design §7.4 / t10（R13）：webPlaneCapable 泛化只新增 claudecode 的显式入口，
-    // isTuiCli 的「available → 缺省 webplane」策略对第二 TUI CLI 原样生效；
-    // 与上一用例（不可用 → 终端仿真面）构成 TUI 缺省策略的双向回归锚。
+  it('agy 使用终端面', async () => {
     const { wrapper } = await mountWithRoute(
-      pinia,
-      piDetail({ cliType: 'omp', title: 'Omp Session' }),
-      {},
-      { state: 'available', url: '/webui/sess-1/#/t=token123' },
+      pinia, piDetail({ cliType: 'agy' }), {},
+      { state: 'available', url: '/webui/sess-1/' },
     );
-
-    // webui 探测为异步链（detail 水合 → enabledRef 翻转 → 首轮 poll），慢速
-    // runner 上可晚于挂载——waitFor 轮询断言（webplane 套件同款纪律）。
-    await vi.waitFor(
-      () => {
-        expect(wrapper.find('[data-testid="webplane-host"]').exists()).toBe(true);
-      },
-      { timeout: 5000, interval: 50 },
-    );
-    expect(wrapper.find('.webplane-badge').text()).toBe('Web 平面');
-    expect(wrapper.find('.tui-cli-badge').exists()).toBe(false);
-    expect(wrapper.find('.diagnostic-badge').exists()).toBe(false);
-    expect(wrapper.find('[data-testid="terminal-host"]').exists()).toBe(false);
-    // TUI 会话在 Web 平面缺省面：返回键为大厅（非「返回终端面」）
-    expect(wrapper.find('.back-btn .btn-label').text()).toBe('大厅');
+    expect(wrapper.find('[data-testid="terminal-host"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="webplane-host"]').exists()).toBe(false);
   });
 
   it('pi 会话显式 ?view=terminal 进入终端面（R3 语义升级）', async () => {

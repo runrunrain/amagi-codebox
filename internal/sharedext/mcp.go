@@ -12,7 +12,7 @@ import (
 )
 
 // ParseMCPJSON 纯解析预览（不落库）。兼容三种格式：
-//  1. {"mcpServers": {name: def}}（Claude/.mcp.json/pi/omp 格式；宽容兼容
+//  1. {"mcpServers": {name: def}}（Claude/.mcp.json/pi 格式；宽容兼容
 //     opencode 的 "mcp" 键）；
 //  2. {"<name>": def, ...} 裸对象（def 必须是含 command 或 url 的对象）；
 //  3. [{...}] / {name: def} 单条粘贴（数组元素递归按前两种格式解释）。
@@ -247,7 +247,7 @@ func (s *Service) SetSharedMCPServerEnabled(name string, enabled bool) error {
 }
 
 // SetSharedMCPServerTargets 更新 MCP server 的目标引擎并 diff 分发
-//（语义同 skills：新增分发、移除回收；Enabled=false 时只存不分发）。
+// （语义同 skills：新增分发、移除回收；Enabled=false 时只存不分发）。
 func (s *Service) SetSharedMCPServerTargets(name string, targets []Engine) error {
 	normalized, err := normalizeEngines(targets)
 	if err != nil {

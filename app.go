@@ -32,8 +32,6 @@ import (
 	"amagi-codebox/internal/launcher"
 	"amagi-codebox/internal/launchplan"
 	"amagi-codebox/internal/logging"
-	"amagi-codebox/internal/ompconfig"
-	"amagi-codebox/internal/ompplugin"
 	"amagi-codebox/internal/opencodeconfig"
 	"amagi-codebox/internal/opencodeplugin"
 	"amagi-codebox/internal/paths"
@@ -133,14 +131,6 @@ type piLaunchSettings struct {
 	Thinking string // --thinking arg（off/minimal/low/medium/high/xhigh/max），来自预设 ReasoningEffort
 }
 
-// ompLaunchSettings 是 Oh My Pi (omp) 会话的启动参数（复刻 piLaunchSettings）。
-// omp 与 pi 同源，CLI 参数契约一致：--provider/--model/--thinking。
-type ompLaunchSettings struct {
-	Provider string // --provider arg（amagi-<name> 或内置 anthropic/openai）
-	Model    string // --model arg
-	Thinking string // --thinking arg（off/minimal/low/medium/high/xhigh/max/auto），来自预设 ReasoningEffort
-}
-
 const (
 	codexModelProviderName     = "amagi-codebox-provider"
 	codexOfficialOpenAIAPIHost = "api.openai.com"
@@ -188,10 +178,8 @@ type App struct {
 	CodexPlugins    *codexplugin.Service
 	OpenCodePlugins *opencodeplugin.Service
 	PiPlugins       *piplugin.Service
-	OmpPlugins      *ompplugin.Service
 	OpenCodeConfig  *opencodeconfig.Service
 	PiConfig        *piconfig.Service
-	OmpConfig       *ompconfig.Service
 	AgentProfiles   *agentprofile.Service
 	EnvCheck        *envcheck.Service
 	Usage           *usage.Service
@@ -370,12 +358,10 @@ type App struct {
 	portableConfigMu sync.Mutex
 
 	// providerSyncMu serializes reconciliation of CodeBox-managed provider
-	// entries across OpenCode, Pi and OMP. providerSyncEnabled is set only by
 	// NewApp; minimal test Apps opt in explicitly with isolated harness paths.
 	providerSyncMu      sync.Mutex
 	providerSyncEnabled bool
 	providerSyncPiDir   string
-	providerSyncOmpDir  string
 
 	// Claude 订阅账号轮换（design §2/§6.3/§7.2）：未导出领域服务 + 启动门禁
 	// 缓存。claudeAccountsPool 为池快照（nil = 无池，未启用）；loadErr 非空 =
@@ -420,8 +406,6 @@ func NewApp(mobileAssets embed.FS) *App {
 	// ~/.amagi-codebox/pi-runtime 隔离副本。插件面板与 CodeBox 启动的
 	// Pi 因此读写同一份 settings/auth/packages/models 状态。
 	piPluginsSvc := piplugin.NewService(defaultPiAgentDir(), log)
-	// omp 插件 CLI 自带目录语义（~/.omp/plugins），无需 agentDir 注入。
-	ompPluginsSvc := ompplugin.NewService(log)
 	processRunner := platform.NewProcessRunner()
 
 	envCheckSvc := envcheck.NewServiceWithRunner(processRunner)
@@ -446,10 +430,8 @@ func NewApp(mobileAssets embed.FS) *App {
 		CodexPlugins:    codexPluginsSvc,
 		OpenCodePlugins: openCodePluginsSvc,
 		PiPlugins:       piPluginsSvc,
-		OmpPlugins:      ompPluginsSvc,
 		OpenCodeConfig:  opencodeconfig.NewService(),
 		PiConfig:        piconfig.NewService(),
-		OmpConfig:       ompconfig.NewService(),
 		AgentProfiles:   agentprofile.NewService(),
 		EnvCheck:        envCheckSvc,
 		Usage:           usage.NewService(configDir, log),
@@ -462,7 +444,6 @@ func NewApp(mobileAssets embed.FS) *App {
 		FileOpener:          platform.NewFileOpener(processRunner),
 		providerSyncEnabled: true,
 		providerSyncPiDir:   defaultPiAgentDir(),
-		providerSyncOmpDir:  defaultOmpAgentDir(),
 		processRegistry:     processcap.NewRegistry(),
 		remotePlanner:       launchplan.NewFailClosedPlanner(),
 		compensationDebts:   launchplan.NewCompensationDebtRegistry(),
@@ -526,7 +507,7 @@ func NewApp(mobileAssets embed.FS) *App {
 	// 引入并发/热重载 Load，须改为一次固定 Snapshot 内完成就绪判定+取 key。
 	app.Config.SetAPIKeyReadyProbe(app.Secrets.Ready)
 	// 多模态实弹探测（契约 v1.2）：预设/服务商保存与配置加载后，对静态知识库
-	// 未知的模型自动实弹探测能力并落缓存，供视觉导出与 pi/omp input 声明。
+	// 未知的模型自动实弹探测能力并落缓存，供视觉导出与 pi input 声明。
 	app.wireModalityProber()
 	// 保存/删除后，将共享覆写对账到 Pi 标准 models.json。回调只提供受影响的模型，
 	// 不使用事件携带的旧值；桌面启动另有兜底。
@@ -936,10 +917,10 @@ func (a *App) Startup(ctx context.Context) {
 	a.startupRecoverClaudeAccounts()
 	if loadState.configLoaded && loadState.secretsLoaded {
 		if err := a.syncProvidersToHarnesses(); err != nil {
-			a.Log.Warn("provider-sync", "启动时同步 OpenCode/Pi/OMP 提供商失败", err.Error())
-			a.addStartupWarning("提供商配置未能完整同步到 OpenCode、Pi 或 Oh My Pi；原配置文件已保留，请修复提示中的配置错误后重试保存")
+			a.Log.Warn("provider-sync", "启动时同步 OpenCode/Pi 提供商失败", err.Error())
+			a.addStartupWarning("提供商配置未能完整同步到 OpenCode 和 Pi；原配置文件已保留，请修复提示中的配置错误后重试保存")
 		} else {
-			a.Log.Info("provider-sync", "OpenCode/Pi/OMP 提供商配置已同步")
+			a.Log.Info("provider-sync", "OpenCode/Pi 提供商配置已同步")
 		}
 	}
 	if err := a.Paths.Load(); err != nil {
@@ -1277,7 +1258,7 @@ func (a *App) saveAllConfig() error {
 
 	if !state.initialized || (state.configLoaded && state.secretsLoaded) {
 		if err := a.syncProvidersToHarnesses(); err != nil {
-			saveErrs = append(saveErrs, fmt.Errorf("sync providers to OpenCode/Pi/OMP: %w", err))
+			saveErrs = append(saveErrs, fmt.Errorf("sync providers to OpenCode/Pi: %w", err))
 		}
 	}
 
@@ -1423,15 +1404,4 @@ func defaultPiAgentDir() string {
 		return filepath.Join(".pi", "agent")
 	}
 	return filepath.Join(home, ".pi", "agent")
-}
-
-// defaultOmpAgentDir 返回 Oh My Pi (omp) 的标准用户级 agent 目录（复刻
-// defaultPiAgentDir）。omp 的用户数据树位于 ~/.omp，models.yml/sessions 位于
-// ~/.omp/agent。CodeBox 不应把它改写到自己的 configDir。
-func defaultOmpAgentDir() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return filepath.Join(".omp", "agent")
-	}
-	return filepath.Join(home, ".omp", "agent")
 }

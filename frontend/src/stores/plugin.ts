@@ -52,8 +52,7 @@ export type ExtSubPage =
   | 'claude'
   | 'opencode'
   | 'codex'
-  | 'pi'
-  | 'omp';
+  | 'pi';
 
 export const usePluginStore = defineStore('plugin', () => {
   // 子页选中状态（契约 §1.3）：默认 'claude'（沿用原 pluginEngine 默认值）。
@@ -62,7 +61,7 @@ export const usePluginStore = defineStore('plugin', () => {
   const extSubPage = ref<ExtSubPage>('claude');
 
   // Plugin engine selection
-  const pluginEngine = ref<'claude' | 'opencode' | 'codex' | 'pi' | 'omp'>('claude');
+  const pluginEngine = ref<'claude' | 'opencode' | 'codex' | 'pi'>('claude');
 
   // Plugin view state: installed | market
   const pluginView = ref<'installed' | 'market'>('installed');
@@ -200,7 +199,7 @@ export const usePluginStore = defineStore('plugin', () => {
   });
 
   // Actions
-  function setPluginEngine(engine: 'claude' | 'opencode' | 'codex' | 'pi' | 'omp') {
+  function setPluginEngine(engine: 'claude' | 'opencode' | 'codex' | 'pi') {
     pluginEngine.value = engine;
     // Reset active plugin when switching engines
     activePluginId.value = null;
@@ -216,7 +215,7 @@ export const usePluginStore = defineStore('plugin', () => {
   //（公共子页不在引擎联合内）。
   function isEngineSubPage(
     page: ExtSubPage,
-  ): page is 'claude' | 'opencode' | 'codex' | 'pi' | 'omp' {
+  ): page is 'claude' | 'opencode' | 'codex' | 'pi' {
     return (
       page !== 'shared-skills' &&
       page !== 'shared-mcp' &&

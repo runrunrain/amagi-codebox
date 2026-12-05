@@ -4,6 +4,17 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，版本章节沿用仓库现有 Git 标签。
 
+## [1.3.156] - 2026-12-05
+
+### Added
+
+- 桌面和移动端新增 Antigravity CLI（`agy`）会话入口，桌面环境检测识别已安装的 CLI。远程 API 通过 `/api/sessions/launch-agy` 启动会话。
+- Terminal-Bench 支持选择 Claude Code、Codex、OpenCode 和 Antigravity CLI，并为所选评测工具配置模型预设。运行前检查 Docker 基础镜像，镜像拉取失败时显示排查信息。
+
+### Removed
+
+- 移除 Oh My Pi（`omp`）集成，包括会话启动、配置和插件管理、WSL 同步及会话日志用量导入。依赖 `/api/sessions/launch-omp` 或 `omp` 会话类型的远程客户端需更新。
+
 ## [1.3.155] - 2026-12-05
 
 ### Changed
@@ -62,8 +73,8 @@
 
 ### Added
 
-- OpenAI 官方端点接口协议自动适配：服务提供商指向 `api.openai.com` 且未显式设置接口协议时，Pi/OMP 会话自动走 Responses 协议——gpt-6.x 起 OpenAI 在 Chat Completions 上不允许函数工具与推理档位共存，coding agent 会话（必带工具调用）配推理预设会直接 400。显式选择 Chat Completions 仍受尊重，第三方中转站不受影响。
-- Pi/OMP 启动防呆：检测「官方 OpenAI 端点 + 显式 Chat Completions + 预设开启推理档位」组合并记录告警日志，提示改为自动或 Responses。
+- OpenAI 官方端点接口协议自动适配：服务提供商指向 `api.openai.com` 且未显式设置接口协议时，Pi 会话自动走 Responses 协议——gpt-6.x 起 OpenAI 在 Chat Completions 上不允许函数工具与推理档位共存，coding agent 会话（必带工具调用）配推理预设会直接 400。显式选择 Chat Completions 仍受尊重，第三方中转站不受影响。
+- Pi 启动防呆：检测「官方 OpenAI 端点 + 显式 Chat Completions + 预设开启推理档位」组合并记录告警日志，提示改为自动或 Responses。
 - 提供商表单识别 OpenAI 官方端点：接口协议选 Chat Completions 时提示冲突风险，自动档说明实际走 Responses；详情页接口协议同步标注「自动（官方端点 → Responses）」。
 
 ### Fixed
@@ -116,9 +127,9 @@
 
 ### Added
 
-- **共用中心（公共 skill / 公共 MCP，扩展页「共用中心」子页）**：跨 CLI 共享资源的统一仓库与分发面。公共 skill 支持 zip 压缩包/文件夹导入（路径穿越、超大文件、符号链接拒绝）、启停、删除与按需分发——启用时复制分发到勾选目标 CLI（Claude/Codex/OpenCode/Pi/OMP）的 skills 目录，禁用/删除时按部署清单回收；公共 MCP 支持 JSON 粘贴/选文件导入（`{"mcpServers":{}}`/裸对象/单条三格式，导入前解析预览）、启停与目标勾选，启用时保真写入各 CLI 原生 MCP 配置（Claude `~/.claude.json`、Codex `config.toml` TOML 保真编辑、OpenCode `opencode.json`、Pi/OMP `<agentDir>/mcp.json`），写入前自动备份（保留 3 份）。域服务 `internal/sharedext`（App 门面 14 方法 + 服务绑定，与远端 1.3.144 的 sharedskills/sharedmcp/sharedmarket 三服务分层共存：前者为 CodeBox 仓库+复制分发模型，后者为 ~/.agents 目录即真相模型）。
+- **共用中心（公共 skill / 公共 MCP，扩展页「共用中心」子页）**：跨 CLI 共享资源的统一仓库与分发面。公共 skill 支持 zip 压缩包/文件夹导入（路径穿越、超大文件、符号链接拒绝）、启停、删除与按需分发——启用时复制分发到勾选目标 CLI（Claude/Codex/OpenCode/Pi）的 skills 目录，禁用/删除时按部署清单回收；公共 MCP 支持 JSON 粘贴/选文件导入（`{"mcpServers":{}}`/裸对象/单条三格式，导入前解析预览）、启停与目标勾选，启用时保真写入各 CLI 原生 MCP 配置（Claude `~/.claude.json`、Codex `config.toml` TOML 保真编辑、OpenCode `opencode.json`、Pi `<agentDir>/mcp.json`），写入前自动备份（保留 3 份）。域服务 `internal/sharedext`（App 门面 14 方法 + 服务绑定，与远端 1.3.144 的 sharedskills/sharedmcp/sharedmarket 三服务分层共存：前者为 CodeBox 仓库+复制分发模型，后者为 ~/.agents 目录即真相模型）。
 - **聚合 skill 视图**：公共技能页同时聚合展示插件来源 skill（「插件·名」/「插件市场·名」徽章）——不可单独删除（卸载归插件/市场处），启停走插件子项开关；插件更新/卸载/启停后自动失效刷新（四引擎 OnChange 联动）。
-- **插件生命周期补齐**：Codex 单插件更新（CLI 无原生 update，市场刷新+卸载重装+恢复启用状态的模拟实现，有实证探测）；Pi 包级启停（`!**` 四键全排除过滤标记，与 `pi config` TUI 语义互通可逆）与 skill 级原生启停（packages `skills[]` 过滤，算法与 TUI 对齐）；OMP 零 fork skills 扫描；OpenCode 如实降级不造假开关。
+- **插件生命周期补齐**：Codex 单插件更新（CLI 无原生 update，市场刷新+卸载重装+恢复启用状态的模拟实现，有实证探测）；Pi 包级启停（`!**` 四键全排除过滤标记，与 `pi config` TUI 语义互通可逆）与 skill 级原生启停（packages `skills[]` 过滤，算法与 TUI 对齐）；OpenCode 如实降级不造假开关。
 
 ### Fixed
 
@@ -157,11 +168,11 @@
 
 ### Changed
 
-- **WSL 启动预检融合——关键路径串行 wsl.exe 探测降为 1 次**：冷 distro 每次探测都要付一次 VM 唤醒 + 登录 shell 解析成本，启动 RPC 在 PTY 前的多次串行探测是 WSL 冷启动延迟的主因。融合后关键路径仅 1 次探测：claudecode/codex 由 5 次（两轮 RunUnits 的 ResolveTarget + Apply 复核共 4 次 + 目录定谳 1 次）、pi/omp 由 3 次（首启另 +1 次 fd/rg）、opencode 由 3 次，降为全部 1 次（WSLLaunchPreflightProbe 单次融合身份 + 目录；fd/rg 移出关键路径异步）。
+- **WSL 启动预检融合——关键路径串行 wsl.exe 探测降为 1 次**：冷 distro 每次探测都要付一次 VM 唤醒 + 登录 shell 解析成本，启动 RPC 在 PTY 前的多次串行探测是 WSL 冷启动延迟的主因。融合后关键路径仅 1 次探测：claudecode/codex 由 5 次（两轮 RunUnits 的 ResolveTarget + Apply 复核共 4 次 + 目录定谳 1 次）、pi 由 3 次（首启另 +1 次 fd/rg）、opencode 由 3 次，降为全部 1 次（WSLLaunchPreflightProbe 单次融合身份 + 目录；fd/rg 移出关键路径异步）。
   - 新增 `platform.WSLLaunchPreflightProbe`（internal/platform/wsl_launch_probe.go，新文件）：一次 wsl.exe 调用同时取得身份三件套（uid/$HOME/machine-id，脚本逐字复用 wslIdentityScript）与工作目录定谳（buildWSLWorkDirCheck + 与 WSLResolveDirectoryContext 完全一致的 `__AMAGI_RESOLVED_DIRECTORY__` NUL 标记协议，返回 cd -P 后的绝对物理路径）；10s 预算、经 wslScriptRunnerContext 可取消执行；任一环节失败即整体失败（fail-closed 拒绝启动、不回退换目录），结果只在单次启动 RPC 作用域内显式传递、不做任何跨启动缓存。
   - 身份在单次启动 RPC 作用域内复用：`Coordinator.TargetFromIdentity`/`RunUnitsWithTarget`（internal/wslsupply/coordinator.go）与 RunUnits 同流程（Inspect → 健康门 → ReconcilePending → Plan → Apply），但入口跳过 ResolveTarget、Apply 跳过「重探身份复核」——预检身份在该次启动 RPC 作用域内视为当次真值，两轮供给闸门（shared 与 claude/codex cli-config）共享同一次身份；跨启动 generation 失效语义不变（下次启动重新预检，重装/换用户/换 Home 仍会被新预检看见），公开的 RunUnits/Apply 语义与既有测试不变（测试 stub 运行器不实现新接口即自动回退原路径）。
   - pty 预检定谳后跳过重复目录探测：`ResolvedLaunchSpec` 新增 `WSLWorkDirPreflightResolved`（internal/platform/resolver.go），prepareWSLStartupSpec（internal/pty/runtime_target_windows.go）据此直接采用预检返回的定谳路径；remote/restart 路径（launch_executor.go，preflight=nil）保持既有 RunUnits + 目录探测路径，行为完全不变。
-  - fd/rg 搜索工具告警移出关键路径：pi/omp 启动由「PTY 前串行探测 + WARN」改为会话成功启动后 `go warnWSLSearchToolsOnce` 异步执行（app_session_pty.go 两处对称；per-distro 缓存与 sync.Once 单飞语义不变，仅日志告警、不参与启动决策）。
+  - fd/rg 搜索工具告警移出关键路径：pi 启动由「PTY 前串行探测 + WARN」改为会话成功启动后 `go warnWSLSearchToolsOnce` 异步执行（app_session_pty.go 两处对称；per-distro 缓存与 sync.Once 单飞语义不变，仅日志告警、不参与启动决策）。
   - 预检/供给闸门/PTY 各阶段毫秒计时日志（control_wiring.go），冷启动各段耗时可观测。
 
 ### Added
@@ -235,7 +246,7 @@
 
 ### Changed
 
-- **扩展中心顶部分页页签**：左侧子页导航（公共/Agent 分组两栏）改为顶部页签行（共用技能 | 共用 MCP | Claude Code | OpenCode | Codex | Pi | OMP），选中态为白底浮起胶囊，与内容区列表语言一致；子页切换语义、状态持久化与引擎切换重置行为不变。
+- 子页切换语义、状态持久化与引擎切换重置行为不变。
 - **一级列表页不显示详情、点击行进二级详情页（ZCode 式两级分页）**：各面板一级页去掉详情侧栏，改为全宽行式列表——每行完整多行展示 skill/MCP/插件描述（不截断、2px 紧凑堆叠）；点击行进入二级详情页：「← 返回列表」+ 面包屑 + 居中窄单列（max-width 720px）DetailHeader（大图标/名称/主操作）+ 描述全文 + MetaGrid。共用技能、共用 MCP、五引擎插件面板全部同构。
 - **插件市场两级子页**：市场视图由「左市场源栏 + 右插件流」重构为两级——一级为市场源列表（PluginRow 行：市场名 + 来源类型徽章 内置/本地/远程 Git +「N 个可安装」计数 + 净化路径/Description；首行「全部市场」聚合入口；Codex 行尾红色删除），二级为市场内插件列表（面包屑「插件市场 › 市场名」+ 全部/未安装/已安装 状态页签（计数真实）+ 行尾搜索 + 安装量/名称排序 + 行尾安装按钮）；Codex `\\?\` 扩展长度前缀剥离、绝不裸露，重复市场源名/警告收敛不变。
 - **PluginRow 新增 `trailing` 插槽**：行尾区域支持自定义尾区（`switchVisible` 开关优先、插槽兜底），市场安装按钮与启停开关行同构接入；共享组件对既有消费方完全向后兼容。
@@ -252,9 +263,9 @@
 
 ### Added
 
-- **扩展中心 ZCode 式子页重构**：扩展管理页重构为左侧子页导航（分组「公共 / Agent」）+ 右侧内容区两栏布局——「公共」组含共用技能、共用 MCP 两个子页，「Agent」组含 Claude Code / OpenCode / Codex / Pi / OMP 五个子页（复用 1.3.135 的四段式面板，面板行为不变）；子页状态持久化，引擎切换重置列表态的语义保留。
+- **扩展中心 ZCode 式子页重构**：扩展管理页重构为左侧子页导航（分组「公共 / Agent」）+ 右侧内容区两栏布局——「公共」组含共用技能、共用 MCP 两个子页，「Agent」组含 Claude Code / OpenCode / Codex / Pi 五个子页（复用 1.3.135 的四段式面板，面板行为不变）；子页状态持久化，引擎切换重置列表态的语义保留。
 - **公共·共用技能管理**：新 `internal/sharedskills` 服务 + App 门面。枚举 `~/.agents/skills` 与 `~/.agents/skills-disabled`（SKILL.md frontmatter：名称/描述/版本/作者），启停 = 两目录间移动（对所有读 `~/.agents` 的 CLI 真实生效，操作带确认、失败回滚），删除带确认；amagi-codebox 自带技能标记托管状态并与既有安装五态联动。
-- **公共·共用 MCP 管理**：新 `internal/sharedmcp` 服务 + App 门面。以 `~/.agents/.mcp.json` 为登记源（stdio 与远程两形态：type/command/args/env/url/headers/description；CRUD 保真合并、原子写、0600，未知键与手写条目一律不动）；按引擎分发真实写入四处配置——Claude `~/.claude.json` 顶层 `mcpServers`（字段级 patch + 顶层键集写后校验）、Codex `config.toml` 的 `[mcp_servers.<名>]` 段（段级 Upsert/Remove）、OpenCode `opencode.json` 顶层 `mcp` 键（命名空间合并）、Pi `~/.pi/agent/mcp.json`（合并写，文件不存在则创建）；只动应用托管条目、禁用即还原，外部改动冲突提供 danger+force 接管路径；OMP 无 MCP 佐证按 excluded 如实标注。前端子页四段式：类型筛选、条目×引擎分发矩阵、敏感值脱敏展示（env/headers 值不回显明文）、新增/编辑双形态表单。
+- **公共·共用 MCP 管理**：新 `internal/sharedmcp` 服务 + App 门面。以 `~/.agents/.mcp.json` 为登记源（stdio 与远程两形态：type/command/args/env/url/headers/description；CRUD 保真合并、原子写、0600，未知键与手写条目一律不动）；按引擎分发真实写入四处配置——Claude `~/.claude.json` 顶层 `mcpServers`（字段级 patch + 顶层键集写后校验）、Codex `config.toml` 的 `[mcp_servers.<名>]` 段（段级 Upsert/Remove）、OpenCode `opencode.json` 顶层 `mcp` 键（命名空间合并）、Pi `~/.pi/agent/mcp.json`（合并写，文件不存在则创建）；只动应用托管条目、禁用即还原，外部改动冲突提供 danger+force 接管路径；前端子页四段式：类型筛选、条目×引擎分发矩阵、敏感值脱敏展示（env/headers 值不回显明文）、新增/编辑双形态表单。
 - **设置页新增「环境变量」子页**（自扩展中心迁入，功能不变）。
 
 ### Removed
@@ -264,13 +275,13 @@
 ### Notes
 
 - 已验证：八步门禁全绿（frontend lint / test / build、mobile test / build、`go vet ./...`、`go test ./... -run '^$'` 编译检查、`wails build` 整链）；sharedskills 19 用例、sharedmcp 全套 fixture 单测（保真/还原/顶层键集不变/原子性/脱敏）通过；Headroom 清除后定向测试与 HEAD 基线逐名 diff 一致（无新增失败）。设计契约与交付报告归档于 `agent-outputs/{extension-center-restructure,shared-mcp}/`。
-- 共用 MCP 的 WSL 目标化分发与 OMP 支持本期不做（后者仓库与本机均无佐证）；登记文件 `~/.agents/.mcp.json` 为跨工具共享约定，应用写入保持其余内容不动。
+- 登记文件 `~/.agents/.mcp.json` 为跨工具共享约定，应用写入保持其余内容不动。
 
 ## [1.3.135] - 2026-11-15
 
 ### Added
 
-- **扩展中心五引擎插件面板 ZCode 式重绘（浅色 Apple 风格）**：Claude Code / OpenCode / Codex / Pi / OMP 五引擎插件管理页统一为「诊断横幅 → 资源计数标签（计数徽章 + 搜索）→ 分组工具栏（已安装 N + 刷新 / 浏览插件市场 / 添加）→ 行式列表」四段式布局。列表行 = 图标（名称确定性生成字母+色相）+ 名称/徽章 + 单行截断描述 + iOS 风格开关；详情视图含面包屑返回、子项列表（技能/Agent/命令/Hook/MCP 逐项开关）与元信息网格（市场/版本/作用域/安装时间/提交 SHA）；MCP 资源页按所属插件分组并如实映射启用状态（不虚构连接态）；市场视图为左市场源栏 + 右插件流（安装量/作者徽章），经「浏览插件市场」进入。Codex 重复项/警告与各引擎加载失败统一收敛为可折叠诊断横幅；空态卡片提供安装/添加入口。
+- **扩展中心五引擎插件面板 ZCode 式重绘（浅色 Apple 风格）**：Claude Code / OpenCode / Codex / Pi 五引擎插件管理页统一为「诊断横幅 → 资源计数标签（计数徽章 + 搜索）→ 分组工具栏（已安装 N + 刷新 / 浏览插件市场 / 添加）→ 行式列表」四段式布局。列表行 = 图标（名称确定性生成字母+色相）+ 名称/徽章 + 单行截断描述 + iOS 风格开关；详情视图含面包屑返回、子项列表（技能/Agent/命令/Hook/MCP 逐项开关）与元信息网格（市场/版本/作用域/安装时间/提交 SHA）；MCP 资源页按所属插件分组并如实映射启用状态（不虚构连接态）；市场视图为左市场源栏 + 右插件流（安装量/作者徽章），经「浏览插件市场」进入。Codex 重复项/警告与各引擎加载失败统一收敛为可折叠诊断横幅；空态卡片提供安装/添加入口。
 - **插件面板共享组件层**：新增 `frontend/src/components/extensions/ui/` 11 个纯展示组件（CountTabs / PluginIcon / PluginRow / GroupHeader / ListToolbar / EmptyStateCard / DiagnosticBanner / DetailHeader / MetaGrid / SubItemRow / ActionMenu），全部复用既有 ui/* 基础件与 tokens.css 变量；`ui/AppButton` 新增 `outline` variant（透明底 + separator 描边 + hover 浮 control 底），收敛面板内两处 scoped 描边实现。
 
 ### Fixed
@@ -303,7 +314,7 @@
 
 - **Claude Code WebUI 视图模式**：内嵌 Claude Code 会话在 `/terminal` 获得「终端 ⇄ 网页」双平面切换（与 pi 会话同构；claude 不自动偏好，仅显式切换）。数据面 server 移入 CodeBox 进程内（`internal/claudewebui`，每会话独立回环端口 + 128bit token），结构化流来自 Claude Code 落盘的会话转录 jsonl 增量尾随——消息流/思考折叠/工具卡配对（running/failed/success）/用量四分项，输入与中断（Esc）经控制门写回 PTY、与 TUI 平面同步，草稿服务端内存暂存（sandbox iframe 无 localStorage）。
 - **输入双车道**：本地 WebUI 输入走桌面车道（take-first，与 xterm 打字同语义）；远程设备经反代的输入走新增的设备平面车道（无夺权、写时校验该设备持控——否则首条输入即夺走设备自身控制权），中断同规则；远程连发不再第 2 条起 403。反代写面透传已鉴权设备身份头（`X-Amagi-Plane-Actor-Device`，覆盖式注入、剥离客户端自带值），`POST /api/interrupt` 纳入写面控制门集合。
-- **远程反代与移动端入口**：remote v1 创建/重启的 claude 会话经 `--session-id` 注入锁定转录文件（消除同目录多会话串扰）后同样获得平面；移动端会话页出现「切换至 Web 平面视图」入口（claude 缺省视图仍为时间线，pi/omp 行为不变）。
+- **远程反代与移动端入口**：remote v1 创建/重启的 claude 会话经 `--session-id` 注入锁定转录文件（消除同目录多会话串扰）后同样获得平面；移动端会话页出现「切换至 Web 平面视图」入口（claude 缺省视图仍为时间线，pi 行为不变）。
 - **双 base SPA**：独立 `webui-claude` 工程（Vue3 + TS，`go:embed` 进二进制），同一份产物同时运行于桌面回环根路径与远程 `/webui/{sid}/` 子路径（vite `base:'./'` 资源相对化 + 运行时 `resolvePlaneBase` 推导 API/WS 地址 + 首屏页内错误态——三重白屏防线；构建产物含根绝对引用即测试失败）。构建链接入 wails 聚合钩子（`build:embedded-web` = mobile + claude 两产物）与 CI/release workflow（artifact 含真实 dist，防发布产物退化为占位提示页）。
 - 设置新增「Claude Code Web 视图」开关（`claudeWebUIEnabled`，默认开启；只在会话启动时读取）。WSL 目标与外部终端/VSCode/Zed 会话不适用（无切换控件）。转录 jsonl 依赖为非官方冻结契约：解析行级容错（坏行/未知行类型跳过）、以真实采集样本回放为单测依据（实测字段清单见 `docs/developer/claude-webui.md` §8），schema 升级最坏表现为对应字段留空，不影响 TUI 主平面。
 
@@ -406,7 +417,7 @@
 
 ### Changed
 
-- **WSL 内 Pi 默认共享 Windows agent 根（WSL 只提供运行环境）**：落在 WSL 发行版内的 Pi 会话不再使用发行版自己的 `~/.pi/agent`，而是把 `PI_CODING_AGENT_DIR` 钉到 Windows `~/.pi/agent`（经 WSLENV `/p` 由 wsl.exe 翻译为 `/mnt/<盘符>/…`），`settings.json`、`models.json`、`auth.json`、已装插件（含 amagi-pi 及其 Web UI）、技能与注册表全部与 Windows 侧同一份。桌面启动与 remote 创建/重启同源：provider 配置直接写 Windows `models.json`，不再向发行版分发托管配置、不再做登录凭据副本同步，登录会话与受管 Claude 订阅账号不再因 WSL 被拒绝。新增 `launcher.ApplyWSLSharedPiAgentRoot`（钉定 + 路径放行键，躲过 1.3.59 的盘符路径剥离）及对应回归测试。注意：Windows 侧 npm/git 插件若含原生二进制依赖，在 WSL 内无法运行；`/mnt/c` 读取较慢会拉长冷启动。OMP 与其它 CLI 的 WSL 行为不变。
+- **WSL 内 Pi 默认共享 Windows agent 根（WSL 只提供运行环境）**：落在 WSL 发行版内的 Pi 会话不再使用发行版自己的 `~/.pi/agent`，而是把 `PI_CODING_AGENT_DIR` 钉到 Windows `~/.pi/agent`（经 WSLENV `/p` 由 wsl.exe 翻译为 `/mnt/<盘符>/…`），`settings.json`、`models.json`、`auth.json`、已装插件（含 amagi-pi 及其 Web UI）、技能与注册表全部与 Windows 侧同一份。桌面启动与 remote 创建/重启同源：provider 配置直接写 Windows `models.json`，不再向发行版分发托管配置、不再做登录凭据副本同步，登录会话与受管 Claude 订阅账号不再因 WSL 被拒绝。新增 `launcher.ApplyWSLSharedPiAgentRoot`（钉定 + 路径放行键，躲过 1.3.59 的盘符路径剥离）及对应回归测试。注意：Windows 侧 npm/git 插件若含原生二进制依赖，在 WSL 内无法运行；`/mnt/c` 读取较慢会拉长冷启动。
 
 ## [1.3.125] - 2026-11-08
 
@@ -420,7 +431,7 @@
 ### Added
 
 - **Windows / WSL 统一配置管理**：环境检测新增一次授权入口，支持范围内以 Windows 为配置源，WSL 继续运行 Linux 原生 CLI；接通启动补漏、保存推送、启动对账与技能/资源每 5 分钟后台重扫。保留目标身份授权、手改冻结、同名非托管内容与「保留本地」保护；部分授权失败可自动续接，活动会话结束后自动补推，停机 WSL 不被唤醒。
-- **五 CLI 安装升级联动**：Claude Code、OpenCode、Codex、Pi、OMP 在应用内安装或升级时，按 WSL 模式/已有原生安装条件联动默认有效发行版；新增真正的 Linux 版升级路径与 OMP 安装面，Windows/WSL 分别展示结果，部分失败警告并刷新 WSL 卡片。
+- **五 CLI 安装升级联动**：Claude Code、OpenCode、Codex、Pi 在应用内安装或升级时，按 WSL 模式/已有原生安装条件联动默认有效发行版；
 
 ### Fixed
 
@@ -475,7 +486,7 @@
 
 ### Fixed
 
-- **环境检测 npm 通道前缀对齐（多 node 环境下 Pi 等工具“更新多次失败”修复）**：多 node 并存（fnm + ~/.local/node 平行副本）时，npm 全局安装/更新命令可能与检测到的工具分属不同前缀——resolver controlled candidates 把 ~/.local/bin 排首位解析到平行 node 的 npm，且 npm-cli.js 的 `#!/usr/bin/env node` shebang 在增强 PATH 上被平行 node 抢先，npm 按 process.execPath 推导全局前缀后 `install -g` 落入平行前缀，检测侧版本不变导致更新复检 "version unchanged" 恒失败（实测：Pi 1.1.0→1.3.0 更新每次都装进 ~/.local/node，fnm 侧永远 1.1.0）。修复三件套：①`npmPrefixFromInstalledPath` 从检测到的工具路径推导所属 npm 全局前缀（Unix `<prefix>/lib/node_modules`、Windows `<prefix>/node_modules`，取最外层，嵌套包内 node_modules 不干扰）；②`resolveCommandNPMPathForTool` 让 OpenCode/Codex/Pi/OMP/Claude 的 npm 安装/更新命令优先使用工具所在前缀自己的 npm（Homebrew/Native 安装不受影响，仍走自更新通道）；③`installCommand.pathPrefixDirs` + `prependPATHEntries` 在执行 npm 命令时把前缀 bin 目录前置子进程 PATH，保证 shebang node 与 npm 同前缀、`npm -g` 写回同一位置。
+- **环境检测 npm 通道前缀对齐（多 node 环境下 Pi 等工具“更新多次失败”修复）**：多 node 并存（fnm + ~/.local/node 平行副本）时，npm 全局安装/更新命令可能与检测到的工具分属不同前缀——resolver controlled candidates 把 ~/.local/bin 排首位解析到平行 node 的 npm，且 npm-cli.js 的 `#!/usr/bin/env node` shebang 在增强 PATH 上被平行 node 抢先，npm 按 process.execPath 推导全局前缀后 `install -g` 落入平行前缀，检测侧版本不变导致更新复检 "version unchanged" 恒失败（实测：Pi 1.1.0→1.3.0 更新每次都装进 ~/.local/node，fnm 侧永远 1.1.0）。修复三件套：①`npmPrefixFromInstalledPath` 从检测到的工具路径推导所属 npm 全局前缀（Unix `<prefix>/lib/node_modules`、Windows `<prefix>/node_modules`，取最外层，嵌套包内 node_modules 不干扰）；②`resolveCommandNPMPathForTool` 让 OpenCode/Codex/Pi/Claude 的 npm 安装/更新命令优先使用工具所在前缀自己的 npm（Homebrew/Native 安装不受影响，仍走自更新通道）；③`installCommand.pathPrefixDirs` + `prependPATHEntries` 在执行 npm 命令时把前缀 bin 目录前置子进程 PATH，保证 shebang node 与 npm 同前缀、`npm -g` 写回同一位置。
 
 （验证记录：GUI 模拟 PATH 端到端复现 Pi 1.1.0→1.3.0 更新成功且入口路径不变（修复前同场景恒失败）；新增单测覆盖前缀推导/前缀对齐/Homebrew 守卫/PATH 注入；envcheck 包回归除 2 个预存环境穿透失败（干净 HEAD 基线同样失败，与本修复无关）外全过；app 层 envcheck 测试全过；清理误装平行副本）
 
@@ -483,12 +494,12 @@
 
 ### Added
 
-- **环境检测与五 Agent 管理链路修复（检测/安装/卸载/依赖/PATH 全闭环）**：①PATH 修复可验证且幂等——写入 shell 配置（Windows 为用户 PATH）排除 resolver 诊断标签、规范化目录去重，成功后同步 CodeBox 当前进程并自动复检，外部终端重启要求独立说明；②OpenCode/Codex/Pi/OMP 通用异步卸载——复用 `RunEnvFixAction` 新增 `uninstall_tool` 动作（无新增 Wails 绑定），npm 包/前缀归属（shim 只认普通小文件中的 npm 执行行+完整包路径边界、64KiB 读取上限）与 Homebrew formula 映射（以已验证 prefix 提取 Cellar/opt 相对段）核实后才执行，未知来源/另一 Node 前缀/自定义安装拒绝自动删除并说明；③检测语义修正——checker npm fallback 候选存在但版本探测失败时保留 Installed/路径/错误不再改判 missing（PATH 未命中≠未安装），检测失败与版本未知分开、安装健康与确知最新分开、查询失败不等于最新。
+- **环境检测与五 Agent 管理链路修复（检测/安装/卸载/依赖/PATH 全闭环）**：①PATH 修复可验证且幂等——写入 shell 配置（Windows 为用户 PATH）排除 resolver 诊断标签、规范化目录去重，成功后同步 CodeBox 当前进程并自动复检，外部终端重启要求独立说明；②OpenCode/Codex/Pi 通用异步卸载——复用 `RunEnvFixAction` 新增 `uninstall_tool` 动作（无新增 Wails 绑定），npm 包/前缀归属（shim 只认普通小文件中的 npm 执行行+完整包路径边界、64KiB 读取上限）与 Homebrew formula 映射（以已验证 prefix 提取 Cellar/opt 相对段）核实后才执行，未知来源/另一 Node 前缀/自定义安装拒绝自动删除并说明；③检测语义修正——checker npm fallback 候选存在但版本探测失败时保留 Installed/路径/错误不再改判 missing（PATH 未命中≠未安装），检测失败与版本未知分开、安装健康与确知最新分开、查询失败不等于最新。
 
 ### Fixed
 
 - **管理操作结果语义与 UI 状态**：依赖安装失败/未确认不再伪成功；安装/卸载以实际复检终态而非受理结果或 exit=0 定谳（卸载经 Lstat 确认原入口不存在，空路径/I/O 错误/残留入口不作成功证据）；UI 顶层与问题内修复入口、正确传 Claude method、尊重 canInstall、提示类动作本地处理不提交后台；全局写忙碌防重入、变更后确定性复检；异步受理状态独立于快照观察——无 ID 卸载受理按请求时间匹配并排除容错窗内旧槽、容错预算改为连续失配窗口（长安装不消耗）、过期快照不覆盖后到新状态、组件卸载后不再重建轮询、异步横幅仅由匹配 tracker 事件发布（旧成功槽不冒充他工具终态）、快照短时失败继续轮询持续无法确认显示「状态未知」。
-- **前序改动并入本版**：通用设置五引擎默认设置重构为 `useDefaultEngineSettings` composable（引擎选项补齐 Pi/OMP）；usage 定价种子按 2026-10-17 官方页核对——新增 Claude 5.5/5.1 家族（Opus/Sonnet/Haiku/Fable/Mythos）、Sonnet 5 原定 9 月涨价已取消注记、全部条目带来源标注；用量统计图表默认视图改为「用量分布（按模型）」。
+- **前序改动并入本版**：通用设置五引擎默认设置重构为 `useDefaultEngineSettings` composable（引擎选项补齐 Pi）；usage 定价种子按 2026-10-17 官方页核对——新增 Claude 5.5/5.1 家族（Opus/Sonnet/Haiku/Fable/Mythos）、Sonnet 5 原定 9 月涨价已取消注记、全部条目带来源标注；用量统计图表默认视图改为「用量分布（按模型）」。
 
 （验证记录：agent-outputs/workflow/20261017-envcheck-repair/；全仓 go test/vet、envcheck+platform -race、Windows 目标交叉编译、前端 34 文件 327 测试+构建、15 场景真实组件 smoke 全部通过；diting full 首审 2 Major 红绿关闭，增量复审 PASS）
 
@@ -518,7 +529,7 @@
 
 ### Added
 
-- **WSL 配置供给体系 S5：插件面板目标化与原生重放（P3 终批）**：①目标化操作面——pi 插件 install/update/remove 显式目标（Windows/WSL/同时），每目标独立结果（单侧失败独立显示，Windows 失败无锚点时 WSL skipped 不盲装）；npm 源带锚定版本、git 源固定 commit 在 distro 内原生重放（不复制 Windows 实体）。②登记与实体双校验——失败绝不登记已安装、复检登记+实体双面一致、单向漂移显 mismatch；未登记项 install 失败零登记残留（无幽灵行）。③冻结保护——WSL git 仓库脏时 update/版本切换一律冻结绝不 reset/clean；来源不可解析/CLI 缺失逐项冻结诊断不影响他项。④生命周期健壮性——ctx 到期/取消终止 wsl.exe（超时单次尝试无重试风暴、辅助命令超时结构化归类不误导为离线）、distro settings 损坏阻断不冒充成功、启动仅提示缺失不自动安装。⑤前端接线——PiPluginPanel 目标选择器 + WSL 区块（挂载于 v-if 链外恒显）、其他 CLI 面板静态契约占位（omp 排除为 B7 主上裁定的声明）；wailsjs 六方法手工补齐（变量传参，待 wails CLI 再生归一强类型）。真机链路冒烟：distro 内固定版本 npm 原生安装+消费验证 3s。
+- **WSL 配置供给体系 S5：插件面板目标化与原生重放（P3 终批）**：①目标化操作面——pi 插件 install/update/remove 显式目标（Windows/WSL/同时），每目标独立结果（单侧失败独立显示，Windows 失败无锚点时 WSL skipped 不盲装）；npm 源带锚定版本、git 源固定 commit 在 distro 内原生重放（不复制 Windows 实体）。②登记与实体双校验——失败绝不登记已安装、复检登记+实体双面一致、单向漂移显 mismatch；未登记项 install 失败零登记残留（无幽灵行）。③冻结保护——WSL git 仓库脏时 update/版本切换一律冻结绝不 reset/clean；来源不可解析/CLI 缺失逐项冻结诊断不影响他项。④生命周期健壮性——ctx 到期/取消终止 wsl.exe（超时单次尝试无重试风暴、辅助命令超时结构化归类不误导为离线）、distro settings 损坏阻断不冒充成功、启动仅提示缺失不自动安装。wailsjs 六方法手工补齐（变量传参，待 wails CLI 再生归一强类型）。真机链路冒烟：distro 内固定版本 npm 原生安装+消费验证 3s。
 
 （diting quick 审 FIX→修复轮 7/7：R1 ctx 不终止 wsl.exe→CommandContext+3min deadline；R2 前端整层未接线→面板挂载+目标选择器；R3 未登记项失败幽灵登记行→跳过写入+零残留断言；R4 损坏 settings 冒充 already-ok→三态区分；R5 版本切换旁路脏冻结→前置同款 dirty 检查；R6 注释矛盾如实化；R7 校验双源→删死导出单源化。增量复审 PASS_WITH_MINOR，三 Minor（Probe 展示腿三态一致/辅助腿超时丢错误码/头注释陈旧）Leader 直修）
 
@@ -636,7 +647,7 @@
 ### Added
 
 - **AI 代理分流独立页面**：只读同步本机 v2rayN 的订阅分组和节点，Claude 与 OpenAI 分别选择出口；也支持订阅链接、节点链接、Base64、Clash YAML 和 sing-box JSON 导入。使用独立 sing-box 进程，未匹配域名默认直连，可在页面管理端口、域名规则、节点、内核和运行日志。
-- **接入 CodeBox 会话与模型工具**：新建的 Claude Code、Codex、Pi、OMP、OpenCode 会话自动使用统一分流入口，Pi / OMP 多模型及继承环境的子 Agent 按目标域名选择出口；新启动的 Headroom、GitAssist、多模态与额度探测使用同一路由策略。已有会话需重启后接入，WSL 宿主回环转发暂不支持。
+- **接入 CodeBox 会话与模型工具**：新建的 Claude Code、Codex、Pi、OpenCode 会话自动使用统一分流入口，Pi 多模型及继承环境的子 Agent 按目标域名选择出口；新启动的 Headroom、GitAssist、多模态与额度探测使用同一路由策略。已有会话需重启后接入，WSL 宿主回环转发暂不支持。
 
 ### Changed
 
@@ -652,13 +663,13 @@
 
 ### Changed
 
-- **Provider Center 导航关系与内容呈现精修（v4）**：①CLI 导航改父子两行——二级 Pi/OMP/OpenCode underline 在上，其正下方固定缩进的「Pi 配置」等所属标签 + 三级紧凑 pill 在下，消除二三级同层分离显示的从属关系困惑（预设页仍单行，caption 紧邻格式页签）；②内容区选择性图标矩形归组（新增无状态 ConfigContentGroup）：Pi MCP 三组（Leader/默认/角色附加）与并发三组（默认/服务商/模型）、双引擎注册表每条模型记录获得明确边界；OpenCode provider/agent/mcp 记录恢复轻矩形图标头，permission/嵌套模型/variants 保持无框列表——简单记录仍用列表，不恢复整页卡片平铺；③左栏纯净化：SectionNav 条目可视层仅名称（受管/类型/生效/需修正等说明文字全部迁至右侧常显承载或保留在屏幕阅读器描述中），限高补偿 100vh−320px。Registry 提供商正文次序有意调整（连接字段→模型→其他字段）。验证：build/全量 vitest/未修改的 Pi e2e 7 用例/静态审计 8 项/八批浏览器 153 断言 0 findings 0 page error（含新增 content 批源码与保存值契约核对）；diting quick PASS 零 findings；生产白名单恰 6 文件，保存/解析/字段函数与基线逐字一致。
+- **Provider Center 导航关系与内容呈现精修（v4）**：①CLI 导航改父子两行——二级 Pi/OpenCode underline 在上，其正下方固定缩进的「Pi 配置」等所属标签 + 三级紧凑 pill 在下，消除二三级同层分离显示的从属关系困惑（预设页仍单行，caption 紧邻格式页签）；②内容区选择性图标矩形归组（新增无状态 ConfigContentGroup）：Pi MCP 三组（Leader/默认/角色附加）与并发三组（默认/服务商/模型）、双引擎注册表每条模型记录获得明确边界；OpenCode provider/agent/mcp 记录恢复轻矩形图标头，permission/嵌套模型/variants 保持无框列表——简单记录仍用列表，不恢复整页卡片平铺；③左栏纯净化：SectionNav 条目可视层仅名称（受管/类型/生效/需修正等说明文字全部迁至右侧常显承载或保留在屏幕阅读器描述中），限高补偿 100vh−320px。Registry 提供商正文次序有意调整（连接字段→模型→其他字段）。验证：build/全量 vitest/未修改的 Pi e2e 7 用例/静态审计 8 项/八批浏览器 153 断言 0 findings 0 page error（含新增 content 批源码与保存值契约核对）；diting quick PASS 零 findings；生产白名单恰 6 文件，保存/解析/字段函数与基线逐字一致。
 
 ## [1.3.97] - 2026-10-12
 
 ### Fixed
 
-- **Provider Center 导航层级修正（顶侧页签恢复 + 左栏收缩到编辑器内）**：v1.3.96 的统一左栏把二三级页签也收进了左侧，主上修正为——CLI 独立配置页的 Pi/OMP/OpenCode 与 Agent 配置/模型提供商/认证登录等页签保留顶侧形式，左栏只承接页内原卡片式平铺的功能项。二三级回到顶侧单行 subnav（左 underline + 右紧凑 pill + 通栏分隔线，<1024px 收紧保单行），页面级左栏机制（选择记忆/导航快照/owner 校验）删除，左栏仅在五个有分区的编辑器内部（Pi：角色模型/上下文压缩/MCP 路由/并发限制；OMP：角色模型/子代理覆盖；OpenCode 全局 9 分区；注册表/认证的动态条目）；预设页恢复顶侧格式 Tab + 整宽分组列表（800 档从 356 恢复 480px）。页签文案从 configNavigation 纯导航表单一来源派生；生产 diff 仅 ProviderCenterView 一个文件，五编辑器/e2e/configNavigation 零改动，external 休眠代码待主上看图验收后单独清理。验证：build/全量 209 测试/e2e 7 用例（零 diff）/静态审计 10 项/七批浏览器 135 断言 0 page error（local 路径首次页面级验证）。实测修正：800 档右栏 348px（页面滚动条 8px 占布局）；Pi Agent 800×600 首分区 top 349px（v3 增量 50px，与设计估算一致）；OpenCode 预设窄档工具栏 3 行为既有规则。
+- **Provider Center 导航层级修正（顶侧页签恢复 + 左栏收缩到编辑器内）**：v1.3.96 的统一左栏把二三级页签也收进了左侧，主上修正为——CLI 独立配置页的 Pi/OpenCode 与 Agent 配置/模型提供商/认证登录等页签保留顶侧形式，左栏只承接页内原卡片式平铺的功能项。二三级回到顶侧单行 subnav（左 underline + 右紧凑 pill + 通栏分隔线，<1024px 收紧保单行），页面级左栏机制（选择记忆/导航快照/owner 校验）删除，左栏仅在五个有分区的编辑器内部（Pi：角色模型/上下文压缩/MCP 路由/并发限制；OpenCode 全局 9 分区；注册表/认证的动态条目）；预设页恢复顶侧格式 Tab + 整宽分组列表（800 档从 356 恢复 480px）。页签文案从 configNavigation 纯导航表单一来源派生；生产 diff 仅 ProviderCenterView 一个文件，五编辑器/e2e/configNavigation 零改动，external 休眠代码待主上看图验收后单独清理。验证：build/全量 209 测试/e2e 7 用例（零 diff）/静态审计 10 项/七批浏览器 135 断言 0 page error（local 路径首次页面级验证）。实测修正：800 档右栏 348px（页面滚动条 8px 占布局）；Pi Agent 800×600 首分区 top 349px（v3 增量 50px，与设计估算一致）；OpenCode 预设窄档工具栏 3 行为既有规则。
 
 ## [1.3.96] - 2026-10-11
 
@@ -695,7 +706,7 @@
 
 ### Added
 
-- **Pi 登录认证（OAuth）提供商支持**：从标准 `~/.pi/agent/auth.json` 发现 Pi 原生 OAuth 登录项，Provider Center 以「登录认证 · Pi」卡片展示（刷新登录状态/退出登录），点击卡片保存预设（预设名、Pi 原生模型 ID、思考等级）；会话设置 → Pi 选择「提供商名 · 登录认证 (Pi)」+ 预设，经现有新建会话入口启动终端。命名空间隔离（R1）：登录来源 id `pi-login/<base64url(provider)>` 与登录预设 key 三段结构同公共 provider/stable key 规则不相交，字面名 `pi-login` 的普通 provider 不受影响，同字符串 key 双向互斥拒绝；登录失效/预设删除按错误关闭、绝不回退普通 API 路径，前端失效保留、必须显式改选（R4）。认证目录锚定（R2）与 Shell 启动重锚（R3）：发现/启动检查钉定 CodeBox 进程 Home 的 canonical `~/.pi/agent`（忽略 `PI_CODING_AGENT_DIR` 环境覆盖），desktop embedded/external/v1 重启全部显式设回该目录——环境变量面板自定义 `HOME`/`USERPROFILE` 无法再把 Pi 导向另一份 auth。登录类型仅限 Pi：Claude Code/Codex/OpenCode/OMP 启动路径拒绝登录引用，WSL 场景拒绝。测试：Go 临时 HOME/合成 fixture 覆盖发现、隔离、持久化、重启、参数、退出登录、WSL 拒绝、R1-R3；macOS 真实桌面入口真实 PTY + 真实 zsh startup（.zshenv 重导出 agent root 与凭据）双重对抗用例；前端 `piLaunchSelection`/`useSessionLaunch` 启动闸门用例；浏览器到 Go/PTY 可重复验收 harness（`e2e/pi-login.html` + 测试专用 Wails transport bridge，认证与 CLI 均为隔离 fixture）。契约文档 `docs/developer/pi-login-providers.md`。配套：.gitignore 排除 `Saved/` 本地运行时产物。
+- **Pi 登录认证（OAuth）提供商支持**：从标准 `~/.pi/agent/auth.json` 发现 Pi 原生 OAuth 登录项，Provider Center 以「登录认证 · Pi」卡片展示（刷新登录状态/退出登录），点击卡片保存预设（预设名、Pi 原生模型 ID、思考等级）；会话设置 → Pi 选择「提供商名 · 登录认证 (Pi)」+ 预设，经现有新建会话入口启动终端。命名空间隔离（R1）：登录来源 id `pi-login/<base64url(provider)>` 与登录预设 key 三段结构同公共 provider/stable key 规则不相交，字面名 `pi-login` 的普通 provider 不受影响，同字符串 key 双向互斥拒绝；登录失效/预设删除按错误关闭、绝不回退普通 API 路径，前端失效保留、必须显式改选（R4）。认证目录锚定（R2）与 Shell 启动重锚（R3）：发现/启动检查钉定 CodeBox 进程 Home 的 canonical `~/.pi/agent`（忽略 `PI_CODING_AGENT_DIR` 环境覆盖），desktop embedded/external/v1 重启全部显式设回该目录——环境变量面板自定义 `HOME`/`USERPROFILE` 无法再把 Pi 导向另一份 auth。测试：Go 临时 HOME/合成 fixture 覆盖发现、隔离、持久化、重启、参数、退出登录、WSL 拒绝、R1-R3；macOS 真实桌面入口真实 PTY + 真实 zsh startup（.zshenv 重导出 agent root 与凭据）双重对抗用例；前端 `piLaunchSelection`/`useSessionLaunch` 启动闸门用例；浏览器到 Go/PTY 可重复验收 harness（`e2e/pi-login.html` + 测试专用 Wails transport bridge，认证与 CLI 均为隔离 fixture）。契约文档 `docs/developer/pi-login-providers.md`。配套：.gitignore 排除 `Saved/` 本地运行时产物。
 
 ## [1.3.93] - 2026-10-01
 
@@ -791,7 +802,7 @@
 
 ### Fixed
 
-- **TUI 额度条常显「额度获取失败」（双根因）**：① pi/omp/codex 会话的 `SessionInfo.Provider` 存的是 AppType 字面量（如 `"pi"`），真实 provider 名在 `Preset` 字段——额度条拿 `"pi"` 探测命中后端「provider 不存在」error（该分支不落盘不留日志，现场磁盘/日志均无痕），前端写入内存后常显失败文案；新增 `sessionQuotaProvider()` 按 appType 分流解析（codex 空 preset 回落订阅固定键），五组回归测试。② xterm 由 JS 后 append（DOM 序在额度条之后），flex 列把条顶到终端左上角；`order:10` 沉底修复。
+- **TUI 额度条常显「额度获取失败」（双根因）**：① pi/codex 会话的 `SessionInfo.Provider` 存的是 AppType 字面量（如 `"pi"`），真实 provider 名在 `Preset` 字段——额度条拿 `"pi"` 探测命中后端「provider 不存在」error（该分支不落盘不留日志，现场磁盘/日志均无痕），前端写入内存后常显失败文案；新增 `sessionQuotaProvider()` 按 appType 分流解析（codex 空 preset 回落订阅固定键），五组回归测试。② xterm 由 JS 后 append（DOM 序在额度条之后），flex 列把条顶到终端左上角；`order:10` 沉底修复。
 
 ## [1.3.79] - 2026-09-19
 
@@ -820,15 +831,14 @@
 
 ### Added
 
-- **视觉能力标记与识图清单导出拆为两个控制项（契约 v1.5）**：`TerminalPreset` 新增三态 `vision_export` 字段——缺省/true 保持既有行为（标记 Vision/Video 即导出到 `~/.agents/amagi-media-models.json`，向后兼容）；显式 `false` 时该预设不进 amagi-media-understanding 清单，但 Vision/Video 标记继续驱动 pi/omp 托管条目的 `input` 声明与 amagi-pi 守卫放行。预设编辑弹窗视觉能力区新增「导出到识图 / 识视频清单」开关（默认开，关闭时仅写 `vision_export: false`）。配套测试：config 导出器三态用例（nil/true 导出、显式 false 排除）+ launcher 回归用例（`vision_export=false` 不削弱能力标记）；`docs/vision-export-contract.md` 增补 v1.5 修订段，`docs/user/providers.md` / `usage.md` 同步。
+- **视觉能力标记与识图清单导出拆为两个控制项（契约 v1.5）**：`TerminalPreset` 新增三态 `vision_export` 字段——缺省/true 保持既有行为（标记 Vision/Video 即导出到 `~/.agents/amagi-media-models.json`，向后兼容）；显式 `false` 时该预设不进 amagi-media-understanding 清单，但 Vision/Video 标记继续驱动 pi 托管条目的 `input` 声明与 amagi-pi 守卫放行。预设编辑弹窗视觉能力区新增「导出到识图 / 识视频清单」开关（默认开，关闭时仅写 `vision_export: false`）。配套测试：config 导出器三态用例（nil/true 导出、显式 false 排除）+ launcher 回归用例（`vision_export=false` 不削弱能力标记）；`docs/vision-export-contract.md` 增补 v1.5 修订段，`docs/user/providers.md` / `usage.md` 同步。
 
 ## [1.3.75] - 2026-09-15
 
 ### Fixed
 
-- **远程创建的 pi 会话无 Web 平面（恒 unknown）**：remote v1 创建/重启的 embedded pi 会话此前不走桌面 LaunchPiSession 的 webui 注入路径，`AMAGI_WEBUI_PORT/AMAGI_WEBUI_TOKEN` env 缺失、tracker 从未注册——`/session/{id}/webui` 恒 unknown，Web 平面视图无从出现。launch executor 新增 `webuiLaunchPlane` 窄接口接线（对齐桌面 T-1.5 同源）：pi 会话 Prepare 阶段分配空闲端口与 v1.0.2 capability token 并覆盖式注入 env（宿主残留 `AMAGI_WEBUI_*` 先移除再追加防重复键），启动 commit 后发布 per-session 探测 tracker；分配失败不阻断启动（扩展自选端口写注册表、探测侧回退发现）；omp/codex 会话与未接线（测试）路径不注入不注册。
+- **远程创建的 pi 会话无 Web 平面（恒 unknown）**：remote v1 创建/重启的 embedded pi 会话此前不走桌面 LaunchPiSession 的 webui 注入路径，`AMAGI_WEBUI_PORT/AMAGI_WEBUI_TOKEN` env 缺失、tracker 从未注册——`/session/{id}/webui` 恒 unknown，Web 平面视图无从出现。launch executor 新增 `webuiLaunchPlane` 窄接口接线（对齐桌面 T-1.5 同源）：pi 会话 Prepare 阶段分配空闲端口与 v1.0.2 capability token 并覆盖式注入 env（宿主残留 `AMAGI_WEBUI_*` 先移除再追加防重复键），启动 commit 后发布 per-session 探测 tracker；分配失败不阻断启动（扩展自选端口写注册表、探测侧回退发现）；
 - **会话退出/移除的 webui tracker 清理**：run-scoped PTY 退出（remote 创建/重启会话的进程退出径）先把 tracker 落 ended 再释放该 run 代共享租约（桌面 embedded 会话各有退出 goroutine 调 Invalidate，幂等）；v1 remove GC 完成后同步 `RemoveSession` 清理 tracker（对齐桌面 RemoveSession commit 点）再释放租约。
-- **配套测试**：新增 `launch_webui_plane_test.go` 5 用例（pi 注入注册/omp codex 不注入/未接线静默/Abort 无残留/env 覆盖语义）。
 
 ## [1.3.74] - 2026-09-15
 
@@ -867,9 +877,9 @@
 
 ### Added
 
-- **远程控制网页视图新增 pi/omp 会话「Web 会话平面」**：pi webui server 仅 bind `127.0.0.1`（移动设备物理不可达）且页面基址冻结为 127.0.0.1，远程端此前只能靠终端仿真/时间线查看 pi/omp 会话。remote server 新增顶层 `/webui/{sessionID}/...` 反向代理：出向改写 Host、剥离 Origin、覆盖式注入 `Authorization: Bearer {token}`、透传 WS upgrade（`Sec-WebSocket-Protocol`）；鉴权与 v1 一致（device cookie，SameSite=Strict），sessionID 字符白名单防路径穿越，`/api/input` 代理请求受会话控制门约束（无控制权 → 403）；capability token 仅经 URL fragment 下发（不进 query/日志），代理对未学到客户端凭证即删除。
+- **远程控制网页视图新增 pi 会话「Web 会话平面」**：pi webui server 仅 bind `127.0.0.1`（移动设备物理不可达）且页面基址冻结为 127.0.0.1，远程端此前只能靠终端仿真/时间线查看 pi 会话。remote server 新增顶层 `/webui/{sessionID}/...` 反向代理：出向改写 Host、剥离 Origin、覆盖式注入 `Authorization: Bearer {token}`、透传 WS upgrade（`Sec-WebSocket-Protocol`）；鉴权与 v1 一致（device cookie，SameSite=Strict），sessionID 字符白名单防路径穿越，`/api/input` 代理请求受会话控制门约束（无控制权 → 403）；capability token 仅经 URL fragment 下发（不进 query/日志），代理对未学到客户端凭证即删除。
 - **remote v1 契约扩展状态端点**：`GET /api/remote/v1/session/{id}/webui` → `{state: probing|available|unavailable|ended|unknown, url?}`（available 时 `url = /webui/{sid}/#/t={token}`）；以加性扩展路由实现，冻结的 10 端点 manifest 与 fixture 不动，扩展路径走同一中央门序（Host → 空 query → method → origin → auth）。
-- **mobile 端 Web 平面视图**：新增 `WebPlaneView`（iframe 沙箱、加载/错误/10s 看门狗/结束态状态机）与 `useSessionWebUI` 轮询 composable（probing 800ms → available 5s 监测、生命周期安全清理）；WorkspacePage 为 pi/omp（isTuiCli）会话实现默认视图策略（available → Web 平面、probing → 加载态、不可用回落终端仿真），`?view=webplane` 显式指定、菜单三面切换、Web 平面内隐藏外层输入台；非 TUI 会话与既有 `?view=terminal|timeline` 语义零回归。
+- **mobile 端 Web 平面视图**：新增 `WebPlaneView`（iframe 沙箱、加载/错误/10s 看门狗/结束态状态机）与 `useSessionWebUI` 轮询 composable（probing 800ms → available 5s 监测、生命周期安全清理）；WorkspacePage 为 pi（isTuiCli）会话实现默认视图策略（available → Web 平面、probing → 加载态、不可用回落终端仿真），`?view=webplane` 显式指定、菜单三面切换、Web 平面内隐藏外层输入台；非 TUI 会话与既有 `?view=terminal|timeline` 语义零回归。
 - **配套测试**：Go 侧代理头改写/鉴权/控制门/token 不外泄、契约校验、冻结清单锚测试；mobile 侧 api 封装、composable 生命周期、视图状态机与集成策略 4 个测试文件（46 用例）。
 
 ## [1.3.68] - 2026-09-11
@@ -890,7 +900,7 @@
 
 ### Added
 
-- **移动端 pi/omp 终端仿真面（P1-A/P1-D）**：pi 与 omp 是全屏 TUI，行式时间线无法保真呈现——工作区对这两类会话默认切换 xterm 终端仿真视图：ANSI/全屏重绘/`\r` 覆写保真渲染且重绘帧不重复堆积；按键托盘（Esc/Tab/Ctrl+C/Ctrl+D/Ctrl+L/Enter/方向键 + Alt 前缀 ⌥W⌥T⌥R）全部过控制权过滤不扩权；控制权被占时自动降级只读横幅；断线回补缺口提示行不伪造内容；attach 历史采用 store 级「订阅即回放」原子衔接，任意时序不丢不重。其余 CLI 仍默认结构化时间线。
+- 按键托盘（Esc/Tab/Ctrl+C/Ctrl+D/Ctrl+L/Enter/方向键 + Alt 前缀 ⌥W⌥T⌥R）全部过控制权过滤不扩权；控制权被占时自动降级只读横幅；断线回补缺口提示行不伪造内容；attach 历史采用 store 级「订阅即回放」原子衔接，任意时序不丢不重。其余 CLI 仍默认结构化时间线。
 - **远程服务自检卡（P3-A/P3-B）**：设置→远程控制新增七项自检（运行状态/监听地址端口/端口占用/安全迁移门禁告警/宿主探测降级提示等）与负例可见反馈；配对卡在监听通配时支持手动输入或候选局域网地址（新增 `App.ListLocalLanAddresses` 绑定，私网 IPv4 优先、含接口名/掩码、VPN 网卡标注不硬滤）生成二维码；移动端访问地址一键复制。
 - **远程启动自愈（P3-B）**：`Server.StartWithRetry` 有界退避重试（占用型瞬时冲突自愈）；耗尽后不翻动 enabled、固定告警并透出 enabled/lastStartError/running 漂移三元组；`GetRemoteStatus`/`GetRemoteWebUIStatus` 新增 `hostSummaryDegraded` 透出。
 
@@ -912,7 +922,7 @@
 
 ### Fixed
 
-- **思考档位下拉只显示两档（thinkingLevelMap 键 ≠ pi 支持集）**：原 `extractThinkingLevels` 只取 thinkingLevelMap 键——gpt-5.6 系列 map 只有 xhigh/minimal 两键，下拉只显示两档；而 pi 运行时语义是「标准档（off/minimal/low/medium/high）默认支持 + xhigh/max 需显式映射」（clampThinkingLevel）。抽取函数复刻 pi `getSupportedThinkingLevels` 语义（reasoning=false 仅 off；标准档缺键默认支持；xhigh/max 缺键不支持；null 显式排除；omp levels 数组形态不变），所有 provider 的档位展示与 pi 运行时一致。
+- **思考档位下拉只显示两档（thinkingLevelMap 键 ≠ pi 支持集）**：原 `extractThinkingLevels` 只取 thinkingLevelMap 键——gpt-5.6 系列 map 只有 xhigh/minimal 两键，下拉只显示两档；而 pi 运行时语义是「标准档（off/minimal/low/medium/high）默认支持 + xhigh/max 需显式映射」（clampThinkingLevel）。抽取函数复刻 pi `getSupportedThinkingLevels` 语义（reasoning=false 仅 off；标准档缺键默认支持；xhigh/max 缺键不支持；null 显式排除；
 - **契约文件 modelPatches 合并**：amagi-pi 对基础模型的档位补全（如 gpt-5.6 补 max→xhigh 别名）经 modelPatches 下发，codebox 整体替换 thinkingLevelMap 后重算档位集。
 
 ## [1.3.64] - 2026-09-05
@@ -955,7 +965,7 @@
 
 ### Added
 
-- **环境检测新增 WSL 搜索工具检测与一键安装**：环境检测体系覆盖 WSL distro 内 fd/fdfind/ripgrep 缺失场景（pi/omp 会话在 `PI_OFFLINE=1` 注入下不会自下载搜索工具）。Windows + 可用 distro 时探测 distro 内工具状态（包级缓存，CheckAll 的 pi/omp 共享一次探测），缺失产出 warning issue 并提供 `install_wsl_search_tools` 一键方案：root apt 安装 `fd-find ripgrep`，安装前后双重缓存失效（安装前刷新 stale 快照、安装后复检读到新状态）+ 安装后验证探测，失败结构化报错并给手动兜底命令；无可用 distro 时回落原生侧 PATH 与 agent bin 检测（winget 指引），两侧互斥、WSL 优先。前端环境检测页新增「安装搜索工具」入口与 root 确认弹窗。
+- **环境检测新增 WSL 搜索工具检测与一键安装**：环境检测体系覆盖 WSL distro 内 fd/fdfind/ripgrep 缺失场景（pi 会话在 `PI_OFFLINE=1` 注入下不会自下载搜索工具）。Windows + 可用 distro 时探测 distro 内工具状态（包级缓存，CheckAll 的 pi 共享一次探测），缺失产出 warning issue 并提供 `install_wsl_search_tools` 一键方案：root apt 安装 `fd-find ripgrep`，安装前后双重缓存失效（安装前刷新 stale 快照、安装后复检读到新状态）+ 安装后验证探测，失败结构化报错并给手动兜底命令；无可用 distro 时回落原生侧 PATH 与 agent bin 检测（winget 指引），两侧互斥、WSL 优先。前端环境检测页新增「安装搜索工具」入口与 root 确认弹窗。
 
 ## [1.3.59] - 2026-08-31
 
@@ -965,8 +975,8 @@
 
 ### Fixed
 
-- **后台子进程闪窗**：Windows 后台 exec 点统一窗口抑制策略（`HideWindow` + `CREATE_NO_WINDOW` 收敛到 `process_policy`），覆盖扩展管理触发的 claude plugin 查询、system proxy 注册表查询、wsl.exe 探测、wslsetup、omp models 查询、gitassist、taskkill、path lookup 等，桌面端不再弹出一闪而过的终端窗口；交互式 PTY 会话不受影响。
-- **WSL 终端模式 pi/omp 配置失效**：pi/omp 会话运行在 distro 内时，models.json/models.yml 改写入 WSL 侧 `~/.pi/agent`/`~/.omp/agent`（UNC 原子写 + 保留已有 provider 合并 + chmod 补偿），修复 Windows 侧配置不可达导致的 401；剥离携带 Windows 盘符路径值的 `PI_*` 环境变量，避免 WSLENV 转发后在 Linux 侧成为非法路径；WSL 内 fd/ripgrep 缺失时按进程一次探测并 WARN 给出 apt 安装引导。
+- 交互式 PTY 会话不受影响。
+- 剥离携带 Windows 盘符路径值的 `PI_*` 环境变量，避免 WSLENV 转发后在 Linux 侧成为非法路径；WSL 内 fd/ripgrep 缺失时按进程一次探测并 WARN 给出 apt 安装引导。
 - **修复主应用运行时 `wails build` 不更新前端绑定**：`main.go` 的单实例互斥会把 wails 以 `-tags bindings` 构建的绑定生成进程静默 `os.Exit(0)`，导致 `frontend/wailsjs` 停滞（新绑定方法在前端 TS2305 缺失）；bindings 模式现在跳过互斥检查。
 
 ## [1.3.58] - 2026-08-30
@@ -974,7 +984,7 @@
 ### Added
 
 - **WSL 会话体验护栏**：wslsetup 安装守卫升级精确整行匹配（脏 PATH 快照不再骗过守卫）并新增生效性校验（登录 shell 探测命中须前缀 `~/.npm-global/bin`，AlreadyOK 路径自动修复脏快照）；envcheck 新增混合架构预警（WSL 内 `command -v` 命中 `/mnt/*` 时提示将运行 Windows 侧 CLI，前端徽标展示）；WSL 会话 `--cd` 至 DrvFS 工作目录时记录 I/O 性能提示；用户文档新增「何时选择 Windows 原生 Shell 会话」与「工作目录选型：DrvFS 与 ext4」两节。
-- **平台默认 Shell 与启动配置透传**：设置种子按平台区分（Windows=`wsl`、macOS=`zsh`，避免 macOS 持久化不可解析值）；SetDashboardDefaults 原样透传 pi/omp 启动模式与 Shell，不再清空会话设置页选值。
+- **平台默认 Shell 与启动配置透传**：设置种子按平台区分（Windows=`wsl`、macOS=`zsh`，避免 macOS 持久化不可解析值）；SetDashboardDefaults 原样透传 pi 启动模式与 Shell，不再清空会话设置页选值。
 
 ### Fixed
 
@@ -988,19 +998,19 @@
 
 ### Added
 
-- **Pi/OMP 会话与远程端点选择面支持 Anthropic 同步预设**：`ConfigService.ResolvePiOmpPresetKey` 统一按 OpenAI 优先、Anthropic `harness_sync` 兜底解析预设；`LaunchPlanner` 识别 Anthropic 桶同步预设并提取参数；远程客户端启动设置（`buildRemoteLaunchSettings`）与 Meta 端点将带同步标记的预设及对应 Provider 纳入可选列表；前端会话设置页支持在 Pi/OMP 下选择此类预设。
+- **Pi 会话与远程端点选择面支持 Anthropic 同步预设**：`ConfigService.ResolvePiPresetKey` 统一按 OpenAI 优先、Anthropic `harness_sync` 兜底解析预设；`LaunchPlanner` 识别 Anthropic 桶同步预设并提取参数；远程客户端启动设置（`buildRemoteLaunchSettings`）与 Meta 端点将带同步标记的预设及对应 Provider 纳入可选列表；前端会话设置页支持在 Pi 下选择此类预设。
 
 ## [1.3.56] - 2026-08-26
 
 ### Added
 
-- **Anthropic 预设选择性同步至 CLI 独立配置**：TerminalPreset 与合并视图新增 `harness_sync` 标记；`ManagedPresetModels` 支持 Anthropic 桶按标记 opt-in 补录预设及档位模型；标记预设在请求桶后序执行收集，同名模型参数与视觉能力后序覆盖；预设弹窗在 Anthropic 格式下提供 CLI 同步开关并在列表展示标记；补齐 HarnessSync 补录、参数传递与 Pi/OMP 托管配置生成测试。
+- **Anthropic 预设选择性同步至 CLI 独立配置**：TerminalPreset 与合并视图新增 `harness_sync` 标记；`ManagedPresetModels` 支持 Anthropic 桶按标记 opt-in 补录预设及档位模型；标记预设在请求桶后序执行收集，同名模型参数与视觉能力后序覆盖；预设弹窗在 Anthropic 格式下提供 CLI 同步开关并在列表展示标记；补齐 HarnessSync 补录、参数传递与 Pi 托管配置生成测试。
 
 ## [1.3.55] - 2026-08-24
 
 ### Fixed
 
-- **视觉模型导出收录回归手动标记并支持跨桶去重**：视觉导出文件（`~/.agents/amagi-media-models.json`）改回仅收录显式勾选 Vision/Video 的预设，`capabilities` 与手动标记精确对齐，解耦自动推断与探测扩充；探测结论仅驱动 pi/omp 托管条目 `input` 声明与前端探测提示，有定论后不再改写视觉导出文件；导出时引入跨桶 ID 去重（同名预设优先采用 openai 桶条目）；视觉导出契约同步演进至 v1.4。
+- **视觉模型导出收录回归手动标记并支持跨桶去重**：视觉导出文件（`~/.agents/amagi-media-models.json`）改回仅收录显式勾选 Vision/Video 的预设，`capabilities` 与手动标记精确对齐，解耦自动推断与探测扩充；探测结论仅驱动 pi 托管条目 `input` 声明与前端探测提示，有定论后不再改写视觉导出文件；导出时引入跨桶 ID 去重（同名预设优先采用 openai 桶条目）；视觉导出契约同步演进至 v1.4。
 
 ## [1.3.54] - 2026-08-24
 
@@ -1012,7 +1022,7 @@
 
 ### Added
 
-- **模型多模态能力自动发现**：新增 `internal/config/modalities.go` 内置主流模型族能力知识库（`InferModelModalities`，按 model id 离线推断图片/视频理解能力，保守收录、未知族不猜测）。pi/omp 托管模型条目对被标记或推断为多模态的模型主动声明 `input=["text","image"]`，修复下游（amagi-pi 守卫）按默认 `["text"]` 误判多模态模型不支持图片输入的问题（实战：amagi-kimi/k3 被误拦 read 图片）；媒体模型导出（`~/.agents/amagi-media-models.json`）收录规则由仅手动标记扩展为「手动标记 ∪ 自动发现」，capabilities 取并集（契约 docs/vision-export-contract.md v1.1）。预设的识图/识视频开关保留为覆盖项，前端无变更。
+- **模型多模态能力自动发现**：新增 `internal/config/modalities.go` 内置主流模型族能力知识库（`InferModelModalities`，按 model id 离线推断图片/视频理解能力，保守收录、未知族不猜测）。pi 托管模型条目对被标记或推断为多模态的模型主动声明 `input=["text","image"]`，修复下游（amagi-pi 守卫）按默认 `["text"]` 误判多模态模型不支持图片输入的问题（实战：amagi-kimi/k3 被误拦 read 图片）；媒体模型导出（`~/.agents/amagi-media-models.json`）收录规则由仅手动标记扩展为「手动标记 ∪ 自动发现」，capabilities 取并集（契约 docs/vision-export-contract.md v1.1）。预设的识图/识视频开关保留为覆盖项，前端无变更。
 - **多模态能力实弹探测**：预设/服务商保存与配置加载后，对知识库未知的模型自动实弹探测（先读 `/models` 模态元数据，未决再发 1x1 PNG 最小图片请求分类响应；网络/鉴权/限流等环境故障一律未决不落缓存）。有定论结论持久化到 models.json 的 `modality_probe` 缓存并联动重导出/重同步，能力判定为「手动标记 ∪ 探测缓存 ∪ 静态知识库」三层并集（契约 v1.2）。
 - **设备端知识库学习层与手动探测按钮**：探测结论按模型 id 回写 `~/.agents/amagi-modalities.json`（跨 provider 泛化、含否定结论、原子写 0600），推断时学习层实证优先于内置规则表，形成自学习闭环（契约 v1.3）；预设弹窗「视觉能力」区新增「实弹探测」按钮（Wails `ProbeModelModalityNow`），用户可主动触发并即时看到结论，探测中/成功/未决状态行内展示。
 
@@ -1026,7 +1036,7 @@
 
 ### Added
 
-- **OpenAI 兼容端点自定义接口协议（wire_api）**：服务商 OpenAIFormat 新增 `wire_api` 字段，可显式指定 `chat` / `responses` 协议；URL 规范化支持剥离 `/responses` 后缀。Codex 启动参数与 config.toml 托管段透传 wire_api；Pi 与 OMP 引擎在 wire_api 为 responses 时自动映射 openai-responses 协议。前端服务商添加/编辑/详情页与远程配置面板新增接口协议切换与状态展示。
+- **OpenAI 兼容端点自定义接口协议（wire_api）**：服务商 OpenAIFormat 新增 `wire_api` 字段，可显式指定 `chat` / `responses` 协议；URL 规范化支持剥离 `/responses` 后缀。Codex 启动参数与 config.toml 托管段透传 wire_api；前端服务商添加/编辑/详情页与远程配置面板新增接口协议切换与状态展示。
 
 ### Changed
 
@@ -1054,7 +1064,7 @@
 ### Added
 
 - **桌面端互联（远程客户端角色）**：任意安装本应用的桌面机可作为操作台连接另一台正在运行的 CodeBox（宿主）——顶栏主机切换器（本机↔已登记主机，Cmd/Ctrl+Shift+H）、配对向导（探活→宿主摘要→输码→完成）、主机登记簿（凭据仅存本机 Keychain，不落盘不上传）。
-- 远程会话管理：列表/启动（Claude Code、OpenCode、Codex、Pi、OMP 五类 CLI）/停止/重启/删除；远程终端（attach、输入、resize、历史回填、断线自动重连，输入幂等 exactly-once）。
+- 远程会话管理：列表/启动（Claude Code、OpenCode、Codex、Pi 五类 CLI）/停止/重启/删除；远程终端（attach、输入、resize、历史回填、断线自动重连，输入幂等 exactly-once）。
 - 控制权仲裁呈现：none/you/other/desktop 四态徽标与 acquire/release 操作；被宿主桌面接管时自动降级只读（横幅+输入锁+零丢失），恢复后一键取回；设备被撤销时 fail-closed 下线并引导重新配对。
 - 远程配置管理（过渡接口）：远程模式下 Provider 中心与设置页读写远端；宿主侧访问令牌仅存 Keychain；密钥字段全程掩码不可展开，占位值上行自动剔除，明文密钥在本地拦截（双层防线）。
 - 宿主端修复：生产装配下 v1 WebSocket 输入/resize 写入端口未接线（静默丢弃）问题修复——`appSessionRaw` 补齐 `PTYRawPort` 并委托既有 PTY 适配器，移动端 v1 终端同步受益。
@@ -1081,9 +1091,8 @@
 
 ### Added
 
-- 快速启动页引擎选择升级为「方块浮标」（Floating Tiles）：用带品牌色微发光、图标底盒、呼吸激活信标与悬浮微动效的方块磁贴替换原分段选择器，更直观展现各 CLI 引擎特性（顺序：Claude Code -> Pi -> OpenCode -> Oh My Pi -> Codex）。
 - Provider Center 顶部新增 `AgentProfileQuickSwitch` 快捷切换挂件：可即时查看当前激活的 Agent 配置档、下拉一键切换已保存配置档、快捷快照当前 live 配置或跳转设置页。
-- Provider Center 顶层导航层级重整：顶层拆分为「模型提供商」、「格式预设」与「CLI 专属配置」三个主 Tab，彻底分离跨 CLI 公共格式（Anthropic/OpenAI）与专属配置文件（OpenCode/Pi/OMP）。
+- Provider Center 顶层导航层级重整：顶层拆分为「模型提供商」、「格式预设」与「CLI 专属配置」三个主 Tab，彻底分离跨 CLI 公共格式（Anthropic/OpenAI）与专属配置文件（OpenCode/Pi）。
 
 ### Fixed
 
@@ -1094,13 +1103,13 @@
 ### Added
 
 - Agent 配置档（v1.3.44 的 `internal/agentprofile`）补全前端界面：设置页新增「Agent 配置档」子页（`AgentProfileSettings`）——从当前配置快照为档、配置档列表（查看/应用/删除）、应用前自动备份 live 文件为 `.bak-时间戳`；侧栏设置项与路由接入。配套 `frontend/src/api/agentProfile.ts` API 封装（数据量小不引入 store）。docs/api.md 记录接口。
-- 配置档 omp 侧存储从 `amagi.json` 修正为 `~/.omp/agent/config.yml`（YAML，omp 的真实 live 配置文件；留空表示不管理该侧），快照/应用/备份逻辑同步，测试补全 YAML 路径覆盖。
+- 留空表示不管理该侧），快照/应用/备份逻辑同步，测试补全 YAML 路径覆盖。
 
 ## [1.3.44] - 2026-08-20
 
 ### Added
 
-- 新增命名 agent 配置档服务（`internal/agentprofile`，公司/家一键切换）：把当前 live 的 amagi 配置（pi 的 `~/.pi/agent/amagi.json` 与 omp 的 `~/.omp/agent/amagi.json`）快照为命名配置档，并一键应用回 live 文件。存储 `~/.amagi-codebox/agent-profiles.json`（0600，临时文件 + rename 原子写入，目录 0700），形状 `{"version":1,"profiles":{"<name>":{"pi":"<amagi.json 全文>","omp":"<amagi.json 全文>","updatedAt":<epoch ms>}},"lastApplied":"<name 或空>"}`。agentDir 解析复刻 piconfig/ompconfig 语义（优先 `$PI_CODING_AGENT_DIR`）。服务接入 Wails 绑定（AgentProfiles）并附 15 个封闭式测试（含原子写入与 0600 权限断言）。
+- 服务接入 Wails 绑定（AgentProfiles）并附 15 个封闭式测试（含原子写入与 0600 权限断言）。
 
 ## [1.3.43] - 2026-08-20
 
@@ -1124,7 +1133,7 @@
 
 ### Fixed
 
-- 修复 Pi/OMP 启动时漏注统一同步写入的同 provider 其他预设模型的问题：启动写入是托管条目（`amagi-<name>`）的整体替换语义，此前 BuildPiModelsConfig/BuildOmpModelsConfig 只收集旧版 `provider.Presets` + DefaultModel，终端公共预设桶（openai 桶，pi/omp 消费）里的同 provider 预设模型会被挤掉。重构模型注册收集：新增 `ManagedPresetModels` 统一派生（DefaultModel → 旧版 provider.Presets → 指定 terminal 桶 preset，后源覆盖前源同 id），按 model id 排序输出确定；`buildManagedModelsConfig` 改为单次把整个 models 列表交给 builder（每个模型保留各自 Parameters，替代此前 per-model 构建再 first-seen 合并）；pi/omp 启动路径传 openai 公共预设桶的预设模型，`buildManagedModelEntries` 追加顺序为启动模型（权威）→ presetModels → 旧版 Presets → DefaultModel 兜底。裸参数继承逻辑同样先查 openai 桶 presetModels 再查旧版 Presets。
+- 修复 Pi 启动时漏注统一同步写入的同 provider 其他预设模型的问题：启动写入是托管条目（`amagi-<name>`）的整体替换语义，此前 BuildPiModelsConfig/BuildAgyModelsConfig 只收集旧版 `provider.Presets` + DefaultModel，终端公共预设桶（openai 桶，pi 消费）里的同 provider 预设模型会被挤掉。重构模型注册收集：新增 `ManagedPresetModels` 统一派生（DefaultModel → 旧版 provider.Presets → 指定 terminal 桶 preset，后源覆盖前源同 id），按 model id 排序输出确定；`buildManagedModelsConfig` 改为单次把整个 models 列表交给 builder（每个模型保留各自 Parameters，替代此前 per-model 构建再 first-seen 合并）；pi 启动路径传 openai 公共预设桶的预设模型，`buildManagedModelEntries` 追加顺序为启动模型（权威）→ presetModels → 旧版 Presets → DefaultModel 兜底。裸参数继承逻辑同样先查 openai 桶 presetModels 再查旧版 Presets。
 
 ## [1.3.39] - 2026-08-19
 
@@ -1142,7 +1151,7 @@
 
 ### Fixed
 
-- 修复 Pi/OMP 用某预设启动时其他预设模型被整体替换丢失的问题：`BuildPiModelsConfig`/`BuildOmpModelsConfig` 此前只注册启动选中的单个模型，同 provider 其余预设的模型会被后续启动覆盖掉；改为注册整个托管模型列表——启动选中的模型排首位且参数以本次传入为准，其余预设按键序注册（各带自己的 Parameters），DefaultModel 未被覆盖时以零参数兜底，按模型 id 去重保证同 provider 多预设引用同一模型只注册一次（先注册者参数优先、输出确定，models.json/yml 幂等可比）。提取共享的 `buildManagedModelEntries`/`buildManagedModelEntry`/`appendManagedModelEntry`，pi/omp 两端同构。
+- 修复 Pi 用某预设启动时其他预设模型被整体替换丢失的问题：`BuildPiModelsConfig`/`BuildAgyModelsConfig` 此前只注册启动选中的单个模型，同 provider 其余预设的模型会被后续启动覆盖掉；改为注册整个托管模型列表——启动选中的模型排首位且参数以本次传入为准，其余预设按键序注册（各带自己的 Parameters），DefaultModel 未被覆盖时以零参数兜底，按模型 id 去重保证同 provider 多预设引用同一模型只注册一次（先注册者参数优先、输出确定，models.json/yml 幂等可比）。提取共享的 `buildManagedModelEntries`/`buildManagedModelEntry`/`appendManagedModelEntry`，pi 两端同构。
 
 ## [1.3.36] - 2026-08-18
 
@@ -1161,11 +1170,11 @@
 
 ### Fixed
 
-- 修复 Windows 启动会话报 `conpty start: Failed to create console process: The directory name is invalid` 的问题：workDir 全链路此前只在空值时回退默认目录，非空值从不校验，陈旧默认目录、笔误、带引号路径会直穿到 CreateProcessW 的 lpCurrentDirectory 导致进程创建失败（ERROR_DIRECTORY 267）。新增 `launch_workdir.go` 单一校验/回退 choke point，全部 `Launch*` 入口（ClaudeCode/Codex/Pi/OMP/OpenCode）统一接入：requested 先 Clean+Abs 归一化，候选链 requested → defaultPath → 用户 Home 逐个 Stat 校验（存在且是目录），回退发生记 Warn（含原始路径/原因/回退目标），全部候选无效才报错。
+- 修复 Windows 启动会话报 `conpty start: Failed to create console process: The directory name is invalid` 的问题：workDir 全链路此前只在空值时回退默认目录，非空值从不校验，陈旧默认目录、笔误、带引号路径会直穿到 CreateProcessW 的 lpCurrentDirectory 导致进程创建失败（ERROR_DIRECTORY 267）。新增 `launch_workdir.go` 单一校验/回退 choke point，全部 `Launch*` 入口（ClaudeCode/Codex/Pi/OpenCode）统一接入：requested 先 Clean+Abs 归一化，候选链 requested → defaultPath → 用户 Home 逐个 Stat 校验（存在且是目录），回退发生记 Warn（含原始路径/原因/回退目标），全部候选无效才报错。
 
 ### Added
 
-- 完整配置导出（v2 快照）新增 CLI 独立配置全文 section：pi 的 `models.json`/`auth.json`/`amagi.json` 与 omp 的 `config.yml`/`models.yml`。导出为尽力而为语义——文件不存在静默跳过（不导出空骨架）、读取失败或内容非法记 Warn 跳过单个字段不阻断整体导出；导入时存在的 section 按整体替换语义写入目标设备（与 codebox 托管的 provider 配置共存），缺失 section（含旧版 v2 导出文件）自动跳过、行为不变。内容含明文凭据（pi auth token、内联 apiKey），与顶层 provider api_key 明文导出语义一致。附 292 行封闭式测试。
+- 导出为尽力而为语义——文件不存在静默跳过（不导出空骨架）、读取失败或内容非法记 Warn 跳过单个字段不阻断整体导出；导入时存在的 section 按整体替换语义写入目标设备（与 codebox 托管的 provider 配置共存），缺失 section（含旧版 v2 导出文件）自动跳过、行为不变。内容含明文凭据（pi auth token、内联 apiKey），与顶层 provider api_key 明文导出语义一致。附 292 行封闭式测试。
 - 皮肤新增「前景文字加深」（`SkinSettings.TextBoost`，默认 0=不增强，0-100）：三级前景文字 token（label/secondary/tertiary）按强度向 black `color-mix`，并为设置页行标签、侧栏会话标题、导航项叠同强度淡色 text-shadow 底衬，保证任意背景图下文字可读；0 档移除变量整组声明失效回退原色（0 档=现状）。与 dim（背景蒙版）、opacity（面板本体）三者独立解耦。
 
 ## [1.3.33] - 2026-08-18
@@ -1250,7 +1259,7 @@
 
 ### Fixed
 
-- 修复 Pi/OMP 预设 `reasoning_effort` 静默失效的问题：`BuildPiModelsConfig`/`BuildOmpModelsConfig` 原来只在 `thinking.type == "enabled"` 时才写 `reasoning: true`，而 `reasoning_effort` 单独出现（无 thinking.type）时模型未声明 reasoning，pi 侧 `clampThinkingLevel` 会把任何 `--thinking` 值钳回 off，导致预设 `reasoning_effort=max` 长期零推理运行（实战：glm/codecode 预设）；现 `reasoning_effort` 非空同样开启 reasoning 并开放 xhigh/max 扩展思考级别，与 thinking 开关同一语义。
+- 修复 Pi 预设 `reasoning_effort` 静默失效的问题：`BuildPiModelsConfig`/`BuildAgyModelsConfig` 原来只在 `thinking.type == "enabled"` 时才写 `reasoning: true`，而 `reasoning_effort` 单独出现（无 thinking.type）时模型未声明 reasoning，pi 侧 `clampThinkingLevel` 会把任何 `--thinking` 值钳回 off，导致预设 `reasoning_effort=max` 长期零推理运行（实战：glm/codecode 预设）；现 `reasoning_effort` 非空同样开启 reasoning 并开放 xhigh/max 扩展思考级别，与 thinking 开关同一语义。
 - 修复终端偶发跳顶：xterm 6 虚拟滚动面在 renderer 维度抖动（DPR/fit/WKWebView 滚动条重排）时内部 ScrollState 钳制可能把 scrollTop 瞬时归 0 且 `_sync` 在 ydisp 未变时不恢复位置；新增滚动跳变 guard——区分用户主动滚动（滚轮/滚动条/翻页键）与非用户意图跳顶，后者发生时若此前视口贴底则自动滚回底部。
 
 ### Added
@@ -1265,7 +1274,7 @@
 
 ### Changed
 
-- Provider Center 预设页层级重构：原来五项并排拆为两组——「格式预设」（Anthropic/OpenAI）与「CLI 独立配置」（OpenCode/Pi/OMP），用组标签 + 分隔线区分层级；三 CLI 配置组件改为懒加载，视图 chunk 从 213KB 降到 40KB。
+- Provider Center 预设页层级重构：原来五项并排拆为两组——「格式预设」（Anthropic/OpenAI）与「CLI 独立配置」（OpenCode/Pi），用组标签 + 分隔线区分层级；三 CLI 配置组件改为懒加载，视图 chunk 从 213KB 降到 40KB。
 
 ## [1.3.21] - 2026-08-15
 
@@ -1290,23 +1299,23 @@
 
 ### Fixed
 
-- 修复从 CodeBox 启动的 Pi/OMP 终端加载缓慢甚至一直无法加载完毕的问题（网络/代理抖动时的启动期挂起）：
+- 修复从 CodeBox 启动的 Pi 终端加载缓慢甚至一直无法加载完毕的问题（网络/代理抖动时的启动期挂起）：
   - 系统代理注入的健康探测从「TCP 端口可达」升级为「TCP + HTTP 级探测」——部分代理 App 异常时端口仍接受连接但不转发流量（活端口、死代理），旧探测会把会话全部流量打进死代理，导致 pi 启动期网络操作（pi.dev 模型目录刷新、版本检查）长时间挂起；现在此类代理不再被注入，会话回退直连。
-  - Pi/OMP 会话默认注入 PI_OFFLINE=1（pi 官方语义：仅禁用启动期网络操作，不影响模型推理与 amagi MCP），使内嵌会话启动不再依赖最易抖动的网络点；用户在环境变量面板显式配置 PI_OFFLINE 时尊重其值。模型目录仍可通过 `pi update` 手动刷新。
+  - Pi 会话默认注入 PI_OFFLINE=1（pi 官方语义：仅禁用启动期网络操作，不影响模型推理与 amagi MCP），使内嵌会话启动不再依赖最易抖动的网络点；用户在环境变量面板显式配置 PI_OFFLINE 时尊重其值。模型目录仍可通过 `pi update` 手动刷新。
 - 附带说明：MCP 工具发现速度还取决于 amagi 的 MCP 路由（mcp.json/.agents/.mcp.json 中的服务器及其所需 API Key）。CodeBox 环境变量面板注入的密钥会让这些服务器真正启动（npx stdio 冷启动约 1-6 秒/个），这是普通终端（无密钥、服务器秒失败跳过）显得"秒开"的对照原因。
 
 ## [1.3.19] - 2026-08-14
 
 ### Fixed
 
-- 修复带提供商启动 Pi 会话（含内嵌终端）即崩溃的问题：v1.3.13 的 provider sync 重构在 LaunchPiSession 中留下了未配对的 providerSyncMu.Unlock()，对未加锁互斥量解锁触发 Go fatal error（sync: unlock of unlocked mutex），进程直接退出。补回与 Codex/OMP 对称的 Lock()。
-- 修复 LaunchCodexSession 持有 providerSyncMu 从不解锁的问题（同一重构引入）：Lock 后既无 Unlock 且存在持锁提前 return，一次 Codex 启动即永久占用互斥锁，导致后续 Pi/OMP 启动与配置保存全部死锁。改为闭包 + defer，所有路径（含校验失败返回）均正确解锁。
+- 修复带提供商启动 Pi 会话（含内嵌终端）即崩溃的问题：v1.3.13 的 provider sync 重构在 LaunchPiSession 中留下了未配对的 providerSyncMu.Unlock()，对未加锁互斥量解锁触发 Go fatal error（sync: unlock of unlocked mutex），进程直接退出。补回与 Codex 对称的 Lock()。
+- 修复 LaunchCodexSession 持有 providerSyncMu 从不解锁的问题（同一重构引入）：Lock 后既无 Unlock 且存在持锁提前 return，一次 Codex 启动即永久占用互斥锁，导致后续 Pi 启动与配置保存全部死锁。改为闭包 + defer，所有路径（含校验失败返回）均正确解锁。
 
 ## [1.3.18] - 2026-08-14
 
 ### Added
 
-- 模型下拉目录合并内置提供商（如 openai-codex 等 OAuth 登录提供商）：pi 侧合并 models-store.json 内置模型目录缓存，omp 侧通过 `omp models ls --json`（5 秒超时，CLI 不可用时静默降级为仅注册表）拉取内置模型；与注册表重名时自定义条目优先。
+- 与注册表重名时自定义条目优先。
 - provider 下拉新增来源标注：已认证 ✓、内置目录「（内置）」（凭据由 CLI 自身管理）、未认证注册表「（未认证）」；openai-codex 的 OAuth 状态由 auth.json 正确识别为已认证。
 - 附带封闭式回归测试：内置目录合并/重名覆盖/认证状态标注（builtin_catalog_test.go ×2）。
 
@@ -1315,7 +1324,7 @@
 ### Added
 
 - Pi 引擎新增「认证登录」子标签：可视化管理 auth.json 提供商凭据——API Key 条目密文可编辑（留空移除字段），OAuth 条目只读展示登录状态（accountId / 过期时间，token 不展示且保存时原样保留），未知类型与额外字段走递归可视化编辑；支持添加 API Key 认证并一键填入注册表中未认证的提供商名。
-- 模型目录（pi/omp）新增 hasAuth 认证状态标注：Agent 配置的 provider 下拉以「✓ /（未认证）」标明凭据状态，避免选到无凭据模型。pi 的凭据来源 = auth.json 条目或 models.json 内联 apiKey；omp 凭据内联在 models.yml（apiKey / auth / authHeader），已在注册表编辑器中可编辑。
+- 模型目录（pi）新增 hasAuth 认证状态标注：Agent 配置的 provider 下拉以「✓ /（未认证）」标明凭据状态，避免选到无凭据模型。pi 的凭据来源 = auth.json 条目或 models.json 内联 apiKey；
 - 后端 piconfig 新增 auth.json 读写 API（校验 + 原子写入 0600），并附带封闭式回归测试（auth_config_test.go，含目录不泄露凭据内容的断言）。
 
 ## [1.3.16] - 2026-08-14
@@ -1330,35 +1339,29 @@
 
 ### Added
 
-- Provider Center 的 Pi / OMP 引擎标签新增三级子标签「Agent 配置 | 模型提供商」，模型提供商注册表（models.json / models.yml）接入可视化编辑。
+- Provider Center 的 Pi 引擎标签新增三级子标签「Agent 配置 | 模型提供商」，模型提供商注册表（models.json / models.yml）接入可视化编辑。
 - 新增 ProviderRegistryEditor 共享组件：每个提供商一张折叠卡片，支持 api 协议下拉（五种已知协议，未知值回退文本输入）、baseUrl、apiKey 密文编辑（留空即移除字段）、模型条目增删改（id / 显示名 / contextWindow / maxTokens / 推理开关）。
 - thinkingLevelMap、thinking、cost、compat、auth 等高级字段通过 JSON 兜底编辑器修改并原样保留；顶层未知键同样保留；amagi-* 前缀提供商显示「由提供商中心同步管理」提示。
-- 后端 piconfig / ompconfig 新增注册表全文读写 API（校验 + 原子写入 0600），并附带封闭式回归测试（models_config_test.go）。
 
 ## [1.3.14] - 2026-08-14
 
 ### Added
 
-- Provider Center 新增 Pi（amagi-pi）与 OMP（oh-my-pi）可视化配置入口：在「预设」页新增 Pi / OMP 引擎标签，支持对 amagi.json 与 config.yml 进行可视化/源码双模式编辑。
 - Pi 配置可视化：profile 分层策略选择、各 agent 角色的模型分配、MCP 路由（默认服务器 + 角色附加服务器）；模型通过 provider → model → thinking level 三级下拉关联，数据来自 models.json 注册表，避免手写 `provider/model:level` spec 出错。
-- OMP 配置可视化：modelRoles 角色模型绑定、task.agentModelOverrides 子代理覆盖（支持 `@role` 引用与直接模型 spec 两种形态并可切换），模型下拉数据来自 models.yml 注册表；其余配置键原样保留。
-- 后端新增 piconfig / ompconfig 服务：原子写入（临时文件 + rename，0600）、保存前 JSON/YAML 校验、从模型注册表抽取不含密钥的只读目录供下拉使用。
+- 其余配置键原样保留。
 
 ## [1.3.13] - 2026-08-14
 
 ### Added
 
-- Provider Center 新增 OpenCode、Pi 与 Oh My Pi 提供商统一同步：仅接管各配置文件中的 `amagi-*` 命名空间，同步模型、参数与凭据，同时保留用户自有 Provider 和登录认证数据。
 - 远程启动器新增每次会话的工作目录、服务提供商、终端预设、模型、Shell 与 Claude Headroom 设置，并通过不含密钥的安全契约传递。
 
 ### Changed
 
-- 终端预设改为按 Anthropic、OpenAI 协议格式共享；Claude Code 使用 Anthropic 预设，Codex、Pi 与 Oh My Pi 共用 OpenAI 预设，历史 CLI 专属预设会无损迁移。
+- 终端预设改为按 Anthropic、OpenAI 协议格式共享；
 
 ### Fixed
 
-- 修复环境检测未查询 Pi 与 Oh My Pi 最新 npm 版本、导致存在新版本时仍显示“已安装”而不是“有更新”的问题。
-- 修复远程 Web 将 CLI 可用性错误绑定到“最近一次桌面启动配置”、导致 OpenCode、Codex、Oh My Pi 等已安装终端仍无法启动的问题。
 - 修复远程会话停止或进程退出后卡片不会自动清理的问题；大厅会过滤终止状态并定时刷新。
 
 ### Removed
@@ -1420,7 +1423,6 @@
 
 ### Fixed
 
-- 修复 OMP 启动测试在不同运行环境下不稳定的问题。
 - 修复远程会话状态、PTY 就绪和连续性处理中的一致性问题。
 
 ## [1.3.08] - 2026-08-09
@@ -1434,21 +1436,16 @@
 
 ### Fixed
 
-- 修复 OMP 自定义服务提供商配置未正确写入 `models.yml` 的问题。
 
 ## [1.3.06] - 2026-08-07
 
 ### Added
 
-- Provider Center 新增 OMP 预设管理。
-- 扩展管理新增 OMP 插件面板，支持插件列表、安装、更新和卸载。
 
 ## [1.3.05] - 2026-08-07
 
 ### Added
 
-- 集成 Oh My Pi（OMP），支持会话启动、`models.yml` 配置、环境检测与安装。
-- 新增 OMP 用量解析与同步，并在桌面端和移动端展示 OMP 会话。
 
 ### Fixed
 

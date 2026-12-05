@@ -99,7 +99,7 @@ legacy REST 路由（`internal/remote/handlers.go` 的 `registerRoutes`，均需
 |-------------|------|
 | `GET /api/info` | 应用信息（含 `remotePort`） |
 | `GET /api/sessions` / `GET /api/sessions/launch-meta` | 会话列表 / 启动元数据 |
-| `POST /api/sessions/launch` / `launch-codex` / `launch-opencode` / `launch-pi` / `launch-omp` | 启动五种引擎的会话 |
+| `POST /api/sessions/launch` / `launch-codex` / `launch-opencode` / `launch-pi` / `launch-agy` | 启动五种引擎的会话 |
 | `POST /api/sessions/clear-stopped` | 清理已停止会话 |
 | `DELETE /api/sessions/{id}` / `DELETE /api/sessions/{id}/remove` | 停止 / 移除会话 |
 | `GET /api/providers` / `GET·PUT /api/providers/{name}` / `GET /api/providers-by-type/{type}` | Provider 读取与保存 |
@@ -145,14 +145,14 @@ legacy REST 路由（`internal/remote/handlers.go` 的 `registerRoutes`，均需
 |------|------|------|
 | Connect | `/#/connect` | 二维码自动配对或手动输入宿主地址、一次性配对码 |
 | Lobby | `/#/lobby` | 会话概览（含已停止会话，状态徽标区分）与启动入口 |
-| Workspace | `/#/workspace/{id}` | 历史回放、实时输出、输入与终端诊断视图；pi/omp 会话默认进入终端仿真面（ANSI 保真 + 按键托盘） |
+| Workspace | `/#/workspace/{id}` | 历史回放、实时输出、输入与终端诊断视图；pi 会话默认进入终端仿真面（ANSI 保真 + 按键托盘） |
 | Settings | `/#/settings` | 桌面端专属管理引导 + 连接状态/配对设备管理 |
 
 > 历史上的 Dashboard/Providers 独立页已下线（服务端仅限回环，移动端必然不可达）；旧链接重定向到 Settings 引导页。
 
-### pi/omp 终端仿真面（2026-09）
+### pi 终端仿真面（2026-09）
 
-pi 与 Oh My Pi（omp）是全屏 TUI 应用，行式时间线无法保真呈现；工作区对这两类会话默认切换到**终端仿真视图**（xterm）：
+pi 与 Antigravity CLI是全屏 TUI 应用，行式时间线无法保真呈现；工作区对这两类会话默认切换到**终端仿真视图**（xterm）：
 
 - ANSI 转义/全屏重绘/`\r` 覆写保真渲染，重绘帧不重复堆积；
 - **按键托盘**：Esc / Tab / Ctrl+C / Ctrl+D / Ctrl+L / Enter / 方向键，及 Alt 前缀（⌥W / ⌥T / ⌥R 等 pi 快捷面板）；
@@ -211,4 +211,4 @@ pi 与 Oh My Pi（omp）是全屏 TUI 应用，行式时间线无法保真呈现
 
 会话大厅更新失败时保留最后一次成功的数据，并明确提示列表尚未更新。停止、重启、移除或控制权操作失败会保留独立提示，不会因后台刷新成功而消失。可关闭提示后重试。
 
-Pi / OMP 的 WebUI 在切换会话时重新探测。离开页面或关闭 WebUI 后，旧探测结果不会恢复旧页面。大厅后台刷新等待上一轮完成后再安排下一轮，避免慢网络下请求堆积。
+Pi 的 WebUI 在切换会话时重新探测。离开页面或关闭 WebUI 后，旧探测结果不会恢复旧页面。大厅后台刷新等待上一轮完成后再安排下一轮，避免慢网络下请求堆积。

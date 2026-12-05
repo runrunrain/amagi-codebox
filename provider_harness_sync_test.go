@@ -8,7 +8,6 @@ import (
 
 	"amagi-codebox/internal/config"
 	"amagi-codebox/internal/opencodeconfig"
-	"gopkg.in/yaml.v3"
 )
 
 func TestProviderMutationsReconcileHarnessesAndPreserveAuthenticationData(t *testing.T) {
@@ -17,20 +16,17 @@ func TestProviderMutationsReconcileHarnessesAndPreserveAuthenticationData(t *tes
 	t.Setenv("USERPROFILE", home)
 	app, _ := newTestAppWithConfigDir(t)
 	piDir := filepath.Join(home, ".pi", "agent")
-	ompDir := filepath.Join(home, ".omp", "agent")
 	openCodeDir := filepath.Join(home, ".config", "opencode")
-	for _, dir := range []string{piDir, ompDir, openCodeDir, filepath.Join(home, ".local", "share", "opencode")} {
+	for _, dir := range []string{piDir, openCodeDir, filepath.Join(home, ".local", "share", "opencode")} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	piAuthPath := filepath.Join(piDir, "auth.json")
-	ompAuthPath := filepath.Join(ompDir, "agent.db")
 	openCodeAuthPath := filepath.Join(home, ".local", "share", "opencode", "auth.json")
 	for path, content := range map[string]string{
 		piAuthPath:       `{"anthropic":{"type":"oauth"}}`,
-		ompAuthPath:      "opaque-auth-database",
 		openCodeAuthPath: `{"anthropic":{"type":"oauth"}}`,
 	} {
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
@@ -42,10 +38,6 @@ func TestProviderMutationsReconcileHarnessesAndPreserveAuthenticationData(t *tes
 	if err := os.WriteFile(filepath.Join(piDir, "models.json"), []byte(piModels), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ompModels := "equivalence:\n  keep: value\nproviders:\n  native-login:\n    api: anthropic-messages\n  amagi-stale:\n    baseUrl: https://stale\n"
-	if err := os.WriteFile(filepath.Join(ompDir, "models.yml"), []byte(ompModels), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	openCodeConfig := `{"theme":"dark","provider":{"anthropic":{"options":{"oauth":true}},"amagi-stale":{"options":{"apiKey":"old"}}}}`
 	if err := os.WriteFile(filepath.Join(openCodeDir, "opencode.json"), []byte(openCodeConfig), 0o600); err != nil {
 		t.Fatal(err)
@@ -54,7 +46,6 @@ func TestProviderMutationsReconcileHarnessesAndPreserveAuthenticationData(t *tes
 	app.OpenCodeConfig = opencodeconfig.NewService()
 	app.providerSyncEnabled = true
 	app.providerSyncPiDir = piDir
-	app.providerSyncOmpDir = ompDir
 	if err := app.Config.SaveTerminalPreset("openai", "reasoning", config.TerminalPreset{
 		Provider: "unified", Model: "model-reasoning", Parameters: config.Parameters{MaxTokens: 8192},
 	}); err != nil {
@@ -71,7 +62,6 @@ func TestProviderMutationsReconcileHarnessesAndPreserveAuthenticationData(t *tes
 	}
 
 	assertHarnessAuthFileUnchanged(t, piAuthPath, `{"anthropic":{"type":"oauth"}}`)
-	assertHarnessAuthFileUnchanged(t, ompAuthPath, "opaque-auth-database")
 	assertHarnessAuthFileUnchanged(t, openCodeAuthPath, `{"anthropic":{"type":"oauth"}}`)
 
 	piData, err := os.ReadFile(filepath.Join(piDir, "models.json"))
@@ -90,20 +80,6 @@ func TestProviderMutationsReconcileHarnessesAndPreserveAuthenticationData(t *tes
 	}
 	if models := piManaged["models"].([]any); len(models) != 2 {
 		t.Fatalf("Pi models len = %d, want default + preset", len(models))
-	}
-
-	ompData, err := os.ReadFile(filepath.Join(ompDir, "models.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ompRoot map[string]any
-	if err := yaml.Unmarshal(ompData, &ompRoot); err != nil {
-		t.Fatal(err)
-	}
-	ompProviders := ompRoot["providers"].(map[string]any)
-	assertManagedAndNativeProviders(t, ompProviders)
-	if _, preserved := ompRoot["equivalence"]; !preserved {
-		t.Fatal("OMP top-level equivalence was removed")
 	}
 
 	ocData, err := os.ReadFile(filepath.Join(openCodeDir, "opencode.json"))
@@ -167,9 +143,9 @@ func TestProviderMutationsReconcileHarnessesAndPreserveAuthenticationData(t *tes
 	}
 }
 
-func TestProviderSyncPiOmpConsumeOnlyOpenAIBucketPresets(t *testing.T) {
-	// 回归（实测用户配置）：双桶预设下，pi/omp 只消费 openai 公共预设桶——
-	// 1) anthropic 桶专属预设模型（Claude Code 专用）不得写入 pi/omp models；
+func TestProviderSyncPiConsumeOnlyOpenAIBucketPresets(t *testing.T) {
+	// 回归（实测用户配置）：双桶预设下，pi 只消费 openai 公共预设桶——
+	// 1) anthropic 桶专属预设模型（Claude Code 专用）不得写入 pi models；
 	// 2) openai 桶预设参数（DefaultModel 同 id）必须完整保留，不被裸注册剥掉；
 	// 3) OpenCode 双桶语义保持不变。
 	home := t.TempDir()
@@ -177,9 +153,8 @@ func TestProviderSyncPiOmpConsumeOnlyOpenAIBucketPresets(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	app, _ := newTestAppWithConfigDir(t)
 	piDir := filepath.Join(home, ".pi", "agent")
-	ompDir := filepath.Join(home, ".omp", "agent")
 	openCodeDir := filepath.Join(home, ".config", "opencode")
-	for _, dir := range []string{piDir, ompDir, openCodeDir, filepath.Join(home, ".local", "share", "opencode")} {
+	for _, dir := range []string{piDir, openCodeDir, filepath.Join(home, ".local", "share", "opencode")} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -187,7 +162,6 @@ func TestProviderSyncPiOmpConsumeOnlyOpenAIBucketPresets(t *testing.T) {
 	app.OpenCodeConfig = opencodeconfig.NewService()
 	app.providerSyncEnabled = true
 	app.providerSyncPiDir = piDir
-	app.providerSyncOmpDir = ompDir
 
 	providerJSON := `{"default_model":"glm-5.3","api_key":"sk-glm","openai":{"enabled":true,"base_url":"https://open.bigmodel.cn/api/coding/paas/v4"}}`
 	if err := app.SaveProviderFromJSON("glm", providerJSON); err != nil {
@@ -204,7 +178,7 @@ func TestProviderSyncPiOmpConsumeOnlyOpenAIBucketPresets(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// openai 桶：pi/omp 消费的预设（glm-5.3，同 DefaultModel id，带完整参数）。
+	// openai 桶：pi 消费的预设（glm-5.3，同 DefaultModel id，带完整参数）。
 	// 经 App 层 SaveTerminalPreset 保存，触发统一同步。
 	if err := app.SaveTerminalPreset("openai", "default", config.TerminalPreset{
 		Provider: "glm", Model: "glm-5.3", Parameters: config.Parameters{
@@ -242,27 +216,6 @@ func TestProviderSyncPiOmpConsumeOnlyOpenAIBucketPresets(t *testing.T) {
 	}
 	if asInt(t, glm53["maxTokens"]) != 65536 || asInt(t, glm53["contextWindow"]) != 1000000 || glm53["reasoning"] != true {
 		t.Errorf("glm-5.3 lost openai preset params in pi models.json: %v", glm53)
-	}
-
-	ompData, err := os.ReadFile(filepath.Join(ompDir, "models.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ompRoot map[string]any
-	if err := yaml.Unmarshal(ompData, &ompRoot); err != nil {
-		t.Fatal(err)
-	}
-	ompModels := ompRoot["providers"].(map[string]any)["amagi-glm"].(map[string]any)["models"].([]any)
-	ompIDs := map[string]map[string]any{}
-	for _, raw := range ompModels {
-		m := raw.(map[string]any)
-		ompIDs[m["id"].(string)] = m
-	}
-	if _, leaked := ompIDs["glm-5-turbo"]; leaked {
-		t.Errorf("anthropic-bucket-only model glm-5-turbo leaked into omp models.yml: %v", ompModels)
-	}
-	if omp53, ok := ompIDs["glm-5.3"]; !ok || asInt(t, omp53["maxTokens"]) != 65536 || omp53["reasoning"] != true {
-		t.Fatalf("glm-5.3 lost openai preset params in omp models.yml: %v", ompModels)
 	}
 
 	ocData, err := os.ReadFile(filepath.Join(openCodeDir, "opencode.json"))

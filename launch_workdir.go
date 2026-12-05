@@ -46,7 +46,7 @@ var launchTargetsWSLFn = func(launchMode, requestedShellPath string) bool {
 var isLinuxStyleWorkDirFn = platform.IsLinuxStylePath
 
 // resolveLaunchWorkDir 归一化并校验启动工作目录，是全部 App.Launch* 入口
-// （LaunchSession/LaunchCodexSession/LaunchPiSession/LaunchOmpSession/LaunchOpenCode）
+// （LaunchSession/LaunchCodexSession/LaunchPiSession/LaunchAgySession/LaunchOpenCode）
 // 的统一宿主侧入口（原生目标/会话记录/外部终端模式的权威值）。规则见
 // resolveLaunchWorkDirChain；回退发生时记录 Warn（含原始无效路径、原因与
 // 回退目标）。全部候选无效时才返回错误。

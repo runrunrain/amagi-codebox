@@ -351,7 +351,6 @@ const NAMES: Record<string, string> = {
   opencode: 'OpenCode',
   codex: 'Codex',
   pi: 'Pi',
-  omp: 'Oh My Pi (OMP)',
 }
 function displayName(tool: string): string {
   return NAMES[tool] || tool

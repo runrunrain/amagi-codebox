@@ -8,7 +8,7 @@ import { usePlatformCapabilities } from './usePlatformCapabilities'
  * 注意：shell 默认值 '' 会在 initDefaults 中由平台能力 defaultShellKey 覆盖
  */
 const state = reactive({
-  engine: 'claudecode' as 'claudecode' | 'opencode' | 'codex' | 'pi' | 'omp',
+  engine: 'claudecode' as 'claudecode' | 'opencode' | 'codex' | 'pi' | 'agy',
   provider: '',
   preset: '',
   openCodePresetKey: '',
@@ -21,25 +21,24 @@ const state = reactive({
   // R4：Pi 登录选择失效锁（会话页 reconcile 写入，启动链读取禁启）。
   // 瞬态运行时状态，不进 persistDefaults 载荷。
   piLoginStale: false,
-  // Omp 独立选择（复用 amagi provider，映射到 Omp 内置 provider）
-  ompProvider: '',
-  ompModel: '',
+  agyProvider: '',
+  agyModel: '',
   claudeMode: 'embedded',
   openCodeMode: 'embedded',
   codexMode: 'embedded',
   piMode: 'embedded',
-  ompMode: 'embedded',
+  agyMode: 'embedded',
   workDir: '',
   claudeShell: '',
   openCodeShell: '',
   codexShell: '',
   piShell: '',
-  ompShell: '',
+  agyShell: '',
   claudeCustomShellPath: '',
   openCodeCustomShellPath: '',
   codexCustomShellPath: '',
   piCustomShellPath: '',
-  ompCustomShellPath: '',
+  agyCustomShellPath: '',
   initialized: false,
 })
 
@@ -63,18 +62,18 @@ export function useDashboardState() {
       state.piProvider = state.piProvider || ''
       state.piModel = state.piModel || ''
       state.piLoginStale = false
-      state.ompProvider = state.ompProvider || ''
-      state.ompModel = state.ompModel || ''
+      state.agyProvider = state.agyProvider || ''
+      state.agyModel = state.agyModel || ''
       state.claudeMode = d.claudeMode || d.mode || 'embedded'
       state.openCodeMode = d.openCodeMode || 'embedded'
       state.codexMode = d.codexMode || 'embedded'
       state.piMode = d.piMode || 'embedded'
-      state.ompMode = d.ompMode || 'embedded'
+      state.agyMode = d.agyMode || 'embedded'
       state.claudeShell = d.claudeShell || d.shell || shellFallback
       state.openCodeShell = d.openCodeShell || d.shell || shellFallback
       state.codexShell = d.codexShell || d.shell || shellFallback
       state.piShell = d.piShell || d.shell || shellFallback
-      state.ompShell = d.ompShell || d.shell || shellFallback
+      state.agyShell = d.agyShell || d.shell || shellFallback
     } catch (err) {
       console.error('Failed to load dashboard defaults:', err)
     }
@@ -102,8 +101,8 @@ export function useDashboardState() {
         codexShell: state.codexShell,
         piMode: state.piMode,
         piShell: state.piShell,
-        ompMode: state.ompMode,
-        ompShell: state.ompShell,
+        agyMode: state.agyMode,
+        agyShell: state.agyShell,
       })
     } catch (err) {
       console.error('Failed to persist dashboard defaults:', err)
@@ -120,8 +119,8 @@ export function useDashboardState() {
     state.piProvider = ''
     state.piModel = ''
     state.piLoginStale = false
-    state.ompProvider = ''
-    state.ompModel = ''
+    state.agyProvider = ''
+    state.agyModel = ''
     state.workDir = ''
     state.initialized = false
   }

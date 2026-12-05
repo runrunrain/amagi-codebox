@@ -1,6 +1,7 @@
 package main
 
 import (
+	"amagi-codebox/internal/launcher"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -87,7 +88,7 @@ func testPlannerSetup(t *testing.T, cli contract.CLIType, providerName, apiKey s
 			"test-preset": {Name: "test-preset", Model: "test-model"},
 		},
 	}
-	if cli == contract.CLITypeCodex {
+	if cli == contract.CLITypeCodex || cli == contract.CLITypeAgy {
 		provider.Anthropic = nil
 		provider.OpenAI = &config.OpenAIFormat{
 			Enabled: true, BaseURL: "https://api.openai.com/v1", AuthKey: "OPENAI_API_KEY",
@@ -172,6 +173,25 @@ func TestBuildPlanFiveCLICanonicalStructure(t *testing.T) {
 				t.Fatalf("%s plan missing EffectBootstrapWrite (C-01)", cli)
 			}
 		})
+	}
+}
+
+func TestAgyGatewayAndNativeLaunch(t *testing.T) {
+	planner, _, _, _ := testPlannerSetup(t, contract.CLITypeAgy, "gateway-test", "gateway-secret")
+	model, env, err := agyLaunchSettings(planner.config, "sample", "gateway-test", planner.getAPIKey)
+	if err != nil || env["AGY_LLM_GATEWAY_API_KEY"] != "gateway-secret" || env["AGY_LLM_GATEWAY_WIRE_PROTOCOL"] != "openai" || env["AGY_LLM_GATEWAY_URL"] != "https://api.openai.com/v1" {
+		t.Fatal("gateway settings do not match the selected provider")
+	}
+	args := launcher.AgyArgs(model, true)
+	if len(args) != 4 || args[0] != "--settings" || !strings.Contains(args[1], "\"modelProvider\":\"gateway\"") || strings.Contains(args[1], "gateway-secret") || args[2] != "--model" || args[3] != "sample" {
+		t.Fatal("incorrect gateway arguments")
+	}
+	model, env, err = agyLaunchSettings(planner.config, "", "", planner.getAPIKey)
+	if err != nil || len(env) != 0 || len(launcher.AgyArgs(model, false)) != 0 {
+		t.Fatal("native launch must use the local login")
+	}
+	if _, _, err := agyLaunchSettings(planner.config, "sample", "missing", planner.getAPIKey); err == nil {
+		t.Fatal("unknown gateway accepted")
 	}
 }
 
@@ -352,7 +372,7 @@ func TestSharedServiceFingerprintIsExactTupleHash(t *testing.T) {
 	}
 }
 
-// --- M-02: Pi/Omp provider ID = PiProviderID ---
+// --- M-02: Pi provider ID = PiProviderID ---
 
 func TestBuildPlanPiProviderIDMatchesConfig(t *testing.T) {
 	p, _, _, _ := testPlannerSetup(t, contract.CLITypePi, "pi-provider", "pi-key-123456789")
@@ -392,8 +412,8 @@ func TestBuildPlanPiProviderIDMatchesConfig(t *testing.T) {
 	}
 }
 
-func TestBuildPlanPiOmpCredentialArgvConfigEnvJoint(t *testing.T) {
-	for _, cli := range []contract.CLIType{contract.CLITypePi, contract.CLITypeOmp} {
+func TestBuildPlanPiCredentialArgvConfigEnvJoint(t *testing.T) {
+	for _, cli := range []contract.CLIType{contract.CLITypePi} {
 		t.Run(string(cli), func(t *testing.T) {
 			home := isolatedHome(t)
 			dir := t.TempDir()
@@ -476,8 +496,8 @@ func TestBuildPlanPiOmpCredentialArgvConfigEnvJoint(t *testing.T) {
 	}
 }
 
-func TestBuildPlanPiOmpMissingCredentialTypedFailBeforeResolve(t *testing.T) {
-	for _, cli := range []contract.CLIType{contract.CLITypePi, contract.CLITypeOmp} {
+func TestBuildPlanPiMissingCredentialTypedFailBeforeResolve(t *testing.T) {
+	for _, cli := range []contract.CLIType{contract.CLITypePi} {
 		t.Run(string(cli), func(t *testing.T) {
 			home := isolatedHome(t)
 			dir := t.TempDir()
@@ -508,8 +528,8 @@ func TestBuildPlanPiOmpMissingCredentialTypedFailBeforeResolve(t *testing.T) {
 	}
 }
 
-func TestBuildPlanPiOmpOAuthIsKeylessBuiltInAndClearsInheritedCredentials(t *testing.T) {
-	for _, cli := range []contract.CLIType{contract.CLITypePi, contract.CLITypeOmp} {
+func TestBuildPlanPiOAuthIsKeylessBuiltInAndClearsInheritedCredentials(t *testing.T) {
+	for _, cli := range []contract.CLIType{contract.CLITypePi} {
 		t.Run(string(cli), func(t *testing.T) {
 			home := isolatedHome(t)
 			t.Setenv("ANTHROPIC_API_KEY", "must-not-inherit")
@@ -841,7 +861,7 @@ func TestConfigMutationCASConcurrentEdit(t *testing.T) {
 	}
 }
 
-func TestConfigMutationCASOmpAndCodexModeRestore(t *testing.T) {
+func TestConfigMutationCASCodexModeRestore(t *testing.T) {
 	home := isolatedHome(t)
 	for _, tc := range []struct {
 		name     string
@@ -851,7 +871,6 @@ func TestConfigMutationCASOmpAndCodexModeRestore(t *testing.T) {
 		content  []byte
 		mode     os.FileMode
 	}{
-		{name: "omp", target: launchplan.ConfigOmp, path: filepath.Join(home, ".omp", "agent", "models.yml"), original: []byte("providers:\n  retained: true\n"), content: []byte(`{"providers":{"amagi-test":{"apiKey":"secret"}}}`), mode: 0o640},
 		{name: "codex", target: launchplan.ConfigCodex, path: filepath.Join(home, ".codex", "config.toml"), original: []byte("model = \"retained\"\n"), content: []byte("replacement-model\nhttps://api.test.example/v1"), mode: 0o604},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

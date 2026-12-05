@@ -29,52 +29,90 @@ func (a *App) StartBenchmarkRun(plan benchmark.Plan) (string, error) {
 	if plan.Mode == "oracle" {
 		return benchmark.Call("start", plan, nil)
 	}
-	presets, err := a.GetMergedTerminalPresets("openai")
+	connection, err := a.benchmarkConnection(plan.Preset)
 	if err != nil {
 		return "", err
 	}
-	anthropic, err := a.GetMergedTerminalPresets("anthropic")
-	if err != nil {
-		return "", err
+	if plan.Mode == "compare" {
+		connection.Peers = map[string]*benchmark.Connection{}
+		for _, agent := range plan.Agents {
+			preset := plan.AgentPresets[agent]
+			if preset == "" || preset == plan.Preset {
+				continue
+			}
+			peer, err := a.benchmarkConnection(preset)
+			if err != nil {
+				return "", fmt.Errorf("%s: %w", agent, err)
+			}
+			connection.Peers[agent] = peer
+		}
 	}
-	for _, p := range anthropic {
-		if p.HarnessSync {
-			presets = append(presets, p)
+	return benchmark.Call("start", plan, connection)
+}
+
+func (a *App) benchmarkConnection(keyName string) (*benchmark.Connection, error) {
+	bucket, scopedKey, scoped := strings.Cut(keyName, "::")
+	if !scoped || (bucket != "openai" && bucket != "anthropic") {
+		bucket, scoped = "openai", false
+	}
+	if scoped {
+		keyName = scopedKey
+	}
+	presets, err := a.GetMergedTerminalPresets(bucket)
+	if err != nil {
+		return nil, err
+	}
+	if !scoped {
+		// Older run manifests stored the shared preset key without a protocol.
+		anthropic, err := a.GetMergedTerminalPresets("anthropic")
+		if err != nil {
+			return nil, err
+		}
+		for _, preset := range anthropic {
+			if preset.HarnessSync {
+				presets = append(presets, preset)
+			}
 		}
 	}
 	for _, preset := range presets {
-		if preset.Key != plan.Preset {
+		if preset.Key != keyName {
 			continue
 		}
 		p, err := a.Config.GetProvider(preset.Provider)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		settings := resolvePiLaunchSettings(*p, preset.Model, preset.Parameters)
 		provider, _ := piProviderMapping(*p)
+		if scoped {
+			if (bucket == "anthropic" && !p.IsAnthropicCompatible()) || (bucket == "openai" && !p.IsOpenAICompatible()) {
+				return nil, fmt.Errorf("预设与提供商协议不匹配")
+			}
+			provider = bucket
+		}
 		format := "openai-completions"
 		if provider == "anthropic" {
 			format = "anthropic-messages"
 		} else if provider != "openai" {
-			return "", fmt.Errorf("预设未配置兼容 API")
+			return nil, fmt.Errorf("预设未配置兼容 API")
 		} else if p.OpenAI != nil && p.OpenAI.EffectiveWireAPI() == "responses" {
 			format = "openai-responses"
 		}
-		key, _ := a.getProviderAPIKey(preset.Provider, *p)
+		key, _ := a.getProviderAPIKeyWithLegacyCandidates(preset.Provider, []string{provider})
 		if key == "" || settings.Model == "" {
-			return "", fmt.Errorf("请在 Provider Center 补全预设模型和 API Key")
+			return nil, fmt.Errorf("请在 Provider Center 补全预设模型和 API Key")
 		}
 		endpoint := p.EffectiveBaseURL(provider)
 		if endpoint != "" {
 			u, e := url.Parse(endpoint)
 			if e != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-				return "", fmt.Errorf("请使用无内嵌凭据的 HTTP(S) 模型端点")
+				return nil, fmt.Errorf("请使用无内嵌凭据的 HTTP(S) 模型端点")
 			}
 		}
 		model := strings.TrimPrefix(settings.Model, provider+"/")
-		return benchmark.Call("start", plan, &benchmark.Connection{Model: provider + "/" + model, Key: key, Endpoint: endpoint, Format: format, Effort: settings.Thinking})
+		return &benchmark.Connection{Model: provider + "/" + model, Key: key, Endpoint: endpoint, Format: format, Effort: settings.Thinking}, nil
 	}
-	return "", fmt.Errorf("所选预设已不存在")
+	return nil, fmt.Errorf("所选预设已不存在")
 }
 
 func (a *App) BenchmarkArtifact(id, job, trial, kind string) (string, error) {

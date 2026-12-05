@@ -103,7 +103,7 @@ func TestSaveTerminalPresetSkipsKnownOrMarked(t *testing.T) {
 	}
 }
 
-// RecordModalityProbe：有定论结论持久化并可被 Lookup 消费（驱动 pi/omp
+// RecordModalityProbe：有定论结论持久化并可被 Lookup 消费（驱动 pi
 // input 声明），但不再进入视觉导出（契约 v1.4：导出收录仅取手动标记）；
 // 未决结论不落缓存、不写盘。
 func TestRecordModalityProbePersistsConclusive(t *testing.T) {

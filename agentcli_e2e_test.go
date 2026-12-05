@@ -98,8 +98,6 @@ func newAgentCLIE2E(t *testing.T) *agentCLIE2EFixture {
 		Paths:     paths.NewPathsService(configDir),
 		Settings:  settingsSvc,
 		configDir: configDir,
-		// 关闭 harness 同步：夹具未装配 OpenCodeConfig/PiConfig/OmpConfig，
-		// 且绝不允许 provider 保存路径写真实 ~/.pi / ~/.omp / OpenCode 配置。
 		providerSyncEnabled: false,
 	}
 	// 安装管理器：home 与技能目标全部指向临时目录；exePath 用假路径（本测试

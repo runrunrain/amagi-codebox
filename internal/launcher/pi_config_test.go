@@ -9,10 +9,8 @@ import (
 	"amagi-codebox/internal/config"
 )
 
-// TestPiAPITypeWireAPIMapping 验证 pi/omp 的 api 字段三值映射：
+// TestPiAPITypeWireAPIMapping 验证 pi 的 api 字段三值映射：
 // OpenAI 兼容默认 openai-completions；wire_api=responses 时改用 openai-responses；
-// Anthropic 兼容恒为 anthropic-messages。omp 与 pi 同构，复用同一函数
-// （omp_config.go），改一处两引擎同时生效。
 func TestPiAPITypeWireAPIMapping(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -127,7 +125,7 @@ func TestBuildPiModelsConfigWireAPIResponses(t *testing.T) {
 
 // TestBuildPiModelsConfigOfficialOpenAIAutoUpgrades 验证自动档智能化全链路：
 // 官方 OpenAI 端点 + wire_api 未设置时 BuildPiModelsConfig 产出
-// openai-responses（pi/omp 启动写入即生效，无需用户显式配置）。
+// openai-responses（pi 启动写入即生效，无需用户显式配置）。
 func TestBuildPiModelsConfigOfficialOpenAIAutoUpgrades(t *testing.T) {
 	provider := config.Provider{
 		OpenAI: &config.OpenAIFormat{
@@ -170,10 +168,10 @@ func TestOfficialOpenAIChatReasoningWarning(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got := OfficialOpenAIChatReasoningWarning(tt.provider, tt.params)
 			if tt.wantHit && got == "" {
-			t.Fatalf("expect warning hit, got empty")
+				t.Fatalf("expect warning hit, got empty")
 			}
 			if !tt.wantHit && got != "" {
-			t.Fatalf("expect no warning, got %q", got)
+				t.Fatalf("expect no warning, got %q", got)
 			}
 		})
 	}
@@ -528,33 +526,6 @@ func TestBuildPiModelsConfigRegistersAllProviderPresetModels(t *testing.T) {
 	}
 }
 
-func TestBuildOmpModelsConfigRegistersAllProviderPresetModels(t *testing.T) {
-	// 与 pi 同构的多预设回归（omp models.yml 的 models 数组同样不得收敛为单模型）。
-	provider := config.Provider{
-		OpenAI: &config.OpenAIFormat{Enabled: true, BaseURL: "https://api.example.com"},
-		Presets: map[string]config.Preset{
-			"fast": {Model: "flash-x"},
-			"max":  {Model: "think-y", Parameters: config.Parameters{ReasoningEffort: "max"}},
-		},
-	}
-	cfg, err := BuildOmpModelsConfig("m", provider, "flash-x", "k", config.Parameters{}, nil)
-	if err != nil {
-		t.Fatalf("BuildOmpModelsConfig: %v", err)
-	}
-	entry := cfg["providers"].(map[string]map[string]any)["amagi-m"]
-	models := entry["models"].([]map[string]any)
-	if len(models) != 2 {
-		t.Fatalf("models len = %d, want 2: %v", len(models), models)
-	}
-	if models[0]["id"] != "flash-x" {
-		t.Errorf("first model = %v, want flash-x (launched first)", models[0]["id"])
-	}
-	byID := map[string]map[string]any{models[0]["id"].(string): models[0], models[1]["id"].(string): models[1]}
-	if byID["think-y"]["reasoning"] != true {
-		t.Errorf("think-y reasoning = %#v, want true (own preset params)", byID["think-y"]["reasoning"])
-	}
-}
-
 func TestBuildPiModelsConfigBareLaunchInheritsMatchingPresetParams(t *testing.T) {
 	// 2026-08-19 回归：裸参数启动（default_model 直启 / 请求未带 parameters）时，
 	// 启动模型此前以零参数优先注册，同 id 预设的 contextWindow/maxTokens/reasoning
@@ -607,7 +578,7 @@ func TestBuildPiModelsConfigBareLaunchInheritsMatchingPresetParams(t *testing.T)
 }
 
 func TestBuildPiModelsConfigRegistersTerminalPresetModels(t *testing.T) {
-	// 回归：启动链路必须注册该 provider 在 openai 公共预设桶（pi/omp 消费的桶）
+	// 回归：启动链路必须注册该 provider 在 openai 公共预设桶（pi 消费的桶）
 	// 下的全部预设模型。此前启动写入只含启动模型 + 旧版 provider.Presets，
 	// 托管条目整体替换语义会把统一同步写入的同 provider 其他 openai 预设模型
 	// 挤掉（实测 amagi-glm 在 ~/.pi/agent/models.json 收敛为单模型）。

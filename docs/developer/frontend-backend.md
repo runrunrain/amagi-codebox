@@ -52,7 +52,6 @@ Go: RunEventProjector → EventsEmit("pty:data:<id>", {s: seq, d: base64})
 | `codexplugin/` | `*codexplugin.Service` |
 | `opencodeplugin/` | `*opencodeplugin.Service` |
 | `piplugin/` | `*piplugin.Service` |
-| `ompplugin/` | `*ompplugin.Service` |
 | `piconfig/` | `*piconfig.Service` |
 | `agentprofile/` | `*agentprofile.Service` |
 | `usage/` | `*usage.Service` |
@@ -60,7 +59,7 @@ Go: RunEventProjector → EventsEmit("pty:data:<id>", {s: seq, d: base64})
 | `skins/` | `*skins.Service` |
 | `gitassist/` | `*gitassist.Service` |
 
-注意：**没有 `pty/`、`secrets/`、`envcheck/`、`logging/`、`updater/`、`ompconfig/`、`opencodeconfig/` 目录**——这 7 个原始服务被有意排除在 Bind 列表外，前端只能经 `main/App.*` 上的门控/窄门面（如 `PtyWrite`/`PtyResize`、`HasProviderAPIKey`/`GetProviderAPIKey`、`GetLogs`、`CheckForUpdate`、`RunEnvCheck`/`GetEnvCheckSnapshot`、`GetOmp*`/`GetOpenCodeConfig*` 等）访问（冻结边界 T-24，见 [./api-reference.md](./api-reference.md)）。
+注意：**没有 `pty/`、`secrets/`、`envcheck/`、`logging/`、`updater/`、`opencodeconfig/` 目录**——这 7 个原始服务被有意排除在 Bind 列表外，前端只能经 `main/App.*` 上的门控/窄门面（如 `PtyWrite`/`PtyResize`、`HasProviderAPIKey`/`GetProviderAPIKey`、`GetLogs`、`CheckForUpdate`、`RunEnvCheck`/`GetEnvCheckSnapshot`、`GetOmp*`/`GetOpenCodeConfig*` 等）访问（冻结边界 T-24，见 [./api-reference.md](./api-reference.md)）。
 
 `frontend/wailsjs/go/models.ts` 集中放置 Go 端结构体对应的 TS 类（`config.Provider`、`session.SessionInfo` 等），按命名空间组织。
 
@@ -98,8 +97,8 @@ export function getProvider(name: string): Promise<Provider> {
 | `provider.ts` | 提供商/预设/terminal_presets/OpenCode config |
 | `session.ts` | 会话/PTY 启停与写终端 |
 | `settings.ts` | 应用设置 |
-| `plugin.ts` / `codexPlugin.ts` / `opencodePlugin.ts` / `piPlugin.ts` / `ompPlugin.ts` | 五种 CLI 插件 |
-| `piConfig.ts` / `ompConfig.ts` | Pi / OMP 原生配置 |
+| `plugin.ts` / `codexPlugin.ts` / `opencodePlugin.ts` / `piPlugin.ts` | 五种 CLI 插件 |
+| `piConfig.ts` | Pi 原生配置 |
 | `agentProfile.ts` | Agent 档案 |
 | `envcheck.ts` | 环境检测与一键修复 |
 | `envvars.ts` | 自定义环境变量 |
@@ -137,7 +136,6 @@ export async function callApi<T>(context: string, fn: () => Promise<T>): Promise
 }
 ```
 
-> 例外：`ompPlugin.ts` 的 `callOmp` 是另一种契约（用中文操作上下文包装 `error.message` 供视图直接展示，且不打印日志），属该模块私有实现，有意不合并。
 
 各模块惯例：类型来自 `wailsjs/go/models`（常用 `type Provider = config.Provider` 别名）；不在此层做业务状态判断，仅整理参数与类型。
 
@@ -154,7 +152,7 @@ export async function callApi<T>(context: string, fn: () => Promise<T>): Promise
 | `useSessionStore` | `session.ts` | `sessions`、`activeSessionId`、轮询状态 |
 | `useProviderStore` | `provider.ts` | providers map、terminal_presets、选中项 |
 | `usePluginStore` | `plugin.ts` | Claude Code 插件 |
-| — | `opencodePlugin.ts` / `piPlugin.ts` / `ompPlugin.ts` | OpenCode / Pi / OMP 插件 |
+| — | `opencodePlugin.ts` / `piPlugin.ts` | OpenCode / Pi 插件 |
 | `useRemoteClientStore` | `remoteClient.ts` | 远程宿主连接状态 |
 | `useSkinStore` | `skin.ts` | 皮肤 |
 | `useUIStore` | `ui.ts` | 主题、侧栏等 UI 状态 |
@@ -183,7 +181,7 @@ composable 承担流程编排、副作用清理（`onUnmounted` 停轮询/dispos
 
 ### 1. 组件触发 → 2. composable 分流
 
-`useSessionLaunch.launchFromSettings`（`useSessionLaunch.ts`）按 `dashState.engine` 分流到 `sessionApi.launchClaudeSession` / `launchOpenCodeSession` / `launchCodexSession` / `launchPiSession` / `launchOmpSession`。
+`useSessionLaunch.launchFromSettings`（`useSessionLaunch.ts`）按 `dashState.engine` 分流到 `sessionApi.launchClaudeSession` / `launchOpenCodeSession` / `launchCodexSession` / `launchPiSession` / `launchAgySession`。
 
 ### 3. 包装层整理参数 → 4. Wails 生成绑定
 

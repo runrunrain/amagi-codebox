@@ -80,8 +80,8 @@ const SOURCE_LABELS: Record<string, string> = {
 /**
  * 会话 → 额度查询的 provider 名解析（v1.3.80 修复：pi 会话额度获取失败）。
  *
- * 字段语义（reserveLaunchSession 实测）：pi/omp/codex 会话的
- * SessionInfo.Provider 存的是 AppType 字面量（"pi"/"omp"/"codex"），
+ * 字段语义（reserveLaunchSession 实测）：pi/codex 会话的
+ * SessionInfo.Provider 存的是 AppType 字面量（"pi"/"agy"/"codex"），
  * 真实 CodeBox provider 名落在 Preset 字段；claudecode/opencode 会话
  * Provider 字段即 provider 名。用错字段拿 "pi" 去探测会命中后端
  * 「provider 不存在」 error（不落盘不留日志），条上常显「额度获取失败」。
@@ -95,7 +95,7 @@ export function sessionQuotaProvider(s: {
   preset?: string;
 }): string {
   const appType = (s.appType ?? '').toLowerCase();
-  if (appType === 'pi' || appType === 'omp') {
+  if (appType === 'pi' || appType === 'agy') {
     return (s.preset ?? '').trim();
   }
   if (appType === 'codex') {

@@ -1,6 +1,6 @@
 # Amagi CodeBox 文档
 
-Amagi CodeBox 是管理 Claude Code / OpenCode / Codex / Pi / Oh My Pi (omp) 五款 AI-CLI 应用多服务提供商配置的跨平台桌面应用（Wails v2：Go 后端 + Vue 3 前端，编译为单二进制）。
+Amagi CodeBox 是管理 Claude Code / OpenCode / Codex / Pi / Antigravity CLI 五款 AI-CLI 应用多服务提供商配置的跨平台桌面应用（Wails v2：Go 后端 + Vue 3 前端，编译为单二进制）。
 
 本目录是项目文档总入口，按受众分三层组织。项目概览与快速上手见仓库根目录的 [README](../README.md)；面向 AI 助手的项目导览见根目录的 [CLAUDE.md](../CLAUDE.md)。
 
@@ -12,7 +12,6 @@ docs/
 ├── api.md                       # Wails 绑定的完整后端 API 参考
 ├── security.md                  # 安全策略：密钥存储、远程认证、敏感数据
 ├── vision-export-contract.md    # 视觉模型标记与导出三方契约（~/.agents/amagi-media-models.json）
-├── omp-integration-plan.md      # Oh My Pi 集成历史设计记录（已实现，v1.3.x）
 ├── user/                        # 终端用户文档
 ├── developer/                   # 贡献者与开发文档
 └── ops/                         # 打包发布与运维文档
@@ -23,7 +22,6 @@ docs/
 - [API 参考](api.md) — Wails 绑定的全部公开方法，按服务分组（迁移自根目录原 `API.md`）
 - [安全策略](security.md) — API 密钥三态存储（Windows DPAPI / macOS Keychain / 其他平台不兜底）、远程控制 Token 认证与设备配对/撤销、本地敏感数据清单
 - [视觉模型导出契约](vision-export-contract.md) — TerminalPreset vision/video 标记与 `~/.agents/amagi-media-models.json` 的字段契约（codebox 前后端 + amagi-media-understanding skill 三方共享）
-- [Oh My Pi 集成设计](omp-integration-plan.md) — 历史设计记录；omp 支持已在 v1.3.x 落地，文末附实现落点对照
 
 ## 终端用户
 
@@ -33,7 +31,7 @@ docs/
 - [界面功能总览](user/usage.md) — 各功能页（会话设置、终端、提供商中心、扩展、环境检测、日志、用量统计）与启动会话流程
 - [提供商与预设配置](user/providers.md) — Provider / Preset / Parameters 概念、五种应用类型、配置结构
 - [内嵌终端](user/terminal.md) — xterm.js + ConPTY/PTY、多 Tab、终端预设与回调机制
-- [插件系统](user/plugins.md) — Claude Code、OpenCode、Codex、Pi、omp 插件管理与 `~/.agents` 共用技能、共用 MCP 子页
+- [插件系统](user/plugins.md) — Claude Code、OpenCode、Codex、Pi 插件管理与 `~/.agents` 共用技能、共用 MCP 子页
 - [远程控制与移动端](user/remote-mobile.md) — HTTP/WebSocket 远程 API、Token 认证、设备配对、移动端连接
 - [Agent CLI](user/agent-cli.md) — codebox-agent 命令行：启用/shim 路径/技能安装、安全模型、退出码、故障排查与自动生成的命令参考
 - [常见问题](user/faq.md) — 环境检测、安装、单实例、托盘、配置目录

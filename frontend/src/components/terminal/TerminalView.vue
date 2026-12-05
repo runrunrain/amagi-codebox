@@ -352,7 +352,7 @@ const webEnded = ref(false)
 const appearanceStore = useAppearanceStore()
 const webPlaneSrc = computed(() => withWebPlaneSkinParam(webUrl.value, appearanceStore.webPlaneSkin))
 
-// pi 会话专用判定（额度条 TUI/Web 两实例、CSI-U 键位编码仍是 pi/omp 专属），
+// pi 会话专用判定（额度条 TUI/Web 两实例、CSI-U 键位编码仍是 pi 专属），
 // 不承载 Web 平面闸门——后者见 isWebPlaneCapable。
 const isPiSession = computed(() => session.value?.appType === 'pi')
 // Web 平面闸门（webPlaneGate）：具备「终端 ⇄ 网页」双平面的会话类型（pi、
@@ -551,7 +551,7 @@ onMounted(async () => {
 
   engine.mountTerm(props.sessionId, el, {
     encodeShiftEnterAsCsiU:
-      session.value?.appType === 'pi' || session.value?.appType === 'omp',
+      session.value?.appType === 'pi',
     onExit: (_info) => {
       // exit also surfaces via the 2s poll in useSessionList, but refresh
       // immediately so the dot turns grey without a perceptible delay.

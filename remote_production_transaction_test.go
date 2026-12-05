@@ -296,8 +296,8 @@ func (h *transactionHarness) releaseExact(sessionID string, epoch uint64) {
 	}
 }
 
-func TestProductionPiOmpCreateExecutesCredentialConfigArgvAndBootstrap(t *testing.T) {
-	for _, cli := range []contract.CLIType{contract.CLITypePi, contract.CLITypeOmp} {
+func TestProductionPiCreateExecutesCredentialConfigArgvAndBootstrap(t *testing.T) {
+	for _, cli := range []contract.CLIType{contract.CLITypePi} {
 		t.Run(string(cli), func(t *testing.T) {
 			configDir := t.TempDir()
 			configService := config.NewConfigService(configDir)
@@ -368,9 +368,6 @@ func TestProductionPiOmpCreateExecutesCredentialConfigArgvAndBootstrap(t *testin
 				t.Fatal(err)
 			}
 			configPath := filepath.Join(home, ".pi", "agent", "models.json")
-			if cli == contract.CLITypeOmp {
-				configPath = filepath.Join(home, ".omp", "agent", "models.yml")
-			}
 			written, err := os.ReadFile(configPath)
 			if err != nil {
 				t.Fatalf("read executed config mutation: %v", err)

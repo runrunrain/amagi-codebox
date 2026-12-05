@@ -18,18 +18,17 @@ const (
 	EngineCodex    Engine = "codex"
 	EngineOpenCode Engine = "opencode"
 	EnginePi       Engine = "pi"
-	EngineOmp      Engine = "omp"
 )
 
 // AllEngines 按固定顺序返回全部受支持引擎。
 func AllEngines() []Engine {
-	return []Engine{EngineClaude, EngineCodex, EngineOpenCode, EnginePi, EngineOmp}
+	return []Engine{EngineClaude, EngineCodex, EngineOpenCode, EnginePi}
 }
 
 // ValidEngine 报告 e 是否为受支持的引擎标识。
 func ValidEngine(e Engine) bool {
 	switch e {
-	case EngineClaude, EngineCodex, EngineOpenCode, EnginePi, EngineOmp:
+	case EngineClaude, EngineCodex, EngineOpenCode, EnginePi:
 		return true
 	default:
 		return false
@@ -41,21 +40,21 @@ func ValidEngine(e Engine) bool {
 type SharedSkill struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
-	SourcePath  string   `json:"sourcePath"`           // 仓库内路径 shared/skills/<name>
-	Origin      string   `json:"origin"`               // "manual"（插件来源不入此表，聚合时动态合并）
+	SourcePath  string   `json:"sourcePath"` // 仓库内路径 shared/skills/<name>
+	Origin      string   `json:"origin"`     // "manual"（插件来源不入此表，聚合时动态合并）
 	Enabled     bool     `json:"enabled"`
-	Targets     []Engine `json:"targets"`              // 按需勾选，默认空
-	Deployed    []Engine `json:"deployed"`             // 实际已部署清单（回收依据）
+	Targets     []Engine `json:"targets"`  // 按需勾选，默认空
+	Deployed    []Engine `json:"deployed"` // 实际已部署清单（回收依据）
 	DeployedAt  string   `json:"deployedAt,omitempty"`
 	CreatedAt   string   `json:"createdAt"`
-	Missing     bool     `json:"missing,omitempty"`    // 仅 List 输出时填充
+	Missing     bool     `json:"missing,omitempty"` // 仅 List 输出时填充
 }
 
 // SharedMCPServer 仓库中的一条公共 MCP server 定义。
 type SharedMCPServer struct {
 	Name      string         `json:"name"`
-	Config    map[string]any `json:"config"`   // 单个 server 定义（command/args/env/url...）
-	Origin    string         `json:"origin"`   // "manual"
+	Config    map[string]any `json:"config"` // 单个 server 定义（command/args/env/url...）
+	Origin    string         `json:"origin"` // "manual"
 	Enabled   bool           `json:"enabled"`
 	Targets   []Engine       `json:"targets"`
 	Deployed  []Engine       `json:"deployed"`
@@ -71,10 +70,10 @@ type PluginSkill struct {
 // PluginSkillsProvider 由调用方（P2 app.go）组装的插件 skill 来源。
 // SubItemsDisabled 为该插件子项的用户级禁用记录，key 形如 "skill/<name>"。
 type PluginSkillsProvider struct {
-	Engine           Engine       `json:"engine"`
-	PluginID         string       `json:"pluginId"`
-	PluginName       string       `json:"pluginName"`
-	Skills           []PluginSkill `json:"skills"`
+	Engine           Engine          `json:"engine"`
+	PluginID         string          `json:"pluginId"`
+	PluginName       string          `json:"pluginName"`
+	Skills           []PluginSkill   `json:"skills"`
 	SubItemsDisabled map[string]bool `json:"subItemsDisabled,omitempty"`
 }
 
@@ -82,10 +81,10 @@ type PluginSkillsProvider struct {
 type AggregatedSkill struct {
 	Name         string `json:"name"`
 	Description  string `json:"description"`
-	Origin       string `json:"origin"`               // "manual" | "plugin"
-	PluginEngine Engine `json:"pluginEngine,omitempty"` // claude/codex/opencode/pi/omp
+	Origin       string `json:"origin"`                 // "manual" | "plugin"
+	PluginEngine Engine `json:"pluginEngine,omitempty"` // claude/codex/opencode/pi
 	PluginID     string `json:"pluginId,omitempty"`
 	PluginName   string `json:"pluginName,omitempty"`
-	Managed      bool   `json:"managed"`               // manual=true（可删可启停）; plugin=false（只读，删除归插件）
+	Managed      bool   `json:"managed"` // manual=true（可删可启停）; plugin=false（只读，删除归插件）
 	Enabled      bool   `json:"enabled"`
 }

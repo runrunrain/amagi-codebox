@@ -166,7 +166,7 @@ func (s *ConfigService) GetModalityProbeCache() ModalityProbeSnapshot {
 // 网络/鉴权/限流等环境故障）不落缓存、不持久化——下次保存/启动自然重试，
 // 绝不把环境故障误记为能力不足。有定论（含「确认不支持图片」的否定结论）时
 // 更新缓存并持久化。契约 v1.4：探测结论不再影响视觉导出文件收录（回归手动
-// 标记），此处不触发重导出；仍驱动 pi/omp 托管条目 input 声明重同步。
+// 标记），此处不触发重导出；仍驱动 pi 托管条目 input 声明重同步。
 func (s *ConfigService) RecordModalityProbe(provider, model string, mods ModelModalities, source string, conclusive bool) error {
 	if !conclusive {
 		return nil
@@ -565,7 +565,6 @@ func MigrateTerminalPresetsToFormats(cfg *AppConfig) bool {
 	}{
 		{name: "codex", bucket: tpc.Codex},
 		{name: "pi", bucket: tpc.Pi},
-		{name: "omp", bucket: tpc.Omp},
 	} {
 		if mergeLegacyTerminalPresetBucket(openai, source.bucket, source.name) {
 			changed = true
@@ -573,7 +572,7 @@ func MigrateTerminalPresetsToFormats(cfg *AppConfig) bool {
 	}
 
 	if tpc.Anthropic == nil || tpc.OpenAI == nil || tpc.ClaudeCode != nil ||
-		tpc.Codex != nil || tpc.Pi != nil || tpc.Omp != nil || tpc.OpenCode != nil {
+		tpc.Codex != nil || tpc.Pi != nil || tpc.OpenCode != nil {
 		changed = true
 	}
 	tpc.Anthropic = anthropic
@@ -581,7 +580,6 @@ func MigrateTerminalPresetsToFormats(cfg *AppConfig) bool {
 	tpc.ClaudeCode = nil
 	tpc.Codex = nil
 	tpc.Pi = nil
-	tpc.Omp = nil
 	tpc.OpenCode = nil
 	return changed
 }
@@ -1471,12 +1469,6 @@ func cloneTerminalPresetsConfig(src *TerminalPresetsConfig) *TerminalPresetsConf
 			dst.Pi[k] = v
 		}
 	}
-	if src.Omp != nil {
-		dst.Omp = make(map[string]TerminalPreset, len(src.Omp))
-		for k, v := range src.Omp {
-			dst.Omp[k] = v
-		}
-	}
 	return dst
 }
 
@@ -1618,7 +1610,7 @@ type MergedTerminalPreset struct {
 	// VisionExport 透传（契约 v1.5 清单开关三态）：nil = 默认导出，显式 false =
 	// 不写入 ~/.agents/amagi-media-models.json；编辑回填用。
 	VisionExport *bool `json:"vision_export,omitempty"`
-	// HarnessSync 透传：anthropic 桶预设加入 pi/omp 托管模型同步的 opt-in
+	// HarnessSync 透传：anthropic 桶预设加入 pi 托管模型同步的 opt-in
 	//（openai 桶默认全同步，标记 no-op）；前端展示与编辑回填用。
 	HarnessSync bool `json:"harness_sync,omitempty"`
 }
@@ -1705,13 +1697,13 @@ func (s *ConfigService) ResolveTerminalPreset(terminalType, key string) (string,
 	return cp.Provider, &cp, nil
 }
 
-// ResolvePiOmpTerminalPreset 按 stable key 解析 pi/omp 启动链可用的 TerminalPreset。
-// 优先序：先查 openai 公共桶（pi/omp 原生桶，key 撞名时 openai 胜出）；
+// ResolvePiTerminalPreset 按 stable key 解析 pi 启动链可用的 TerminalPreset。
+// 优先序：先查 openai 公共桶（pi 原生桶，key 撞名时 openai 胜出）；
 // miss 后查 anthropic 桶，且仅当预设带 HarnessSync==true 标记才返回（opt-in：
-// 标记过的 anthropic 预设才允许被 pi/omp 消费，与 ManagedPresetModels 的补收
+// 标记过的 anthropic 预设才允许被 pi 消费，与 ManagedPresetModels 的补收
 // 语义一致）。unmarked anthropic 预设与两桶均 miss 一致返回 ("", nil, nil)，
 // 与 ResolveTerminalPreset 的 not-found 形态相同。
-func (s *ConfigService) ResolvePiOmpTerminalPreset(key string) (string, *TerminalPreset, error) {
+func (s *ConfigService) ResolvePiTerminalPreset(key string) (string, *TerminalPreset, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.config == nil {

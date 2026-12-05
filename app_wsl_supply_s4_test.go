@@ -45,7 +45,7 @@ func TestWSLCliFromNameValidation(t *testing.T) {
 			t.Fatalf("%q must be accepted: %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"pi", "opencode", "omp", "", "claude/res/x"} {
+	for _, bad := range []string{"pi", "opencode", "agy", "", "claude/res/x"} {
 		if _, err := wslCliFromName(bad); err == nil {
 			t.Fatalf("%q must be rejected", bad)
 		}

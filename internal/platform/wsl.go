@@ -400,6 +400,7 @@ func decodeUTF16(b []byte, bigEndian bool) string {
 var wslENVForwardPrefixes = []string{
 	"ANTHROPIC_",
 	"OPENAI_",
+	"AGY_LLM_GATEWAY_",
 	"CLAUDE_",
 	"CODEX_",
 	"PI_",

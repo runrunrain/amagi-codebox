@@ -8,7 +8,7 @@ package main
 //     携带 WebUIPlane 材料，executor 不注 AMAGI_WEBUI_* env，commit 后依次
 //     RecordClaudeSessionID → Start（PlaneConfig 含 sid/workDir/transcriptRoot）
 //     → RegisterTracker；Start 失败仅记日志不注册；
-//   - 非 pi/claudecode 会话（codex/omp）不注入不注册；WSL 目标的平面可行性
+//   - 非 pi/claudecode 会话（codex）不注入不注册；WSL 目标的平面可行性
 //     由 executor 转录根跨界裁决（2026-11 扩展，失败降级为无平面）。
 //   Abort 路径不得残留任何注册或平面调用。
 
@@ -295,7 +295,6 @@ func TestExecutorPiWebUIPlaneWSLWindow(t *testing.T) {
 	}
 }
 
-// TestExecutorNonPiSkipsWebUIPlane：codex 与 omp 会话不注入、不注册、
 // 不触碰 claude 平面接线。
 func TestExecutorNonPiSkipsWebUIPlane(t *testing.T) {
 	for _, tc := range []struct {
@@ -303,7 +302,7 @@ func TestExecutorNonPiSkipsWebUIPlane(t *testing.T) {
 		cliType contract.CLIType
 	}{
 		{"codex", contract.CLITypeCodex},
-		{"omp", contract.CLITypeOmp},
+		{"agy", contract.CLITypeAgy},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pty := &webuiPlanePTY{}

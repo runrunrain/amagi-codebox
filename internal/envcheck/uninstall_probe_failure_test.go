@@ -33,7 +33,7 @@ func TestVerifyUninstalledExecutableRequiresPositiveAbsence(t *testing.T) {
 
 // R-1: an npm fallback candidate that exists but cannot run is not absent.
 func TestUninstallFallbackProbeFailureNeverMeansRemoved(t *testing.T) {
-	for _, tool := range []CLITool{ToolPi, ToolOmp, ToolCodex, ToolOpenCode} {
+	for _, tool := range []CLITool{ToolPi, ToolCodex, ToolOpenCode} {
 		for _, initiallyBroken := range []bool{false, true} {
 			name := string(tool) + "/broken-after-command"
 			if initiallyBroken {

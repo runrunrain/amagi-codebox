@@ -7,11 +7,11 @@ import "amagi-codebox/internal/agentcli/spec"
 var agentCLIProviderTypeEnum = []string{"anthropic", "openai"}
 
 // agentCLIPresetTypeEnum：终端预设桶的合法拼写（含历史 CLI 名称，服务端会归一化：
-// claude_code→anthropic，codex/pi/omp→openai，opencode 保持自身）。
-var agentCLIPresetTypeEnum = []string{"claude_code", "opencode", "codex", "pi", "omp", "anthropic", "openai"}
+// claude_code→anthropic，codex/pi→openai，opencode 保持自身）。
+var agentCLIPresetTypeEnum = []string{"claude_code", "opencode", "codex", "pi", "anthropic", "openai"}
 
 // agentCLIAppTypeEnum：用量统计按 CLI 应用过滤的取值（session.AppType）。
-var agentCLIAppTypeEnum = []string{"claudecode", "opencode", "codex", "pi", "omp"}
+var agentCLIAppTypeEnum = []string{"claudecode", "opencode", "codex", "pi"}
 
 // configCommands 覆盖 provider / preset / key / settings / envvars / workdir（设计 §4 config 域）。
 func configCommands() []spec.Command {
@@ -127,7 +127,7 @@ func configCommands() []spec.Command {
 				{
 					Name: "type", Type: spec.TypeString, Required: true,
 					Enum: agentCLIPresetTypeEnum,
-					Desc: "预设类型桶；claude_code 归入 anthropic 桶，codex/pi/omp 归入 openai 桶，opencode 独立",
+					Desc: "预设类型桶；claude_code 归入 anthropic 桶，codex/pi 归入 openai 桶，opencode 独立",
 				},
 			},
 			Examples: []string{
@@ -223,7 +223,7 @@ func configCommands() []spec.Command {
 				`codebox-agent settings set terminal.scrollback 50000`,
 			},
 			Notes: "白名单：dashboard.provider/preset/opencodeprovider/mode/shell/claudemode/claudeshell/" +
-				"opencodemode/opencodeshell/codexmode/codexshell/pimode/pishell/ompmode/ompshell、" +
+				"opencodemode/opencodeshell/codexmode/codexshell/pimode/pishell/agymode/agyshell、" +
 				"terminal.scrollback、mobilewebroot。命中禁改面（remote*/cli*/token）返回 forbidden_command。",
 		},
 		{

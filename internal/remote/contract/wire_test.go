@@ -226,7 +226,7 @@ func TestREST_MarshalResponses(t *testing.T) {
 		{CLIType: CLITypeOpenCode, Available: true},
 		{CLIType: CLITypeCodex, Available: false},
 		{CLIType: CLITypePi, Available: true},
-		{CLIType: CLITypeOmp, Available: false},
+		{CLIType: CLITypeAgy, Available: false},
 	}
 	pairing := PairingCompleteResponse{
 		Device: DeviceSummary{ID: "dev_opaque_1", Name: "Maorun iPhone", PairedAt: "2026-08-02T01:02:03Z"},

@@ -1,6 +1,6 @@
 <!--
-  ProviderRegistryEditor - pi/omp 模型提供商注册表可视化编辑器。
-  pi 编辑 ~/.pi/agent/models.json（JSON），omp 编辑 ~/.omp/agent/models.yml（YAML），
+  ProviderRegistryEditor - pi 模型提供商注册表可视化编辑器。
+  pi 编辑 ~/.pi/agent/models.json（JSON），
   两者 providers 结构一致：{ api, apiKey?, baseUrl?, models: [{id, ...元数据}] }。
   可视化模式完全可视化：provider 折叠卡片（api 下拉/回退输入、baseUrl、apiKey
   密文输入、模型列表增删改）；高级字段用专用编辑器（thinkingLevelMap 级别映射、
@@ -28,7 +28,7 @@
         path-label="注册表文件"
         effect="重新进入后生效"
         :effect-tip="REGISTRY_EFFECT_TIP"
-        :valid-label="mode === 'source' && !parseError ? (isPi ? 'JSON 合法' : 'YAML 合法') : ''"
+        :valid-label="mode === 'source' && !parseError ? ('JSON 合法') : ''"
         @copy-path="copyPath"
       >
         <template #actions>
@@ -45,7 +45,7 @@
         type="error"
         role="alert"
         class="pre-parse-error"
-        :message="`${parseError}，可视化不可用，请切换到 ${isPi ? 'JSON' : 'YAML'} 模式修复`"
+        :message="`${parseError}，可视化不可用，请切换到 ${'JSON'} 模式修复`"
       />
 
       <!-- 可视化模式 -->
@@ -376,13 +376,9 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch, nextTick } from 'vue';
-import { load as yamlLoad, dump as yamlDump } from 'js-yaml';
 import {
   getPiModelsConfig, savePiModelsConfig, getPiModelsConfigPath,
 } from '../../api/piConfig';
-import {
-  getOmpModelsConfig, saveOmpModelsConfig, getOmpModelsConfigPath,
-} from '../../api/ompConfig';
 import { useToast } from '../../composables/useToast';
 import Segmented from '../ui/Segmented.vue';
 import AppButton from '../ui/AppButton.vue';
@@ -431,13 +427,12 @@ interface RegistryData {
   [k: string]: unknown;
 }
 
-const props = withDefaults(defineProps<EditorNavigationProps & { engine: 'pi' | 'omp' }>(), { navigation: 'local', navOwner: '' });
+const props = withDefaults(defineProps<EditorNavigationProps & { engine: 'pi' }>(), { navigation: 'local', navOwner: '' });
 const emit = defineEmits<{ 'navigation-change': [snapshot: EditorNavigationSnapshot] }>();
 const editorRoot = ref<HTMLElement | null>(null);
 
 const { showSuccess, showError } = useToast();
 
-const isPi = computed(() => props.engine === 'pi');
 
 /** 工具栏「重新进入后生效」标签的补充说明（design §5.2 T46） */
 const REGISTRY_EFFECT_TIP =
@@ -445,10 +440,10 @@ const REGISTRY_EFFECT_TIP =
 
 const modeOptions = computed(() => [
   { value: 'visual', label: '可视化' },
-  { value: 'source', label: isPi.value ? 'JSON' : 'YAML' },
+  { value: 'source', label: 'JSON' },
 ]);
 
-/** 已知的 api 协议枚举（pi 常见 + omp 扩展），不在列表中的值回退文本输入 */
+/** 已知的 api 协议枚举，不在列表中的值回退文本输入 */
 const API_OPTIONS = [
   { value: 'openai-completions', label: 'openai-completions' },
   { value: 'anthropic-messages', label: 'anthropic-messages' },
@@ -611,9 +606,7 @@ async function initialLoad() {
   loading.value = true;
   error.value = '';
   try {
-    const [content, path] = isPi.value
-      ? await Promise.all([getPiModelsConfig(), getPiModelsConfigPath()])
-      : await Promise.all([getOmpModelsConfig(), getOmpModelsConfigPath()]);
+    const [content, path] = await Promise.all([getPiModelsConfig(), getPiModelsConfigPath()]);
     sourceContent.value = content || '';
     configPath.value = path || '';
     parseSource();
@@ -633,20 +626,18 @@ function parseSource() {
     return;
   }
   try {
-    const parsed: unknown = isPi.value ? JSON.parse(trimmed) : yamlLoad(trimmed);
+    const parsed: unknown = JSON.parse(trimmed);
     if (!isJsonRecord(parsed)) throw new Error('root must be an object/mapping');
     data.value = parsed as RegistryData;
     parseError.value = '';
   } catch (e) {
-    parseError.value = (isPi.value ? 'JSON 格式错误：' : 'YAML 格式错误：') + (e as Error).message;
+    parseError.value = ('JSON 格式错误：') + (e as Error).message;
   }
 }
 
 function serialize() {
   try {
-    sourceContent.value = isPi.value
-      ? JSON.stringify(data.value, null, 2) + '\n'
-      : yamlDump(data.value, { indent: 2, lineWidth: 120 });
+    sourceContent.value = JSON.stringify(data.value, null, 2) + '\n';
     parseError.value = '';
   } catch (e) {
     parseError.value = '序列化失败：' + (e as Error).message;
@@ -884,8 +875,7 @@ async function handleSave() {
   }
   saving.value = true;
   try {
-    if (isPi.value) await savePiModelsConfig(sourceContent.value);
-    else await saveOmpModelsConfig(sourceContent.value);
+    await savePiModelsConfig(sourceContent.value);
     showSuccess('注册表已保存');
   } catch (err) {
     showError('保存失败：' + (err as Error).message);

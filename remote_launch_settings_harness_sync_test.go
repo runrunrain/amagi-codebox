@@ -8,7 +8,7 @@ import (
 )
 
 // buildRemoteLaunchSettings 的 HarnessSync opt-in 扩面（v1 移动端 launch
-// settings）：Pi/Omp 的 Presets/Providers 面向 marked anthropic 预设开放，
+// settings）：Pi 的 Presets/Providers 面向 marked anthropic 预设开放，
 // ClaudeCode/Codex/OpenCode 分支保持零变化。
 
 func findLaunchSettingsCLI(settings *contract.LaunchSettings, cliType contract.CLIType) *contract.CLILaunchSettings {
@@ -36,7 +36,7 @@ func launchProviderRefs(entry *contract.CLILaunchSettings) map[string]bool {
 	return refs
 }
 
-func TestBuildRemoteLaunchSettingsPiOmpIncludeMarkedAnthropicPresets(t *testing.T) {
+func TestBuildRemoteLaunchSettingsPiIncludeMarkedAnthropicPresets(t *testing.T) {
 	app := newTestApp(t)
 
 	// anthropic-only provider：非 OpenAI 兼容，但其 anthropic 桶预设被标记。
@@ -72,7 +72,7 @@ func TestBuildRemoteLaunchSettingsPiOmpIncludeMarkedAnthropicPresets(t *testing.
 
 	settings := app.buildRemoteLaunchSettings()
 
-	for _, cliType := range []contract.CLIType{contract.CLITypePi, contract.CLITypeOmp} {
+	for _, cliType := range []contract.CLIType{contract.CLITypePi, contract.CLITypeAgy} {
 		entry := findLaunchSettingsCLI(settings, cliType)
 		if entry == nil {
 			t.Fatalf("%s launch settings entry missing", cliType)
@@ -113,7 +113,7 @@ func TestBuildRemoteLaunchSettingsPiOmpIncludeMarkedAnthropicPresets(t *testing.
 	}
 }
 
-func TestBuildRemoteLaunchSettingsPiOmpOpenAIBucketWinsOnKeyCollision(t *testing.T) {
+func TestBuildRemoteLaunchSettingsPiOpenAIBucketWinsOnKeyCollision(t *testing.T) {
 	app := newTestApp(t)
 
 	if err := app.Config.SaveProvider("glm", config.Provider{
@@ -146,10 +146,10 @@ func TestBuildRemoteLaunchSettingsPiOmpOpenAIBucketWinsOnKeyCollision(t *testing
 	}
 }
 
-func TestBuildRemoteLaunchSettingsPiOmpWithoutMarkedPresetsUnchanged(t *testing.T) {
+func TestBuildRemoteLaunchSettingsPiWithoutMarkedPresetsUnchanged(t *testing.T) {
 	app := newTestApp(t)
 
-	// 仅有 unmarked anthropic 预设：Pi/Omp 面不得扩容（回归基线）。
+	// 仅有 unmarked anthropic 预设：Pi 面不得扩容（回归基线）。
 	if err := app.Config.SaveProvider("anthropic-only", config.Provider{
 		Anthropic:    &config.AnthropicFormat{Enabled: true, BaseURL: "https://anthropic.example"},
 		DefaultModel: "claude-default",
@@ -163,7 +163,7 @@ func TestBuildRemoteLaunchSettingsPiOmpWithoutMarkedPresetsUnchanged(t *testing.
 	}
 
 	settings := app.buildRemoteLaunchSettings()
-	for _, cliType := range []contract.CLIType{contract.CLITypePi, contract.CLITypeOmp} {
+	for _, cliType := range []contract.CLIType{contract.CLITypePi, contract.CLITypeAgy} {
 		entry := findLaunchSettingsCLI(settings, cliType)
 		if entry == nil {
 			t.Fatalf("%s launch settings entry missing", cliType)

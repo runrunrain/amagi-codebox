@@ -37,7 +37,7 @@ var wslSessionCommands = []struct {
 	{ToolOpenCode, "opencode"},
 	{ToolCodex, "codex"},
 	{ToolPi, "pi"},
-	{ToolOmp, "omp"},
+	{ToolAgy, "agy"},
 }
 
 // wslSessionCommandFor returns the bare command a WSL session resolves for

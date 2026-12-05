@@ -191,6 +191,8 @@ export namespace benchmark {
 	    id: string;
 	    mode: string;
 	    revision: string;
+	    agentPresets?: Record<string, string>;
+	    agents: string[];
 	    tasks: string[];
 	    attempts: number;
 	    parallel: number;
@@ -208,6 +210,8 @@ export namespace benchmark {
 	        this.id = source["id"];
 	        this.mode = source["mode"];
 	        this.revision = source["revision"];
+	        this.agentPresets = source["agentPresets"];
+	        this.agents = source["agents"];
 	        this.tasks = source["tasks"];
 	        this.attempts = source["attempts"];
 	        this.parallel = source["parallel"];
@@ -924,7 +928,6 @@ export namespace config {
 	    opencode?: Record<string, TerminalPreset>;
 	    codex?: Record<string, TerminalPreset>;
 	    pi?: Record<string, TerminalPreset>;
-	    omp?: Record<string, TerminalPreset>;
 	
 	    static createFrom(source: any = {}) {
 	        return new TerminalPresetsConfig(source);
@@ -938,7 +941,6 @@ export namespace config {
 	        this.opencode = this.convertValues(source["opencode"], TerminalPreset, true);
 	        this.codex = this.convertValues(source["codex"], TerminalPreset, true);
 	        this.pi = this.convertValues(source["pi"], TerminalPreset, true);
-	        this.omp = this.convertValues(source["omp"], TerminalPreset, true);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -3506,149 +3508,6 @@ export namespace main {
 
 }
 
-export namespace ompplugin {
-	
-	export class CommandResult {
-	    success: boolean;
-	    output: string;
-	    error?: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new CommandResult(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.success = source["success"];
-	        this.output = source["output"];
-	        this.error = source["error"];
-	    }
-	}
-	export class Plugin {
-	    id: string;
-	    name: string;
-	    version?: string;
-	    kind: string;
-	    enabled: boolean;
-	    enabledFeatures?: string[];
-	    description?: string;
-	    scope?: string;
-	    installPath?: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new Plugin(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.name = source["name"];
-	        this.version = source["version"];
-	        this.kind = source["kind"];
-	        this.enabled = source["enabled"];
-	        this.enabledFeatures = source["enabledFeatures"];
-	        this.description = source["description"];
-	        this.scope = source["scope"];
-	        this.installPath = source["installPath"];
-	    }
-	}
-	export class ResourceInfo {
-	    name: string;
-	    filePath: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ResourceInfo(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.filePath = source["filePath"];
-	    }
-	}
-	export class PluginDetail {
-	    id: string;
-	    name: string;
-	    version?: string;
-	    kind: string;
-	    enabled: boolean;
-	    enabledFeatures?: string[];
-	    description?: string;
-	    scope?: string;
-	    installPath?: string;
-	    skills: ResourceInfo[];
-	
-	    static createFrom(source: any = {}) {
-	        return new PluginDetail(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.name = source["name"];
-	        this.version = source["version"];
-	        this.kind = source["kind"];
-	        this.enabled = source["enabled"];
-	        this.enabledFeatures = source["enabledFeatures"];
-	        this.description = source["description"];
-	        this.scope = source["scope"];
-	        this.installPath = source["installPath"];
-	        this.skills = this.convertValues(source["skills"], ResourceInfo);
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	export class PluginsData {
-	    installed: Plugin[];
-	    warnings?: string[];
-	
-	    static createFrom(source: any = {}) {
-	        return new PluginsData(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.installed = this.convertValues(source["installed"], Plugin);
-	        this.warnings = source["warnings"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-
-}
-
 export namespace opencodeplugin {
 	
 	export class CommandResult {
@@ -5337,8 +5196,8 @@ export namespace settings {
 	    codexShell: string;
 	    piMode: string;
 	    piShell: string;
-	    ompMode: string;
-	    ompShell: string;
+	    agyMode: string;
+	    agyShell: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new DashboardDefaults(source);
@@ -5361,8 +5220,8 @@ export namespace settings {
 	        this.codexShell = source["codexShell"];
 	        this.piMode = source["piMode"];
 	        this.piShell = source["piShell"];
-	        this.ompMode = source["ompMode"];
-	        this.ompShell = source["ompShell"];
+	        this.agyMode = source["agyMode"];
+	        this.agyShell = source["agyShell"];
 	    }
 	}
 	export class AppSettings {

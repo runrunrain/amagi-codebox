@@ -14,7 +14,6 @@ package main
 //   - app.EnvCheck       → checks/fixes/cleanup go through App.* EnvCheck facades
 //   - app.Log            → log queries go through App.GetLogs / App.ClearLogs
 //   - app.Updater        → updates go through App.CheckForUpdate / DownloadAndApplyUpdate
-//   - app.OmpConfig      → config goes through App.*Omp* facades
 //   - app.OpenCodeConfig → config goes through App.*OpenCodeConfig* facades
 //
 // Remaining bound objects expose only read/config/gated-facade methods.
@@ -29,7 +28,6 @@ func buildWailsBindList(app *App) []any {
 		app.CodexPlugins,
 		app.OpenCodePlugins,
 		app.PiPlugins,
-		app.OmpPlugins,
 		app.PiConfig,
 		app.AgentProfiles,
 		app.Usage,

@@ -54,7 +54,7 @@ func (a *b2aSpyApp) LaunchOpenCode(string, string, string, string, string) (stri
 func (a *b2aSpyApp) LaunchPiSession(string, string, string, string, string) (string, error) {
 	return "", errors.New("n/a")
 }
-func (a *b2aSpyApp) LaunchOmpSession(string, string, string, string, string) (string, error) {
+func (a *b2aSpyApp) LaunchAgySession(string, string, string, string, string) (string, error) {
 	return "", errors.New("n/a")
 }
 func (a *b2aSpyApp) StopSession(string) error         { return nil }

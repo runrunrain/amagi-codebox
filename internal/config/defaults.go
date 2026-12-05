@@ -23,12 +23,6 @@ func DefaultPiPresets() map[string]TerminalPreset {
 	return map[string]TerminalPreset{}
 }
 
-// DefaultOmpPresets is retained for source compatibility with callers that
-// inspect built-in presets. A clean installation has no provider presets.
-func DefaultOmpPresets() map[string]TerminalPreset {
-	return map[string]TerminalPreset{}
-}
-
 // DefaultTerminalPresets returns empty, initialized buckets so UI consumers can
 // render a clean state without nil handling or implicit provider creation.
 func DefaultTerminalPresets() *TerminalPresetsConfig {

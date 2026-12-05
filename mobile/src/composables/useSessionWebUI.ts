@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------------------
  * 权威依据：冻结契约 C2 / C4
  * 职责：
- *   · 针对 TUI 会话（pi/omp）探测 WebUI 可用状态（GET /api/remote/v1/session/{id}/webui）；
+ *   · 针对 TUI 会话（pi/agy）探测 WebUI 可用状态（GET /api/remote/v1/session/{id}/webui）；
  *   · 探测中（probing）：高频轮询（800ms，处于冻结契约 0.5–1s 推荐区间）；
  *   · 可用后（available）：低频监测（5000ms，低频持续探测 ended / unavailable 状态迁移）；
  *   · 不可用（unavailable）：低频复活探测（10000ms，WSL 慢启动/网络瞬断自愈，

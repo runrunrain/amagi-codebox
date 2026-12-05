@@ -148,16 +148,6 @@ export function GetLogs(arg1:string,arg2:string,arg3:string,arg4:number):Promise
 
 export function GetMergedTerminalPresets(arg1:string):Promise<Array<config.MergedTerminalPreset>>;
 
-export function GetOmpConfig():Promise<string>;
-
-export function GetOmpConfigPath():Promise<string>;
-
-export function GetOmpModelCatalog():Promise<string>;
-
-export function GetOmpModelsConfig():Promise<string>;
-
-export function GetOmpModelsConfigPath():Promise<string>;
-
 export function GetOpenCodeConfig():Promise<string>;
 
 export function GetOpenCodeConfigPath():Promise<string>;
@@ -268,9 +258,9 @@ export function KeepWSLCliConfigUnitLocal(arg1:string,arg2:string):Promise<void>
 
 export function KeepWSLCliResourceLocal(arg1:string,arg2:string):Promise<void>;
 
-export function LaunchCodexSession(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string):Promise<string>;
+export function LaunchAgySession(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string):Promise<string>;
 
-export function LaunchOmpSession(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string):Promise<string>;
+export function LaunchCodexSession(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string):Promise<string>;
 
 export function LaunchOpenCode(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string):Promise<string>;
 
@@ -439,10 +429,6 @@ export function SaveAmagiConfig(arg1:string):Promise<void>;
 export function SaveClipboardImage(arg1:string):Promise<string>;
 
 export function SaveEnvVarsJSON(arg1:string):Promise<void>;
-
-export function SaveOmpConfig(arg1:string):Promise<void>;
-
-export function SaveOmpModelsConfig(arg1:string):Promise<void>;
 
 export function SaveOpenCodeConfig(arg1:string):Promise<void>;
 

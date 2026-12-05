@@ -12,7 +12,7 @@ func usageCommands() []spec.Command {
 		{
 			Name: "appType", Type: spec.TypeString,
 			Enum: agentCLIAppTypeEnum,
-			Desc: "可选；按 CLI 应用过滤：claudecode/opencode/codex/pi/omp",
+			Desc: "可选；按 CLI 应用过滤：claudecode/opencode/codex/pi",
 		},
 		{Name: "provider", Type: spec.TypeString, Desc: "可选；按提供商名过滤"},
 		{Name: "source", Type: spec.TypeString, Desc: "可选；按数据源过滤（如 session_log），缺省全部"},

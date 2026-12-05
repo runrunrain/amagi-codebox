@@ -40,8 +40,8 @@ try {
   passed('已安装 CLI 升级调用 UpdateCLIInWSL，不再幂等安装短路');
 
   click('安装到 WSL');
-  wait(`window.__wslCalls.some(c=>c.name==='InstallCLIToWSL' && c.args[0]==='omp')`);
-  passed('OMP 未安装卡片可从真实按钮发起安装');
+  wait(`window.__wslCalls.some(c=>c.name==='InstallCLIToWSL' && c.args[0]==='pi')`);
+  passed('Pi 未安装卡片可从真实按钮发起安装');
 
   open('enable-failure');
   click('启用统一管理');

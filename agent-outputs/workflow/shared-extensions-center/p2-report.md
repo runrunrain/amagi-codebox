@@ -40,7 +40,6 @@ ListSharedSkills / ImportSkillFromZip / ImportSkillFromDir / DeleteSharedSkill /
 | codex | `CodexPlugins.ListPlugins("")`（CLI 优先、config.toml 回退）+ `GetPluginDetails(PluginSelector{PluginID})` | ❌ 空（服务层子项禁用为兼容占位，未支持） | N 插件 = N+1 次 CLI 调用，30s TTL 缓解；CLI 失败整引擎降级为空 |
 | opencode | `ListInstalledPlugins` + `GetPluginDetails(spec)`（纯本地） | ❌ 空（P4） | ResourceInfo 无描述字段，PluginSkill.Description=""；PluginID=Plugin.ID（=Spec，P3 跳详情可直接用） |
 | pi | `ListInstalledPackages` + `GetPackageDetails(source)`（纯本地） | ❌ 空（P4） | 取 Resources 中 `Type=="skill"` 条目（piplugin 类型常量包私有，用字面量并注释） |
-| omp | ❌ 暂不提供 provider | ❌ | ompplugin 无 skills 扫描能力（grep 全包无 skill 面），按任务书 P4 补 |
 
 映射逻辑拆为 4 个纯函数（claudePluginSkillsProvider 等），Go 单测直接覆盖（见 §四）。
 
@@ -93,7 +92,7 @@ $ golangci-lint run .  （附带检查）
 - **加载**：`loadSkills()` / `loadMCPServers()` / `loadAggregated(force=false)`——失败写 error 不抛错（UI 读 error 渲染错误态）。
 - **skill**：`importSkillFromZip(path)→SharedSkill[]`、`importSkillFromDir(path)`、`deleteSkill(name)`、`setSkillEnabled(name, enabled)`、`setSkillTargets(name, targets)`——成功后自动刷新 skills；失败写 error 并抛出（同名跳过明细在后端 error 消息文本里）。
 - **MCP**：`previewMCPJSON(text)→SharedMCPServer[]`（纯透传不落库，非法 JSON 抛后端中文报错、不污染全局 error——就地展示）；`importMCPServers(servers)→{imported, skipped}`（**skipped 非空=部分成功不抛错**，UI 用结果提示；imported>0 才刷新清单）；`deleteMCPServer` / `setMCPServerEnabled` / `setMCPServerTargets` 同 skill 约定。
-- **目标引擎**：`type SharedExtEngine = 'claude'|'codex'|'opencode'|'pi'|'omp'`；`SHARED_EXT_ENGINES` 常量（固定顺序）供勾选 UI。
+- `SHARED_EXT_ENGINES` 常量（固定顺序）供勾选 UI。
 - **文件入口**（api 层）：`pickSkillZip()/pickSkillDir()/pickMCPJsonFile()`（取消返回空串）、`readTextFile(path)`（≤1MB）——「选 MCP JSON 文件 → readTextFile → previewMCPJSON → 勾选 → importMCPServers」链路已通。
 - **刷新语义**：手动 skill/MCP 变更后无需手动刷聚合（registry 写路径内建失效 sharedext 30s TTL）；刷新按钮 `loadAggregated(true)`；插件侧变化 P4 挂 `invalidateSharedExtCache()`。
 
@@ -107,6 +106,5 @@ $ golangci-lint run .  （附带检查）
 
 ## 七、遗留 / 给 P4 的挂点
 
-- `InvalidateSharedExtCache()` 已挂 App 方法，P4 需在五引擎插件 update/uninstall 成功路径调用（codex/opencode/pi/omp 的子项禁用读取与 omp provider 也归 P4）。
 - sharedext/Service.ImportMCPServers 生成绑定弃用警告已写进 api 层注释与测试；若未来想根治，可在 wails.json bindings config 排除该方法或给服务层加信封（超出本任务边界）。
 - 回滚方式：`git checkout -- app.go bind_list.go frontend/wailsjs && rm app_sharedext_test.go frontend/src/api/sharedExt.ts frontend/src/stores/sharedExt.ts frontend/src/__tests__/api/sharedExt.test.ts frontend/src/__tests__/stores/sharedExt.test.ts`（无其他包引用本任务新增面；wailsjs 欠账刷新部分随 checkout 一并回退，属可接受副作用）。

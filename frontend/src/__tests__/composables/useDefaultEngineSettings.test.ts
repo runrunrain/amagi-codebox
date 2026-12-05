@@ -8,7 +8,7 @@ function savedDefaults() {
     openCodeMode: 'terminal', openCodeShell: 'bash',
     codexMode: 'embedded', codexShell: 'zsh',
     piMode: 'terminal', piShell: 'bash',
-    ompMode: 'embedded', ompShell: 'zsh',
+    agyMode: 'embedded', agyShell: 'zsh',
   })
 }
 
@@ -17,7 +17,7 @@ const engines = [
   ['opencode', 'openCodeMode', 'openCodeShell'],
   ['codex', 'codexMode', 'codexShell'],
   ['pi', 'piMode', 'piShell'],
-  ['omp', 'ompMode', 'ompShell'],
+  ['agy', 'agyMode', 'agyShell'],
 ] as const
 
 describe('仪表盘默认配置的五引擎编辑', () => {
@@ -48,8 +48,8 @@ describe('仪表盘默认配置的五引擎编辑', () => {
   it('异步加载默认值后，当前编辑项跟随更新', () => {
     const defaults = savedDefaults()
     const editor = useDefaultEngineSettings(defaults)
-    editor.activeEngineTab.value = 'omp'
-    Object.assign(defaults, { ompMode: 'terminal', ompShell: 'bash' })
+    editor.activeEngineTab.value = 'agy'
+    Object.assign(defaults, { agyMode: 'terminal', agyShell: 'bash' })
     expect(editor.currentEngineMode.value).toBe('terminal')
     expect(editor.currentEngineShell.value).toBe('bash')
   })

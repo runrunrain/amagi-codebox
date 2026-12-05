@@ -1,7 +1,6 @@
 # P1 报告：internal/sharedext 后端核心包
 
 > 任务：公共 skill / 公共 MCP 管理 + 分发 + 聚合（纯后端 Go 包，无 Wails 绑定）。
-> 上游输入：internal/plugin/reader.go（frontmatter/scanSkills 参考）、internal/wslsupply/toml_edit.go（TOML 保真思路，未 import）、internal/piconfig/service.go 与 internal/ompconfig/service.go（agentDir 复刻源）、CLAUDE.md。
 > 产物：`internal/sharedext/`（16 文件，4043 行，其中 7 个源文件 + 9 个测试文件）。
 
 ## 一、导出 API 清单（P2 接线面）
@@ -10,7 +9,6 @@
 
 | 类型 | 说明 |
 |---|---|
-| `Engine` | 引擎标识：`claude` / `codex` / `opencode` / `pi` / `omp` |
 | `SharedSkill` | name/description/sourcePath/origin/enabled/targets/deployed/deployedAt/createdAt + `Missing`（仅 List 输出） |
 | `SharedMCPServer` | name/config(map)/origin/enabled/targets/deployed/createdAt |
 | `PluginSkill` | {Name, Description}（providers 输入） |
@@ -55,8 +53,7 @@ RemoveMCPServerSection(data []byte, name string) ([]byte, error)
 ## 二、存储与路径解析
 
 - 仓库根 `<baseDir>/shared/`；skill 内容 `shared/skills/<name>/`；registry `shared/registry.json`（`{"skills":{...},"mcp":{...}}`，互斥锁 + 临时文件 rename 原子写）。
-- 引擎基准根默认解析：claude=home、codex=home/.codex、opencode=home/.config/opencode、pi=$PI_CODING_AGENT_DIR→~/.pi/agent、omp=$PI_CODING_AGENT_DIR→~/.omp/agent（后两者逐行复刻 piconfig/ompconfig 的 agentDir()）。
-- MCP 目标：claude→`~/.claude.json` 键 `mcpServers.<n>`（sjson SetBytes/DeleteBytes 原地编辑，绝不 unmarshal 大文件）；opencode→`opencode.json` 键 `mcp.<n>`（同上）；pi/omp→`<agentDir>/mcp.json` 键 `mcpServers.<n>`；codex→`config.toml` 段 `[mcp_servers.<n>]`（行级保真编辑）。
+- MCP 目标：claude→`~/.claude.json` 键 `mcpServers.<n>`（sjson SetBytes/DeleteBytes 原地编辑，绝不 unmarshal 大文件）；opencode→`opencode.json` 键 `mcp.<n>`（同上）；pi→`<agentDir>/mcp.json` 键 `mcpServers.<n>`；codex→`config.toml` 段 `[mcp_servers.<n>]`（行级保真编辑）。
 - claude.json 与 opencode.json 写前 `.bak-sharedext-<unixts>` 备份，按时间戳保留最近 3 份。
 
 ## 三、设计取舍（关键决策记录）
@@ -129,5 +126,5 @@ $ golangci-lint run ./internal/sharedext/
 ## 七、遗留 / 风险
 
 - 无未完成项。已知边界（设计内）：TOML 段内多行数组的续行若恰好形如 `[x]`（嵌套数组元素跨行），理论上会被误判为段边界（wslsupply 同款理论缺陷，MCP def 场景实际不会出现：我方序列化只产单行字符串数组）；极端罕见，未做启发式消歧。
-- pi 与 omp 的 agentDir 同读 `$PI_CODING_AGENT_DIR`（忠实复刻两个源包的现状，两包语义即如此）；若上游未来分家，本包 engineBase 需同步。
+- 若上游未来分家，本包 engineBase 需同步。
 - 报告回滚方式：删除 `internal/sharedext/` 目录与本报告文件即可，无其他包引用本包（P1 零接线）。

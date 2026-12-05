@@ -1,10 +1,7 @@
 package launcher
 
-// WSL 侧 omp/opencode agent 配置写入（Bug B 修复主路径的存续部分）。
 //
 // 问题：CodeBox 是 Windows 进程，历史上把 models.yml 写到 Windows 侧
-// ~/.omp/agent；WSL 终端模式下 omp 在 distro 内运行，读的是 WSL 侧
-// $HOME/.omp/agent——两个文件系统，配置从未到达 CLI，--provider
 // amagi-<name> 命中 WSL 内旧配置 → 401。（pi 的同族写入已随 1.3.126
 // 「WSL 内 pi 共享 Windows agent 根」退役——pi 在 WSL 内直接读 Windows 侧
 // ~/.pi/agent，不再向 distro 分发 models.json。）
@@ -12,16 +9,14 @@ package launcher
 // 修复：WSL 模式启动时把合并后的配置写到 WSL 侧 agent root：
 //
 //	distro 默认用户 $HOME（platform.WSLUserHome，wsl.exe -- sh -lc 探测+缓存）
-//	  └─ .pi/agent/models.json（JSON，pi）/ .omp/agent/models.yml（YAML，omp）
 //
 // 写入方式选型（UNC 直写而非 wsl.exe 内联 base64）：
-//   - 复用 WritePiAgentConfig / WriteOmpAgentConfig 的既有原子写范式
+//   - 复用 WritePiAgentConfig 的既有原子写范式
 //     （MkdirAll -> Marshal -> tmp -> Rename），内容与 Windows 侧产物逐字节
 //     一致（同一代码路径序列化）；
 //   - 不受 CreateProcess ~32K 命令行长度限制（多 provider/多模型 preset 的
 //     配置经 base64 膨胀 4/3 后可能超限）；
 //   - merge 读回直接读 UNC 路径上的现有文件，与非 WSL 路径同一条
-//     MergePiAgentConfig/MergeOmpModelsConfig 代码路径。
 //   权限补偿：Windows os.Chmod 经 9P 不改 POSIX mode 位（本机实证落盘
 //   0755/0644），写后经 platform.WSLChmod 在 distro 内 chmod 700 目录 /
 //   chmod 600 文件，维持 P1-7 的 0600/0700 收紧契约；失败即整体视为写入
@@ -48,7 +43,6 @@ import (
 	"sync"
 
 	"amagi-codebox/internal/platform"
-	"gopkg.in/yaml.v3"
 )
 
 // WSL 探测接缝：生产实现指向 platform 包，单测可在 launcher 包内替换
@@ -81,7 +75,6 @@ type WSLAgentTarget struct {
 }
 
 // resolveWSLAgentTarget 解析 distro 内 <home>/<relAgentDir> 的落点。
-// relAgentDir 取 ".pi/agent"（pi）或 ".omp/agent"（omp）。任一探测失败
 // （无 distro / home 不可解析 / UNC share 不可达）返回错误，调用方回退
 // 既有 Windows 侧行为。
 func resolveWSLAgentTarget(distro string, relAgentDir string) (WSLAgentTarget, error) {
@@ -229,7 +222,7 @@ func writeWSLAgentFileStagedContext(ctx context.Context, target WSLAgentTarget, 
 }
 
 // writeWSLAgentFileStaged（旧无 ctx 入口）以 Background 包装 ctx 核心，供
-// pi/omp/opencode 既有 API 复用同一提交原语。
+// pi/opencode 既有 API 复用同一提交原语。
 func writeWSLAgentFileStaged(target WSLAgentTarget, fileName string, content []byte) error {
 	return writeWSLAgentFileStagedContext(context.Background(), target, fileName, content)
 }
@@ -260,30 +253,9 @@ func wslRetighten600Context(ctx context.Context, distro, linuxFile string) error
 }
 
 // wslRetighten600（旧无 ctx 入口）以 Background 包装 ctx 核心，供
-// pi/omp/opencode 零写入路径复用。
+// pi/opencode 零写入路径复用。
 func wslRetighten600(distro, linuxFile string) error {
 	return wslRetighten600Context(context.Background(), distro, linuxFile)
-}
-
-// WriteWSLOmpAgentConfig 把 omp models.yml 合并写入 WSL 侧 agent root
-// （.omp/agent，YAML 序列化与合并沿用 omp_config.go；提交走 SA-06 staging
-// 原语——pi 版已随「WSL 内 pi 共享 Windows agent 根」退役，1.3.126）。
-func WriteWSLOmpAgentConfig(distro string, cfg map[string]any) (string, error) {
-	target, err := resolveWSLAgentTarget(distro, ".omp/agent")
-	if err != nil {
-		return "", err
-	}
-	wslAgentConfigMu.Lock()
-	defer wslAgentConfigMu.Unlock()
-	merged := MergeOmpModelsConfig(cfg, target.UNCDir)
-	content, mErr := yaml.Marshal(merged)
-	if mErr != nil {
-		return "", fmt.Errorf("marshal omp models.yml: %w", mErr)
-	}
-	if err := writeWSLAgentFileStaged(target, "models.yml", content); err != nil {
-		return "", err
-	}
-	return target.LinuxDir, nil
 }
 
 // isWindowsDrivePath 报告 s 是否为 Windows 盘符绝对路径（C:\... 或 C:/...）。
@@ -368,7 +340,7 @@ const openCodeWSLConfigFile = "amagi-codebox.json"
 // （供 OPENCODE_CONFIG 指向；调用方负责把该键值注入启动 env 使其进入
 // WSLENV 转发清单）。
 //
-// 与 pi/omp 写入的两点差异：
+// 与 pi 写入的两点差异：
 //   - 无 merge：目标文件是 CodeBox 命名空间私有的，每次启动整体覆盖即所需
 //     终态；用户全局配置由 opencode 以独立配置层自行合并（OPENCODE_CONFIG
 //     是附加层而非顶替层，实测 v1.17.18），不需要我们做读改写。

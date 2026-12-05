@@ -318,9 +318,6 @@ func TestImport_NoDistributionByDefault(t *testing.T) {
 			continue
 		}
 		for id, cell := range eo.Engines {
-			if id == engineIDOMP {
-				continue
-			}
 			if cell.Status != EngineNotDistributed || cell.Selected {
 				t.Fatalf("导入默认无分发: %s=%+v", id, cell)
 			}

@@ -28,7 +28,7 @@ func goldenTable() []spec.Command {
 			Summary: "实时探测环境（全部或指定工具）。",
 			Risk:    spec.RiskRead,
 			Params: []spec.Param{
-				{Name: "tool", Type: spec.TypeString, Positional: true, Enum: []string{"claudecode", "opencode", "codex", "pi", "omp"}, Desc: "只探测该工具；缺省全部"},
+				{Name: "tool", Type: spec.TypeString, Positional: true, Enum: []string{"claudecode", "opencode", "codex", "pi"}, Desc: "只探测该工具；缺省全部"},
 			},
 			Examples: []string{"codebox-agent env check claudecode"},
 		},
@@ -38,7 +38,7 @@ func goldenTable() []spec.Command {
 			Risk:    spec.RiskRead,
 			Params: []spec.Param{
 				{Name: "name", Type: spec.TypeString, Required: true, Positional: true, Desc: "提供商名称"},
-				{Name: "type", Type: spec.TypeString, Enum: []string{"claudecode", "opencode", "codex", "pi", "omp"}, Desc: "按应用类型消歧"},
+				{Name: "type", Type: spec.TypeString, Enum: []string{"claudecode", "opencode", "codex", "pi"}, Desc: "按应用类型消歧"},
 			},
 		},
 		{
@@ -67,7 +67,7 @@ func goldenTable() []spec.Command {
 			Risk:    spec.RiskExec,
 			Confirm: "LAUNCH",
 			Params: []spec.Param{
-				{Name: "appType", Type: spec.TypeString, Required: true, Enum: []string{"claudecode", "opencode", "codex", "pi", "omp"}, Desc: "目标 CLI"},
+				{Name: "appType", Type: spec.TypeString, Required: true, Enum: []string{"claudecode", "opencode", "codex", "pi"}, Desc: "目标 CLI"},
 				{Name: "provider", Type: spec.TypeString, Required: true, Desc: "提供商名称"},
 				{Name: "model", Type: spec.TypeString, Desc: "模型覆盖"},
 				{Name: "workDir", Type: spec.TypeString, Desc: "工作目录"},
@@ -133,7 +133,7 @@ func goldenTable() []spec.Command {
 			Risk:    spec.RiskExec,
 			Confirm: "INSTALL",
 			Params: []spec.Param{
-				{Name: "app", Type: spec.TypeString, Required: true, Positional: true, Enum: []string{"claudecode", "codex", "opencode", "pi", "omp"}, Desc: "插件引擎"},
+				{Name: "app", Type: spec.TypeString, Required: true, Positional: true, Enum: []string{"claudecode", "codex", "opencode", "pi"}, Desc: "插件引擎"},
 				{Name: "name", Type: spec.TypeString, Required: true, Positional: true, Desc: "插件名"},
 			},
 		},

@@ -6,7 +6,7 @@ import (
 	"amagi-codebox/internal/config"
 )
 
-// handleGetLaunchMeta 的 Pi section 预设合并（buildPiOmpLaunchPresetOptions）：
+// handleGetLaunchMeta 的 Pi section 预设合并（buildPiLaunchPresetOptions）：
 // openai 公共桶全量在前，anthropic 桶中 HarnessSync 标记预设附加在后；
 // unmarked anthropic 预设不进入；撞 key 时 openai 先注册胜出。
 // 直接以真实 ConfigService 驱动 helper，不搭建 Server/handler 重基建。
@@ -28,7 +28,7 @@ func presetOptionKeys(options []launchPresetOption) map[string]launchPresetOptio
 	return byKey
 }
 
-func TestBuildPiOmpLaunchPresetOptionsMergesMarkedAnthropicPresets(t *testing.T) {
+func TestBuildPiLaunchPresetOptionsMergesMarkedAnthropicPresets(t *testing.T) {
 	svc := newLaunchMetaConfigService(t)
 
 	if err := svc.SaveTerminalPreset("openai", "openai-prov/native", config.TerminalPreset{
@@ -47,7 +47,7 @@ func TestBuildPiOmpLaunchPresetOptionsMergesMarkedAnthropicPresets(t *testing.T)
 		t.Fatal(err)
 	}
 
-	options := buildPiOmpLaunchPresetOptions(svc)
+	options := buildPiLaunchPresetOptions(svc)
 	byKey := presetOptionKeys(options)
 	if _, ok := byKey["openai-prov/native"]; !ok {
 		t.Errorf("openai bucket preset missing: %v", options)
@@ -65,7 +65,7 @@ func TestBuildPiOmpLaunchPresetOptionsMergesMarkedAnthropicPresets(t *testing.T)
 	}
 }
 
-func TestBuildPiOmpLaunchPresetOptionsOpenAIBucketWinsOnKeyCollision(t *testing.T) {
+func TestBuildPiLaunchPresetOptionsOpenAIBucketWinsOnKeyCollision(t *testing.T) {
 	svc := newLaunchMetaConfigService(t)
 
 	if err := svc.SaveTerminalPreset("openai", "glm/dual", config.TerminalPreset{
@@ -79,7 +79,7 @@ func TestBuildPiOmpLaunchPresetOptionsOpenAIBucketWinsOnKeyCollision(t *testing.
 		t.Fatal(err)
 	}
 
-	options := buildPiOmpLaunchPresetOptions(svc)
+	options := buildPiLaunchPresetOptions(svc)
 	if len(options) != 1 {
 		t.Fatalf("collision must dedupe to one entry, got %v", options)
 	}
@@ -88,8 +88,8 @@ func TestBuildPiOmpLaunchPresetOptionsOpenAIBucketWinsOnKeyCollision(t *testing.
 	}
 }
 
-func TestBuildPiOmpLaunchPresetOptionsNilService(t *testing.T) {
-	if options := buildPiOmpLaunchPresetOptions(nil); len(options) != 0 {
+func TestBuildPiLaunchPresetOptionsNilService(t *testing.T) {
+	if options := buildPiLaunchPresetOptions(nil); len(options) != 0 {
 		t.Fatalf("nil config service must yield empty options, got %v", options)
 	}
 }

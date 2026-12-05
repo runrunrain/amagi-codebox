@@ -72,7 +72,7 @@ func TestPiLaunchEnvReplacesStaleValuesAndWSLFlags(t *testing.T) {
 	if !slices.Equal(native, wantNative) {
 		t.Fatalf("native env = %v, want %v", native, wantNative)
 	}
-	for _, cli := range []string{"claudecode", "codex", "opencode", "omp", ""} {
+	for _, cli := range []string{"claudecode", "codex", "opencode", "agy", ""} {
 		for _, got := range [][]string{
 			EmbeddedPiLaunchEnv(ResolvedLaunchSpec{AppType: cli, BootstrapMode: BootstrapWSL}, env),
 			ExternalPiLaunchEnv(cli, env),

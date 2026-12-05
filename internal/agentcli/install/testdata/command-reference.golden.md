@@ -53,7 +53,7 @@ codebox-agent env check [tool]
 
 | 参数 | 形态 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
-| `tool` | 位置 | `string` | 否 | 只探测该工具；缺省全部；可选值：claudecode / opencode / codex / pi / omp |
+| `tool` | 位置 | `string` | 否 | 只探测该工具；缺省全部；可选值：claudecode / opencode / codex / pi |
 
 风险：`read`（只读）。
 
@@ -78,7 +78,7 @@ codebox-agent provider get <name> [--type <type>]
 | 参数 | 形态 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | `name` | 位置 | `string` | 是 | 提供商名称 |
-| `--type` | 旗标 | `string` | 否 | 按应用类型消歧；可选值：claudecode / opencode / codex / pi / omp |
+| `--type` | 旗标 | `string` | 否 | 按应用类型消歧；可选值：claudecode / opencode / codex / pi |
 
 风险：`read`（只读）。
 
@@ -139,7 +139,7 @@ codebox-agent session launch --app-type <appType> --provider <provider> [--model
 
 | 参数 | 形态 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
-| `--app-type` | 旗标 | `string` | 是 | 目标 CLI；可选值：claudecode / opencode / codex / pi / omp |
+| `--app-type` | 旗标 | `string` | 是 | 目标 CLI；可选值：claudecode / opencode / codex / pi |
 | `--provider` | 旗标 | `string` | 是 | 提供商名称 |
 | `--model` | 旗标 | `string` | 否 | 模型覆盖 |
 | `--work-dir` | 旗标 | `string` | 否 | 工作目录 |
@@ -242,7 +242,7 @@ codebox-agent plugin install <app> <name>
 
 | 参数 | 形态 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
-| `app` | 位置 | `string` | 是 | 插件引擎；可选值：claudecode / codex / opencode / pi / omp |
+| `app` | 位置 | `string` | 是 | 插件引擎；可选值：claudecode / codex / opencode / pi |
 | `name` | 位置 | `string` | 是 | 插件名 |
 
 风险：`exec`（启动进程/写入会话/安装软件）；确认值 `INSTALL`——执行需 `--yes`。

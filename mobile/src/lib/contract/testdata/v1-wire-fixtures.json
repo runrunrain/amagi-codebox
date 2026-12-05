@@ -94,7 +94,7 @@
       "opencode",
       "codex",
       "pi",
-      "omp"
+      "agy"
     ],
     "sessionStates": [
       "running",
@@ -169,7 +169,7 @@
             "available": true
           },
           {
-            "cliType": "omp",
+            "cliType": "agy",
             "available": false
           }
         ]
@@ -196,7 +196,7 @@
           "available": true
         },
         {
-          "cliType": "omp",
+          "cliType": "agy",
           "available": false
         }
       ]

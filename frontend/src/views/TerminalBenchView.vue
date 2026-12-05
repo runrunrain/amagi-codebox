@@ -15,7 +15,7 @@ const modes = {
   oracle: 'Oracle 参考解',
   pi: '原生 pi',
   amagi: 'amagi-pi',
-  compare: 'pi 与 Amagi 对照',
+  compare: '多 Harness 对照',
 }
 const states: Record<string, string> = {
   starting: '准备中',
@@ -24,17 +24,22 @@ const states: Record<string, string> = {
   stopped: '已停止',
   completed: '已结束',
   failed: '运行异常',
+  partial: '部分试跑异常',
   interrupted: '已中断',
 }
 const info = ref<bench.Overview>(),
   run = ref<bench.Detail>()
-const presets = ref<Awaited<ReturnType<typeof getMergedTerminalPresets>>>([])
+const presets = ref<{ key: string; label: string; model: string }[]>([])
 const mode = ref<bench.Mode>('oracle'),
   tasks = ref<string[]>(['fix-git']),
   preset = ref('')
 const attempts = ref(1),
   parallel = ref(1)
-const needsAmagi = computed(() => mode.value === 'amagi' || mode.value === 'compare')
+const harnessNames: Record<string, string> = { pi: '原生 pi', amagi: 'amagi-pi', 'claude-code': 'Claude Code', codex: 'Codex', opencode: 'OpenCode', 'antigravity-cli': 'agy' }
+const selectedAgents = ref(['pi', 'amagi'])
+const agentPresets = ref<Record<string, string>>({})
+const comparedAgents = computed(() => run.value?.plan.agents || ['pi', 'amagi'])
+const needsAmagi = computed(() => mode.value === 'amagi' || (mode.value === 'compare' && selectedAgents.value.includes('amagi')))
 const sourceKey = 'codebox.terminalBench.amagiDirectory'
 const chosenSource = ref(localStorage.getItem(sourceKey) || '')
 const source = computed(() => chosenSource.value || info.value?.amagi?.source || '')
@@ -55,7 +60,7 @@ function selectDataset(revision: string) {
 }
 const count = computed(
   () =>
-    tasks.value.length * attempts.value * (mode.value === 'compare' ? 2 : 1),
+    tasks.value.length * attempts.value * (mode.value === 'compare' ? selectedAgents.value.length : 1),
 )
 const active = computed(() =>
   ['starting', 'running', 'stopping'].includes(run.value?.state.status || ''),
@@ -86,15 +91,14 @@ const comparison = computed(() => {
     const t = index.get([task, attempt, agent].join('/'))
     return (
       t?.error ||
-      (t?.reward?.reward != null ? String(t.reward.reward) : t?.phase || '等待')
+      (t?.reward?.reward != null ? String(t.reward.reward) : active.value ? (t?.phase || '等待') : (t ? '无评分' : '无试跑记录'))
     )
   }
   return r.plan.tasks.flatMap((task) =>
     Array.from({ length: r.plan.attempts }, (_, i) => ({
       task,
       attempt: i + 1,
-      pi: cell(task, i + 1, 'pi'),
-      amagi: cell(task, i + 1, 'amagi'),
+      scores: comparedAgents.value.map(agent => cell(task, i + 1, agent)),
     })),
   )
 })
@@ -142,11 +146,10 @@ async function refresh(n: number) {
         getMergedTerminalPresets('openai'),
         getMergedTerminalPresets('anthropic'),
       ])
-      const items = [...(shared || [])]
-      for (const entry of anthropic || []) {
-        if (entry.harness_sync && !items.some((p) => p.key === entry.key))
-          items.push(entry)
-      }
+      const items = [
+        ...(shared || []).map(p => ({ ...p, key: 'openai::' + p.key, label: p.label + '（OpenAI）' })),
+        ...(anthropic || []).map(p => ({ ...p, key: 'anthropic::' + p.key, label: p.label + '（Anthropic）' })),
+      ]
       if (!current(n)) return
       info.value = value
       presets.value = items || []
@@ -182,7 +185,7 @@ onUnmounted(() => {
   clearTimeout(timer)
 })
 watch(
-  [mode, tasks, preset, attempts, parallel, source, commit],
+  [mode, selectedAgents, agentPresets, tasks, preset, attempts, parallel, source, commit],
   () => {
     requestId.value = ''
   },
@@ -192,6 +195,8 @@ async function launch(original?: bench.Plan) {
   await action('启动中', async () => {
     const plan = original || {
       mode: mode.value,
+      agentPresets: mode.value === 'compare' ? Object.fromEntries(selectedAgents.value.filter(a => agentPresets.value[a]).map(a => [a, agentPresets.value[a]])) : undefined,
+      agents: mode.value === 'compare' ? selectedAgents.value : undefined,
       revision: catalog.value!.revision,
       tasks: tasks.value,
       attempts: attempts.value,
@@ -353,6 +358,21 @@ async function install() {
                 max="8"
             /></label>
           </div>
+          <fieldset v-if="mode === 'compare'">
+            <legend>对照 Harness（至少选择两个）</legend>
+            <div class="checks">
+              <label v-for="(label, key) in harnessNames" :key="key"><input type="checkbox" v-model="selectedAgents" :value="key" />{{ label }}</label>
+            </div>
+            <div class="grid">
+              <label v-for="agent in selectedAgents" :key="agent">
+                {{ harnessNames[agent] }} 模型预设
+                <select v-model="agentPresets[agent]">
+                  <option :value="undefined">沿用共用预设</option>
+                  <option v-for="p in presets" :key="p.key" :value="p.key">{{ p.label }} · {{ p.model }}</option>
+                </select>
+              </label>
+            </div>
+          </fieldset>
           <div v-if="needsAmagi">
             <p v-if="chosenSource">待测 amagi-pi · {{ chosenSource }} · 启动时读取当前 Git 版本</p>
             <p v-else-if="info.amagi" :title="info.amagi.source">
@@ -372,6 +392,7 @@ async function install() {
                 !!busy ||
                 !info.installed ||
                 !count ||
+                (mode === 'compare' && selectedAgents.length < 2) ||
                 (mode !== 'oracle' && !preset) ||
                 (needsAmagi && !source)
               "
@@ -448,37 +469,35 @@ async function install() {
               <tr>
                 <th>任务</th>
                 <th>轮次</th>
-                <th>原生 pi</th>
-                <th>amagi-pi</th>
+                <th v-for="agent in comparedAgents" :key="agent">{{ harnessNames[agent] || agent }}<small v-if="run.plan.connections?.[agent]"> · {{ run.plan.connections[agent].model }}</small></th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="pair in comparison" :key="pair.task + pair.attempt">
                 <td>{{ pair.task }}</td>
                 <td>{{ pair.attempt }}</td>
-                <td>{{ pair.pi }}</td>
-                <td>{{ pair.amagi }}</td>
+                <td v-for="(score, index) in pair.scores" :key="comparedAgents[index]">{{ score }}</td>
               </tr>
             </tbody>
           </table>
         </section>
         <section>
           <h2>试跑明细</h2>
-          <p v-if="!ordered.length">等待 Harbor 创建试跑记录</p>
+          <p v-if="!ordered.length">{{ active ? '等待 Harbor 创建试跑记录' : '本次运行未生成试跑记录' }}</p>
           <details v-for="t in ordered" :key="t.artifact">
             <summary>
               <strong>{{ t.task }}</strong
               ><span>{{ t.agent }} · 第 {{ t.attempt }} 次</span
               ><span>{{ t.phase }}</span
-              ><b>{{ t.reward?.reward ?? '待判分' }}</b>
+              ><b>{{ t.reward?.reward ?? (t.error || !active ? '无评分' : '待判分') }}</b>
             </summary>
             <p>
-              {{ t.error || '' }} {{ t.started ? fmt(t.started) : '' }}
+              {{ t.error || '' }} {{ t.diagnostic || '' }} {{ t.started ? fmt(t.started) : '' }}
               {{ t.finished ? ' → ' + fmt(t.finished) : '' }}
             </p>
             <p>
               本次记录费用 {{ t.cost == null ? '未提供' : '$' + t.cost }} ·
-              轨迹{{ t.trajectory ? '已生成' : '待生成' }}
+              轨迹{{ t.trajectory ? '已生成' : (t.finished || !active ? '无记录' : '待生成') }}
             </p>
             <p>
               输入 {{ t.input ?? '—' }} tokens · 输出
@@ -509,11 +528,11 @@ async function install() {
           <div v-for="j in run.jobs" :key="j.agent + j.attempt">
             <b>{{ j.agent }} · 第 {{ j.attempt }} 次</b>
             <p v-for="(s, k) in j.stats.evals" :key="k">
-              {{ s.metrics }} · 记录费用
+              {{ s.metrics?.length ? s.metrics : '无评分指标' }} · 记录费用
               {{ j.stats.cost_usd == null ? '未提供' : '$' + j.stats.cost_usd }}
             </p>
           </div>
-          <p v-if="run.plan.mode === 'amagi' || run.plan.mode === 'compare'">
+          <p v-if="run.plan.mode === 'amagi' || (run.plan.mode === 'compare' && comparedAgents.includes('amagi'))">
             Amagi 用量按 Harbor 已记录部分展示，子进程用量可能未计入。
           </p>
         </section>
@@ -526,7 +545,7 @@ async function install() {
         </section>
         <section>
           <h2>最近输出</h2>
-          <pre>{{ run.log || '等待运行输出' }}</pre>
+          <pre>{{ run.log || (active ? '等待运行输出' : '本次运行无日志输出') }}</pre>
           <code>{{ run.directory }}</code>
         </section>
       </template>

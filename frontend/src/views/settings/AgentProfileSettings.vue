@@ -2,7 +2,7 @@
   Agent 配置档（设置 > Agent 配置档）
   保存多份 CLI 模型配置（家/公司两套）并一键切换。
   数据契约：wailsjs/go/agentprofile/Service（见 src/api/agentProfile.ts）。
-  live 文件：pi 侧 ~/.pi/agent/amagi.json（JSON），omp 侧 ~/.omp/agent/config.yml（YAML）。
+  live 文件：pi 侧 ~/.pi/agent/amagi.json（JSON）。
 -->
 <template>
   <div class="ap-settings">
@@ -12,7 +12,6 @@
         <div class="ap-block-title">管理的 live 配置文件</div>
         <p class="ap-block-desc">
           pi 侧：<code class="ap-path">~/.pi/agent/amagi.json</code>（JSON）<br>
-          omp 侧：<code class="ap-path">~/.omp/agent/config.yml</code>（YAML，留空表示不管理该侧）
         </p>
         <p class="ap-block-desc">应用配置档会覆盖以上文件；覆盖前已有的 live 文件会自动备份为 <code class="ap-path">.bak-时间戳</code>。</p>
       </div>
@@ -104,17 +103,6 @@
             :disabled="busy"
           />
         </label>
-        <label class="ap-field">
-          <span class="ap-field-label">omp 内容（YAML，~/.omp/agent/config.yml 全文；可留空表示不管理该侧）</span>
-          <textarea
-            v-model="editorOmp"
-            class="ap-textarea"
-            rows="8"
-            spellcheck="false"
-            placeholder="modelRoles: ..."
-            :disabled="busy"
-          />
-        </label>
         <p v-if="editorError" class="ap-error" role="alert">{{ editorError }}</p>
       </div>
       <template #footer>
@@ -141,7 +129,7 @@
     <ConfirmDialog
       v-model:open="applyConfirmOpen"
       title="应用配置档"
-      :message="`将把「${pendingName}」应用到 live 配置：覆盖 ~/.pi/agent/amagi.json 与 ~/.omp/agent/config.yml（已有的 live 文件会自动备份为 .bak）。确定切换吗？`"
+      :message="`将把「${pendingName}」应用到 live 配置：覆盖 ~/.pi/agent/amagi.json（已有的 live 文件会自动备份为 .bak）。确定切换吗？`"
       confirm-text="应用"
       danger
       @confirm="doApply"
@@ -197,7 +185,6 @@ const editorOpen = ref(false);
 const editorExisting = ref(false);
 const editorName = ref('');
 const editorPi = ref('');
-const editorOmp = ref('');
 const editorError = ref('');
 
 const profileNames = computed(() => Object.keys(store.value.profiles).sort((a, b) => a.localeCompare(b)));
@@ -304,14 +291,12 @@ async function openEditor(name: string) {
   editorExisting.value = !!name;
   editorName.value = name;
   editorPi.value = '';
-  editorOmp.value = '';
   editorOpen.value = true;
   if (name) {
     busy.value = true;
     try {
       const p = await getAgentProfile(name);
       editorPi.value = p.pi;
-      editorOmp.value = p.omp;
     } catch (err) {
       editorError.value = `读取配置档失败：${errMsg(err)}`;
     } finally {
@@ -325,7 +310,7 @@ function closeEditor() {
   editorOpen.value = false;
 }
 
-/** 保存编辑结果：前端先对 pi 侧做 JSON 初校（omp 为 YAML 不校验），最终以后端报错为准。 */
+/** 保存编辑结果：前端先对 pi 侧做 JSON 初校，最终以后端报错为准。 */
 async function onSaveEditor() {
   const name = editorName.value.trim();
   if (!name) return;
@@ -340,7 +325,7 @@ async function onSaveEditor() {
   }
   busy.value = true;
   try {
-    await saveAgentProfile(name, editorPi.value, editorOmp.value);
+    await saveAgentProfile(name, editorPi.value);
     editorOpen.value = false;
     clearFeedback();
     actionSuccess.value = `已保存配置档「${name}」`;

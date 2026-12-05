@@ -19,7 +19,6 @@ Wails 把每个绑定对象挂到 `window.go.<包名>.<结构体名>` 命名空�
 | CodexPlugins | `codexplugin.Service` | `internal/codexplugin` |
 | OpenCodePlugins | `opencodeplugin.Service` | `internal/opencodeplugin` |
 | PiPlugins | `piplugin.Service` | `internal/piplugin` |
-| OmpPlugins | `ompplugin.Service` | `internal/ompplugin` |
 | PiConfig | `piconfig.Service` | `internal/piconfig` |
 | AgentProfiles | `agentprofile.Service` | `internal/agentprofile` |
 | Usage | `usage.Service` | `internal/usage` |
@@ -32,7 +31,7 @@ Wails 把每个绑定对象挂到 `window.go.<包名>.<结构体名>` 命名空�
 以下 7 个服务结构体**被有意排除在 `buildWailsBindList()`（`bind_list.go`）之外**（由 `bind_manifest_test.go` 的 T-24 断言守护）：
 
 - `pty.Service`：终端写入/调整尺寸只能走 `App.PtyWrite` / `App.PtyWriteLarge` / `App.PtyResize` 门面；门面在 control-runtime 未就绪时 fail-closed（M-005）。
-- `secrets.SecretsService` / `envcheck.Service` / `logging.Service` / `updater.Service` / `opencodeconfig.Service` / `ompconfig.Service`：已从 Bind 列表移除，仅保留为内部服务，前端通过 `App` 上的窄门面方法访问（`secrets.SecretsService.GetAllProviders` 仅保留给 `agentcli` 调用方内部使用）。
+- `secrets.SecretsService` / `envcheck.Service` / `logging.Service` / `updater.Service` / `opencodeconfig.Service`：已从 Bind 列表移除，仅保留为内部服务，前端通过 `App` 上的窄门面方法访问（`secrets.SecretsService.GetAllProviders` 仅保留给 `agentcli` 调用方内部使用）。
 
 另有 `sharedskills.Service`（公共技能，`internal/sharedskills`）、`sharedmcp.Service`（共用 MCP，`internal/sharedmcp`）与 `sharedmarket.Service`（共用插件市场，`internal/sharedmarket`）同样不进 Bind 列表，前端经 `App` 门面访问（见下文「公共技能」「共用 MCP」与「共用插件市场」节）。
 
@@ -53,7 +52,6 @@ Wails 把每个绑定对象挂到 `window.go.<包名>.<结构体名>` 命名空�
 - [CodexPlugins（Codex 插件）](#codexpluginscodex-插件)
 - [OpenCodePlugins（OpenCode 插件）](#opencodepluginsopencode-插件)
 - [PiPlugins（Pi 扩展包）](#pipluginspi-扩展包)
-- [OmpPlugins（omp 插件）](#omppluginsomp-插件)
 - [PiConfig（Pi 配置文件）](#piconfigpi-配置文件)
 - [AgentProfiles（Agent 配置档）](#agentprofilesagent-配置档)
 - [Usage（用量统计）](#usage用量统计)
@@ -90,12 +88,12 @@ Wails 把每个绑定对象挂到 `window.go.<包名>.<结构体名>` 命名空�
 
 ### 环境检测与安装（App 窄门面，委托 `envcheck.Service`）
 
-- `RunEnvCheck() (*envcheck.OverallStatus, error)` — 全量检测五种 CLI（`claude_code`/`opencode`/`codex`/`pi`/`omp`）。
-- `CheckTool(tool string) (*envcheck.CheckStatus, error)` — 检测单个工具（`claude_code`/`opencode`/`codex`/`pi`/`omp`）。
+- `RunEnvCheck() (*envcheck.OverallStatus, error)` — 全量检测五种 CLI（`claude_code`/`opencode`/`codex`/`pi`/`agy`）。
+- `CheckTool(tool string) (*envcheck.CheckStatus, error)` — 检测单个工具（`claude_code`/`opencode`/`codex`/`pi`/`agy`）。
 - `InstallTool(tool string)` / `UpdateTool(tool string)` → `(*envcheck.InstallResult, error)` — 同步安装/更新。
 - `StartInstallToolAsync(tool string)` / `StartUpdateToolAsync(tool string)` → `(*envcheck.OperationState, error)` — 异步安装/更新，后台 goroutine 执行，立即返回操作状态。
 - `GetEnvCheckSnapshot() *envcheck.EnvCheckSnapshot` — 检测快照（含 `status` 与当前异步操作 `operation`，供远程 API 与前端轮询）。
-- `RunEnvFixAction(action, tool, extraPath string) (*envcheck.FixActionResult, error)` — 执行白名单修复动作（fix_path/install_tool/install_node/retry/fix_claude_config/install_wsl_search_tools/uninstall_tool 等，见 `internal/envcheck/fix_dispatcher.go`）。`uninstall_tool` 仅用于 opencode/codex/pi/omp，`Success=true` 表示已受理；真实结果须读取快照中的 `operation.kind=uninstall` 终态。restart_app/manual_command 属前端提示，不是后台执行动作。
+- `RunEnvFixAction(action, tool, extraPath string) (*envcheck.FixActionResult, error)` — 执行白名单修复动作（fix_path/install_tool/install_node/retry/fix_claude_config/install_wsl_search_tools/uninstall_tool 等，见 `internal/envcheck/fix_dispatcher.go`）。`uninstall_tool` 仅用于 opencode/codex/pi，`Success=true` 表示已受理；真实结果须读取快照中的 `operation.kind=uninstall` 终态。restart_app/manual_command 属前端提示，不是后台执行动作。
 - `InstallClaudeWithMethod(method string)` / `StartInstallClaudeWithMethodAsync(method string)` — 按方式安装 Claude Code：`npm`（npm 全局）或 `native`（npm 全局后接 `claude install`）；后者为异步版本。
 - `CleanClaudeInstall(method string) (*envcheck.InstallResult, error)` — 清理指定安装方式（`npm`/`native`）的 Claude Code 残留。
 - `UninstallClaudeCode(method string) (*envcheck.InstallResult, error)` — 卸载已有安装；method 为空时从缓存状态自动识别安装方式。
@@ -137,7 +135,7 @@ Wails 把每个绑定对象挂到 `window.go.<包名>.<结构体名>` 命名空�
 
 ### 共用 MCP（`app_sharedmcp.go`）
 
-管理 `~/.agents/.mcp.json`（顶层 `mcpServers.<name>`）里的共用 MCP 服务器登记，并分发 / 还原到四个引擎的真实 MCP 配置——Claude `~/.claude.json` 顶层 `mcpServers`；Codex `~/.codex/config.toml`（`CODEX_HOME` 优先）的 `[mcp_servers.<name>]` 段；OpenCode `~/.config/opencode/opencode.json` 顶层 `mcp`（V2 `mcp.servers` 形态检测）；Pi `$PI_CODING_AGENT_DIR`（否则 `~/.pi/agent`）下 `mcp.json` 顶层 `mcpServers`。OMP 无 MCP 配置面，恒为 excluded 只读行。机制本体在 `internal/sharedmcp`，不进 Bind 列表；勾选与写入跟踪存应用配置目录 `shared-mcp-state.json`（选择状态不写 `~/.agents`）。视图类型 `SharedMcpOverview` 内嵌 `sharedmcp.Overview`：`entries[]`（entry + `nameDistributable` + 每引擎一格 status/selected/reason）、`registryExists` / `registryPath` 与 `enginesMeta[]`（id/name/support/targetPath/managedCount，含 omp excluded 行）。
+管理 `~/.agents/.mcp.json`（顶层 `mcpServers.<name>`）里的共用 MCP 服务器登记，并分发 / 还原到四个引擎的真实 MCP 配置——Claude `~/.claude.json` 顶层 `mcpServers`；Codex `~/.codex/config.toml`（`CODEX_HOME` 优先）的 `[mcp_servers.<name>]` 段；OpenCode `~/.config/opencode/opencode.json` 顶层 `mcp`（V2 `mcp.servers` 形态检测）；Pi `$PI_CODING_AGENT_DIR`（否则 `~/.pi/agent`）下 `mcp.json` 顶层 `mcpServers`。机制本体在 `internal/sharedmcp`，不进 Bind 列表；勾选与写入跟踪存应用配置目录 `shared-mcp-state.json`（选择状态不写 `~/.agents`）。视图类型 `SharedMcpOverview` 内嵌 `sharedmcp.Overview`：`entries[]`（entry + `nameDistributable` + 每引擎一格 status/selected/reason）、`registryExists` / `registryPath` 与 `enginesMeta[]`（id/name/support/targetPath/managedCount）。
 
 - `ListSharedMcp() (*SharedMcpOverview, error)` — 全量状态视图：登记条目 × 各引擎的分发矩阵（distributed / drift / not-distributed / conflict / unsupported / excluded，逐格实测目标文件）与引擎元数据；服务层无缓存，同时清理状态库中登记外的孤儿条目。
 - `RefreshSharedMcp() (*SharedMcpOverview, error)` — 显式刷新；服务层无缓存，语义等同 `ListSharedMcp`。
@@ -219,12 +217,12 @@ legacy 配置面（过渡方案）：
 
 ### 会话启动与管理
 
-五种 AppType（`internal/session/types.go`）：`claudecode` / `opencode` / `codex` / `pi` / `omp`。启动模式 `terminal`（独立终端窗口）或 `embedded`（内嵌 ConPTY/PTY + xterm.js）。
+五种 AppType（`internal/session/types.go`）：`claudecode` / `opencode` / `codex` / `pi` / `agy`。启动模式 `terminal`（独立终端窗口）或 `embedded`（内嵌 ConPTY/PTY + xterm.js）。
 
 - `LaunchSession(providerName, presetName, mode, workDir, shellPath string) (string, error)` — 启动 Claude Code 会话：解析 provider/preset，返回会话 ID。
 - `LaunchCodexSession(modelName, providerID, mode, workDir, shellPath string) (string, error)` — 启动 Codex 会话。
 - `LaunchPiSession(modelName, providerID, mode, workDir, shellPath string) (string, error)` — 启动 Pi 会话（写配置到 `~/.pi/agent`）。
-- `LaunchOmpSession(modelName, providerID, mode, workDir, shellPath string) (string, error)` — 启动 omp（Oh My Pi）会话（写配置到 `~/.omp/agent`）。
+- `LaunchAgySession(modelName, providerID, mode, workDir, shellPath string)` 启动 Antigravity CLI。
 - `LaunchOpenCode(providerName, presetName, mode, workDir, shellPath string) (string, error)` — 启动 OpenCode 会话；双轨兼容：优先 `opencode_presets`（新模型），回退 `terminal_presets.opencode`（旧模型）。
 - `GetSession(sessionID string) (session.SessionInfo, error)` / `GetSessions() []session.SessionInfo` — 单个/全部会话摘要（id/appType/provider/preset/model/mode/workDir/status/pid/startedAt/duration/title/claudeSessionId）。
 - `StopSession(sessionID string) error` — 停止会话。
@@ -280,9 +278,8 @@ legacy 配置面（过渡方案）：
 
 - OpenCode：`GetOpenCodeConfig()` / `SaveOpenCodeConfig(content)` / `GetOpenCodeConfigPath()`
 - Pi：`GetAmagiConfig()` / `SaveAmagiConfig(content)` / `GetAmagiConfigPath()`；`GetPiModelsConfig()` / `SavePiModelsConfig(content)` / `GetPiModelsConfigPath()`；`GetPiAuthConfig()` / `SavePiAuthConfig(content)` / `GetPiAuthConfigPath()`；`GetPiModelCatalog()`
-- omp：`GetOmpConfig()` / `SaveOmpConfig(content)` / `GetOmpConfigPath()`；`GetOmpModelsConfig()` / `SaveOmpModelsConfig(content)` / `GetOmpModelsConfigPath()`；`GetOmpModelCatalog()`
 
-说明：Pi 配置文件亦由 `PiConfig` 直接绑定；`opencodeconfig.Service` 与 `ompconfig.Service` 已从 Bind 列表移除，前端统一通过上述 `App` 窄门面读写 OpenCode 与 omp 配置。
+说明：Pi 配置文件亦由 `PiConfig` 直接绑定；`opencodeconfig.Service` 已从 Bind 列表移除，前端统一通过上述 `App` 窄门面读写 OpenCode 配置。
 
 ### 常用工作目录（委托 Settings）
 
@@ -402,21 +399,13 @@ legacy 配置面（过渡方案）：
 - `SetPackageSkillEnabled(source, skillName string, enabled bool) (*CommandResult, error)` — 单 skill 启停（原生：packages 条目 `skills[]` 过滤数组写 `±rel` 模式，算法与 `pi config` TUI togglePackageResource 对齐）。
 - `ResolvedEntityVersion(source string)` / `ResolvedEntityCommit(source string)` — 解析已安装包实体的版本与 Git commit（包内原 `WindowsEntryFilters` 已退役为非绑定包级辅助 `EntryFiltersFor`）。
 
-## OmpPlugins（omp 插件）
-
-`ompplugin.Service`（`internal/ompplugin/service.go`）。
-
-- `ListPlugins() ([]Plugin, error)` / `RefreshPlugins() (*PluginsData, error)` — 列表/刷新。
-- `InstallPlugin(spec string)` / `UninstallPlugin(name string)` / `SetPluginEnabled(name string, enabled bool)` / `UpgradePlugin(name string)` → `(*CommandResult, error)` — 安装/卸载/启停/升级。
-- `InspectPlugin(plugin Plugin) *PluginDetail` — 零 CLI fork 的本地扫描详情（含 skills，供聚合批量取用）；`GetPluginDetails(name string) (*PluginDetail, error)` — CLI 定位+扫描详情。
-
 ## 旧版共用数据
 
 `GetLegacySharedExtensionsSummary()` 只返回已退役的 `~/.amagi-codebox/shared/registry.json` 登记数量与目录，不返回 MCP 配置，也不枚举插件或写入旧仓库。
 
 ## PiConfig（Pi 配置文件）
 
-`piconfig.Service`（`internal/piconfig/service.go`，`~/.pi/agent/`）。原同系列的 `opencodeconfig.Service` 与 `ompconfig.Service` 已从 Bind 列表移除，前端统一通过 `App` 门面读写 OpenCode 与 omp 配置。
+`piconfig.Service`（`internal/piconfig/service.go`，`~/.pi/agent/`）。原同系列的 `opencodeconfig.Service` 已从 Bind 列表移除，前端统一通过 `App` 门面读写 OpenCode 配置。
 
 
 - `GetAmagiConfig()` / `SaveAmagiConfig(content)` / `GetAmagiConfigPath()` — amagi.json 读写/路径；保存时校验 `compaction` 为仅含 `model` 的对象，`model` 可省略、为 `null` 或完整 `provider/model[:thinking]`。校验失败不改原文件；读取仍保留无效配置供源码修复。
@@ -428,12 +417,12 @@ legacy 配置面（过渡方案）：
 
 ## AgentProfiles（Agent 配置档）
 
-`agentprofile.Service`（`internal/agentprofile/service.go`），持久化到 `agent-profiles.json`；把 pi 的 `amagi.json` 与 omp 的 `config.yml` 打包为命名配置档，可一键切换。
+`agentprofile.Service`（`internal/agentprofile/service.go`），持久化到 `agent-profiles.json`；把 pi 的 `amagi.json` 打包为命名配置档，可一键切换。
 
 - `ListAgentProfiles() (string, error)` — 存储全文 JSON（前端解析展示）；文件缺失返回空骨架。
-- `GetAgentProfile(name string) (string, error)` — 单个配置档 JSON（`{pi, omp, updatedAt}`，预览用）。
-- `CaptureAgentProfile(name string) error` — 把当前 live 配置快照为命名档（存在则覆盖）；pi 的 amagi.json 必须可读，omp 的 config.yml 缺失记空串。
-- `SaveAgentProfile(name, piContent, ompContent string) error` — 显式内容保存；pi 侧非空必须是合法 JSON，omp 侧非空必须是根为映射的合法 YAML，非法报错不写。
+- `GetAgentProfile(name string) (string, error)` — 单个配置档 JSON（`{pi, updatedAt}`，预览用）。
+- `CaptureAgentProfile(name string) error` — 把当前 live 配置快照为命名档（存在则覆盖）；pi 的 amagi.json 必须可读。
+- `SaveAgentProfile(name, piContent string) error` — 显式内容保存；pi 侧非空必须是合法 JSON，非法报错不写。
 - `ApplyAgentProfile(name string) error` — 应用配置档到 live 配置（应用前备份，仅保留一份；成功后更新 lastApplied；内容非法不写任何文件）。
 - `DeleteAgentProfile(name string) error` — 删除；删除的是 lastApplied 时同步清空。
 
@@ -511,4 +500,3 @@ legacy 配置面（过渡方案）：
 - **Log**（`logging.Service`，`internal/logging/service.go`）：前端统一经 `App` 窄门面访问（`GetLogs`、`GetLogSources`、`GetLogFiles`、`GetLogFileContent`、`ClearLogs`、`ExportLogs`）。
 - **Updater**（`updater.Service`，`internal/updater/service.go`）：前端统一经 `App` 窄门面访问（`CheckForUpdate`、`DownloadAndApplyUpdate`、`GetGitHubToken`、`SetGitHubToken`）。
 - **OpenCodeConfig**（`opencodeconfig.Service`，`internal/opencodeconfig/service.go`）：前端统一经 `App` 窄门面访问（`GetOpenCodeConfig`、`SaveOpenCodeConfig`、`GetOpenCodeConfigPath`）。
-- **OmpConfig**（`ompconfig.Service`，`internal/ompconfig/service.go`）：前端统一经 `App` 窄门面访问（`GetOmpConfig`、`SaveOmpConfig`、`GetOmpConfigPath`、`GetOmpModelsConfig`、`SaveOmpModelsConfig`、`GetOmpModelsConfigPath`、`GetOmpModelCatalog`）。

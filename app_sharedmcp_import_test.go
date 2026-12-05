@@ -85,9 +85,6 @@ func TestAppSharedMcpImport_ParsePreviewThenCommit(t *testing.T) {
 	// 之外的实测状态——unsupported/conflict/not-distributed——均属无分发）。
 	for _, eo := range outcome.Overview.Entries {
 		for id, cell := range eo.Engines {
-			if id == "omp" {
-				continue
-			}
 			if cell.Selected || cell.Status == sharedmcp.EngineDistributed || cell.Status == sharedmcp.EngineDrift {
 				t.Fatalf("导入默认无分发: %s/%s=%+v", eo.Entry.Name, id, cell)
 			}

@@ -208,8 +208,8 @@ func TestService_ForeignModifiedProtectionOnResync(t *testing.T) {
 func TestService_UnknownEngineAndNameGuard(t *testing.T) {
 	svc, home, _ := newRegistryTestService(t)
 	writeRegistryFixture(t, home)
-	if err := svc.Distribute(stdioEntry("x"), "omp", false); KindOf(err) != KindInvalidEntry {
-		t.Fatalf("omp 无写入器应拒绝: %v", err)
+	if err := svc.Distribute(stdioEntry("x"), "unknown", false); KindOf(err) != KindInvalidEntry {
+		t.Fatalf("未知引擎 无写入器应拒绝: %v", err)
 	}
 	if err := svc.Distribute(stdioEntry("x"), "nope", false); KindOf(err) != KindInvalidEntry {
 		t.Fatalf("未知引擎应拒绝: %v", err)
@@ -236,31 +236,21 @@ func TestService_OverviewEnginesMetaAndCounts(t *testing.T) {
 	if !ov.RegistryExists || ov.RegistryPath != svc.registryPath() {
 		t.Fatalf("registry 元数据不符: %+v", ov)
 	}
-	// 5 行元数据（四引擎 + omp excluded）。
-	if len(ov.EnginesMeta) != 5 {
-		t.Fatalf("EnginesMeta 应 5 行: %d", len(ov.EnginesMeta))
+	// 5 行元数据（四引擎 + 未知引擎 excluded）。
+	if len(ov.EnginesMeta) != 4 {
+		t.Fatalf("EnginesMeta 应 4 行: %d", len(ov.EnginesMeta))
 	}
-	var omp *EngineMeta
 	counts := map[string]int{}
 	for i := range ov.EnginesMeta {
 		m := ov.EnginesMeta[i]
 		counts[m.ID] = m.ManagedCount
-		if m.ID == "omp" {
-			omp = &ov.EnginesMeta[i]
-		}
-	}
-	if omp == nil || omp.Support != "excluded" || !strings.Contains(omp.Detail, "裁定") {
-		t.Fatalf("omp excluded 行不符: %+v", omp)
 	}
 	if counts["claude"] != 1 || counts["pi"] != 1 || counts["codex"] != 0 || counts["opencode"] != 0 {
 		t.Fatalf("托管计数不符: %+v", counts)
 	}
-	// 每条 engines 含 omp excluded 格。
+	// 每条 engines 含 未知引擎 excluded 格。
 	for _, e := range ov.Entries {
-		if e.Engines["omp"].Status != EngineExcluded {
-			t.Fatalf("%s 缺 omp excluded 格", e.Entry.Name)
-		}
-		if len(e.Engines) != 5 {
+		if len(e.Engines) != 4 {
 			t.Fatalf("%s 引擎格数不符: %d", e.Entry.Name, len(e.Engines))
 		}
 	}

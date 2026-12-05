@@ -1170,8 +1170,8 @@ func authoritySafeTitle(appType AppType, workdir string) string {
 		label = "Codex"
 	case AppTypePi:
 		label = "Pi"
-	case AppTypeOhMyPi:
-		label = "Oh My Pi"
+	case AppTypeAgy:
+		label = "Antigravity CLI"
 	}
 	base := workdir
 	for len(base) > 1 && (base[len(base)-1] == '/' || base[len(base)-1] == '\\') {

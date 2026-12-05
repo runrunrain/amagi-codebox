@@ -6,7 +6,6 @@ package main
 //   - enable/disable 对无启停面引擎 → bad_args；
 //   - codex plugin@marketplace 预检 → bad_args（不触碰引擎）；
 //   - agentPluginCommandOutcome 收口语义。
-// 不安装/卸载真实插件、不执行各 CLI 二进制（codex/opencode/omp 注入失败 resolver）。
 
 import (
 	"context"
@@ -22,7 +21,6 @@ import (
 	"amagi-codebox/internal/agentcli/spec"
 	"amagi-codebox/internal/codexplugin"
 	"amagi-codebox/internal/logging"
-	"amagi-codebox/internal/ompplugin"
 	"amagi-codebox/internal/opencodeplugin"
 	"amagi-codebox/internal/piplugin"
 	"amagi-codebox/internal/platform"
@@ -69,7 +67,6 @@ func writePiPackagesFixture(t *testing.T, agentDir, source string) {
 }
 
 // newPluginTestApp 构造一个仅含插件服务的 App（五引擎全部指向临时目录）。
-// codex/opencode/omp 注入恒失败 resolver，保证不执行任何真实 CLI 二进制。
 func newPluginTestApp(t *testing.T, piAgentDir string) *App {
 	t.Helper()
 	logSvc := logging.NewService(t.TempDir())
@@ -79,7 +76,6 @@ func newPluginTestApp(t *testing.T, piAgentDir string) *App {
 	resolver, runner := agentFailingResolver{}, agentFailingRunner{}
 	app.CodexPlugins = codexplugin.NewServiceWithDeps(t.TempDir(), logSvc, resolver, runner)
 	app.OpenCodePlugins = opencodeplugin.NewServiceWithDeps(t.TempDir(), t.TempDir(), logSvc, resolver, runner)
-	app.OmpPlugins = ompplugin.NewServiceWithDeps(logSvc, resolver, runner)
 	app.PiPlugins = piplugin.NewService(piAgentDir, logSvc)
 	return app
 }
@@ -128,7 +124,6 @@ func TestAgentCLIPluginList_SingleAppPI(t *testing.T) {
 }
 
 // TestAgentCLIPluginList_Aggregate 聚合五引擎：pi 走 fixture 成功，
-// codex/opencode/omp（失败 resolver）进入 errors 字段且不中断聚合。
 // claudecode 引擎受环境影响（本机装有 claude CLI 时走真实 CLI），
 // 不对其结果做断言；PATH/HOME 指向临时目录以尽量隔离解析。
 func TestAgentCLIPluginList_Aggregate(t *testing.T) {
@@ -158,10 +153,10 @@ func TestAgentCLIPluginList_Aggregate(t *testing.T) {
 	if !ok {
 		t.Fatalf("聚合 errors 类型 %T", resp["errors"])
 	}
-	// codex/omp：CLI 不可用且临时目录无 config → 进入 errors。
+	// codex：CLI 不可用且临时目录无 config → 进入 errors。
 	// opencode：readConfiguredSpecs 对缺失 config 容忍（返回空列表，不算错误），
 	// 因此 opencode 不在 errors 中是合法结果，不做断言。
-	for _, app := range []string{"codex", "omp"} {
+	for _, app := range []string{"codex"} {
 		if _, has := errs[app]; !has {
 			t.Errorf("聚合 errors 缺少 %s: %+v", app, errs)
 		}

@@ -75,7 +75,7 @@ func (c *SessionClient) DeleteSession(ctx context.Context, sessionID contract.Se
 }
 
 // knownCLIType 报告 cliType 是否属于五类冻结 CLI（claudecode/opencode/codex/
-// pi/omp）。客户端不扩展第五类之外的名字（契约封闭枚举）。
+// pi）。客户端不扩展第五类之外的名字（契约封闭枚举）。
 func knownCLIType(cli contract.CLIType) bool {
 	for _, k := range contract.KnownCLITypes {
 		if k == cli {

@@ -59,7 +59,7 @@ const layoutFaces = () => [
   { key: 'opencode-layer', label: 'OpenCode 附加层', state: 'unchecked', detail: '本进程内尚未写入' },
 ];
 const impls = {
-  GetWSLCLIStatus: () => ({ available: true, distro: 'Ubuntu', distroWSLVersion: 2, nodeVersion: 'v22.19.0', tools: [{ tool: 'claude', installed: true, version: '2.0.0' }, { tool: 'omp', installed: false, version: '' }] }),
+  GetWSLCLIStatus: () => ({ available: true, distro: 'Ubuntu', distroWSLVersion: 2, nodeVersion: 'v22.19.0', tools: [{ tool: 'claude', installed: true, version: '2.0.0' }, { tool: 'pi', installed: false, version: '' }] }),
   InstallCLIToWSL: tool => ({ success: true, tool, distro: 'Ubuntu', version: '1.0.0', alreadyOK: false }),
   UpdateCLIInWSL: tool => ({ success: scenario !== 'upgrade-failure', tool, distro: 'Ubuntu', version: '2.0.1', error: scenario === 'upgrade-failure' ? 'TEST_ONLY_UPGRADE_FAILURE' : '' }),
   GetWSLConfigSupplyStatus: () => ({ distro: 'Ubuntu', available: true, unified, pendingPush: false, faces: showLayout ? layoutFaces() : [] }),

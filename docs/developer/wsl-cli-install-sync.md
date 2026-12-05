@@ -9,7 +9,7 @@
 ## 目标
 
 Windows 是统一管理入口：用户在环境检测页（或修复动作）安装/升级五个受管
-CLI（Claude Code、OpenCode、Codex、Pi、Oh My Pi）中的任意一个并成功后，
+CLI（Claude Code、OpenCode、Codex、Pi）中的任意一个并成功后，
 **同一个操作内**自动把对应的 Linux 版安装/升级到当前默认 WSL 发行版——
 用户不需要在「WSL 内的 CLI」卡片里再点一遍。不新增设置项、不操作全部已
 安装发行版，只作用于现有有效的默认发行版（`platform.DefaultWSLDistro`，
@@ -29,7 +29,7 @@ CLI（Claude Code、OpenCode、Codex、Pi、Oh My Pi）中的任意一个并成�
 4. **门控（满足其一才执行）**：
    - 该 CLI 的嵌入式会话 shell 设置为 `wsl`
      （`settings.json` `dashboard.claudeShell/openCodeShell/codexShell/
-     piShell/ompShell`），或
+     piShell/agyShell`），或
    - 该 CLI 在 WSL 内已原生安装（快照可用且与当前目标同一发行版时才采信
      其 installed 位；不可用/其它发行版的快照按未装处理）。
 
@@ -44,8 +44,8 @@ CLI（Claude Code、OpenCode、Codex、Pi、Oh My Pi）中的任意一个并成�
 | install | 已装 | `wslsetup.UpdateTool`（`npm i -g <pkg>@latest`） |
 | update | 任意 | `wslsetup.UpdateTool`（同一条 `@latest` 命令，未装会补装） |
 
-键映射：envcheck 的 `claude_code` → wslsetup 的 `claude`；omp 在 P2-A 起
-进入 wslsetup 安装面（`@oh-my-pi/pi-coding-agent`）。
+键映射：envcheck 的 `claude_code` → wslsetup 的 `claude`。
+
 
 覆盖入口：异步 `StartInstallToolAsync` / `StartUpdateToolAsync` /
 `StartInstallClaudeWithMethodAsync`（含 Claude 指定通道），同步
@@ -102,7 +102,7 @@ grep `StartInstall|InstallResult|OperationState` 无命中）——远程侧无�
   触发与门控（Windows 失败、uninstall、未注入回调均不触发），
   wsl_sync 步骤可见性，部分失败语义。
 - 根目录 `app_wsl_cli_sync_test.go`：门控分派（skipped/Install/Update/
-  已装走 Update）、claude_code→claude 与 omp 键映射、无发行版 nil、
+  已装走 Update）、claude_code→claude 键映射、无发行版 nil、
   快照可信度（不可用/异发行版不判已装）、err 强制 failed 回归。
 - 前端 `src/__tests__/views/settings/envcheckSolutions.test.ts`：wsl
   failed→warning / succeeded→追加 / skipped→原因 / 缺失→旧行为。

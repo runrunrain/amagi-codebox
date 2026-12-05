@@ -208,8 +208,8 @@ const defaults = reactive({
   codexShell: '',
   piMode: 'embedded',
   piShell: '',
-  ompMode: 'embedded',
-  ompShell: '',
+  agyMode: 'embedded',
+  agyShell: '',
 })
 
 function isAnthropicCompatible(p: Provider): boolean {
@@ -306,8 +306,8 @@ async function loadData() {
     defaults.codexShell = d.codexShell || d.shell || shellFallback
     defaults.piMode = d.piMode || 'embedded'
     defaults.piShell = d.piShell || d.shell || shellFallback
-    defaults.ompMode = d.ompMode || 'embedded'
-    defaults.ompShell = d.ompShell || d.shell || shellFallback
+    defaults.agyMode = d.agyMode || 'embedded'
+    defaults.agyShell = d.agyShell || d.shell || shellFallback
   } catch (err) {
     console.error('load defaults:', err)
   }
@@ -330,8 +330,8 @@ async function saveDefaults() {
       codexShell: defaults.codexShell,
       piMode: defaults.piMode,
       piShell: defaults.piShell,
-      ompMode: defaults.ompMode,
-      ompShell: defaults.ompShell,
+      agyMode: defaults.agyMode,
+      agyShell: defaults.agyShell,
     }))
     showSuccess('默认值已保存')
   } catch (err: unknown) {

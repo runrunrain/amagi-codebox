@@ -12,10 +12,9 @@ import {
 import { callApi } from './internal/call';
 
 /** 单个配置档：pi 为 ~/.pi/agent/amagi.json 全文（JSON），
- *  omp 为 ~/.omp/agent/config.yml 全文（YAML，空串=不管理该侧）。 */
+ */
 export interface AgentProfile {
   pi: string;
-  omp: string;
   updatedAt: number;
 }
 
@@ -53,8 +52,8 @@ export function captureAgentProfile(name: string): Promise<void> {
 }
 
 /** 显式内容保存配置档。 */
-export function saveAgentProfile(name: string, piContent: string, ompContent: string): Promise<void> {
-  return callApi('[api.agentProfile.saveAgentProfile]', () => SaveAgentProfile(name, piContent, ompContent));
+export function saveAgentProfile(name: string, piContent: string): Promise<void> {
+  return callApi('[api.agentProfile.saveAgentProfile]', () => SaveAgentProfile(name, piContent));
 }
 
 /** 应用配置档到 live 文件（后端自动做 .bak 备份）。 */

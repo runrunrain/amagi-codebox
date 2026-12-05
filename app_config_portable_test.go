@@ -10,7 +10,6 @@ import (
 	"amagi-codebox/internal/config"
 	"amagi-codebox/internal/envvars"
 	"amagi-codebox/internal/logging"
-	"amagi-codebox/internal/ompconfig"
 	"amagi-codebox/internal/opencodeconfig"
 	"amagi-codebox/internal/paths"
 	"amagi-codebox/internal/piconfig"
@@ -23,7 +22,6 @@ func newPortableConfigTestApp(t *testing.T) *App {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	// pi 与 omp 的 agentDir 都优先读 PI_CODING_AGENT_DIR；指向同一临时目录
 	// 不会冲突（文件名互不重叠：models.json/auth.json/amagi.json vs
 	// config.yml/models.yml）。
 	piAgentDir := t.TempDir()
@@ -68,7 +66,6 @@ func newPortableConfigTestApp(t *testing.T) *App {
 		Usage:          usageService,
 		OpenCodeConfig: opencodeconfig.NewService(),
 		PiConfig:       piconfig.NewService(),
-		OmpConfig:      ompconfig.NewService(),
 		Log:            logService,
 	}
 }
@@ -234,10 +231,6 @@ func seedCLIConfigFiles(t *testing.T, agentDir string) {
 		`{"auth-provider":{"type":"api_key","api_key":"pi-auth-token"}}`)
 	writeCLITestFile(t, filepath.Join(agentDir, "amagi.json"),
 		`{"profile":"tiered","agents":{"coder":{"model":"pi-model"}},"compaction":{"model":"amagi-glm/glm-5.3:max"}}`)
-	writeCLITestFile(t, filepath.Join(agentDir, "config.yml"),
-		"modelRoles:\n  default: custom-omp-model\n")
-	writeCLITestFile(t, filepath.Join(agentDir, "models.yml"),
-		"providers:\n  custom-omp:\n    api: openai\n    apiKey: omp-sk-secret\n")
 }
 
 func TestCompleteConfigRoundTripRestoresCLIConfigs(t *testing.T) {
@@ -257,9 +250,6 @@ func TestCompleteConfigRoundTripRestoresCLIConfigs(t *testing.T) {
 		t.Fatalf("pi sections missing from export: models=%d auth=%d amagi=%d",
 			len(portable.PiModelsConfig), len(portable.PiAuthConfig), len(portable.PiAmagiConfig))
 	}
-	if portable.OmpConfig == "" || portable.OmpModelsConfig == "" {
-		t.Fatalf("omp sections missing from export: config=%q models=%q", portable.OmpConfig, portable.OmpModelsConfig)
-	}
 	if !strings.Contains(string(portable.PiAuthConfig), "pi-auth-token") {
 		t.Fatalf("pi auth token not exported verbatim: %s", portable.PiAuthConfig)
 	}
@@ -267,7 +257,6 @@ func TestCompleteConfigRoundTripRestoresCLIConfigs(t *testing.T) {
 	// Simulate a different device: replace on-disk CLI configs, then restore
 	// via the complete import path.
 	writeCLITestFile(t, filepath.Join(agentDir, "models.json"), `{"providers":{}}`)
-	writeCLITestFile(t, filepath.Join(agentDir, "config.yml"), "modelRoles: {}\n")
 
 	if err := app.applyCompleteConfig(exported, portable, true); err != nil {
 		t.Fatalf("apply complete config: %v", err)
@@ -300,14 +289,7 @@ func TestCompleteConfigRoundTripRestoresCLIConfigs(t *testing.T) {
 	if !ok || compaction["model"] != "amagi-glm/glm-5.3:max" {
 		t.Fatalf("pi compaction model not restored: %v", piAmagi)
 	}
-	ompConfig := readCLITestFile(t, filepath.Join(agentDir, "config.yml"))
-	if !strings.Contains(ompConfig, "custom-omp-model") {
-		t.Fatalf("omp config not restored: %s", ompConfig)
-	}
-	ompModels := readCLITestFile(t, filepath.Join(agentDir, "models.yml"))
-	if !strings.Contains(ompModels, "custom-omp") || !strings.Contains(ompModels, "omp-sk-secret") {
-		t.Fatalf("omp models config not restored: %s", ompModels)
-	}
+
 }
 
 func TestCompleteConfigExportSkipsMissingAndBrokenCLIConfigs(t *testing.T) {
@@ -324,8 +306,7 @@ func TestCompleteConfigExportSkipsMissingAndBrokenCLIConfigs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decode portable config: %v", err)
 	}
-	if len(portable.PiModelsConfig) > 0 || len(portable.PiAuthConfig) > 0 || len(portable.PiAmagiConfig) > 0 ||
-		portable.OmpConfig != "" || portable.OmpModelsConfig != "" {
+	if len(portable.PiModelsConfig) > 0 || len(portable.PiAuthConfig) > 0 || len(portable.PiAmagiConfig) > 0 {
 		t.Fatalf("empty agent dir produced CLI sections: %+v", portable)
 	}
 	if err := app.applyCompleteConfig(exported, portable, true); err != nil {
@@ -344,8 +325,6 @@ func TestCompleteConfigExportSkipsMissingAndBrokenCLIConfigs(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeCLITestFile(t, filepath.Join(agentDir, "auth.json"), `{"auth-provider":{"type":"api_key","api_key":"k"}}`)
-	writeCLITestFile(t, filepath.Join(agentDir, "config.yml"), ":::not yaml")
-	writeCLITestFile(t, filepath.Join(agentDir, "models.yml"), "providers: {}\n")
 
 	exported, err = app.buildCompleteExportConfig()
 	if err != nil {
@@ -358,10 +337,7 @@ func TestCompleteConfigExportSkipsMissingAndBrokenCLIConfigs(t *testing.T) {
 	if len(portable.PiModelsConfig) > 0 {
 		t.Fatal("pi models section should be skipped for unreadable file")
 	}
-	if portable.OmpConfig != "" {
-		t.Fatal("omp config section should be skipped for malformed YAML")
-	}
-	if len(portable.PiAuthConfig) == 0 || portable.OmpModelsConfig == "" {
+	if len(portable.PiAuthConfig) == 0 {
 		t.Fatal("healthy sections should still be exported")
 	}
 }
@@ -381,7 +357,7 @@ func TestCompleteConfigImportWithoutCLISectionsKeepsLocalFiles(t *testing.T) {
 	if err := json.Unmarshal(exported.Portable, &portableMap); err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"pi_models_config", "pi_auth_config", "pi_amagi_config", "omp_config", "omp_models_config"} {
+	for _, field := range []string{"pi_models_config", "pi_auth_config", "pi_amagi_config"} {
 		delete(portableMap, field)
 	}
 	legacyPortableJSON, err := json.Marshal(portableMap)
@@ -400,9 +376,6 @@ func TestCompleteConfigImportWithoutCLISectionsKeepsLocalFiles(t *testing.T) {
 	if after := readCLITestFile(t, filepath.Join(agentDir, "models.json")); after != before {
 		t.Fatalf("legacy import modified pi models config: %s", after)
 	}
-	if got := readCLITestFile(t, filepath.Join(agentDir, "config.yml")); !strings.Contains(got, "custom-omp-model") {
-		t.Fatalf("legacy import modified omp config: %s", got)
-	}
 }
 
 func TestCompleteConfigImportRejectsMalformedCLISections(t *testing.T) {
@@ -419,14 +392,14 @@ func TestCompleteConfigImportRejectsMalformedCLISections(t *testing.T) {
 		t.Fatal(err)
 	}
 	portable.PiModelsConfig = json.RawMessage(`[1,2]`)
-	portable.OmpModelsConfig = "- a\n- list\n"
+	portable.PiAuthConfig = json.RawMessage("[]")
 
 	before := readCLITestFile(t, filepath.Join(agentDir, "models.json"))
 	err = app.applyCompleteConfig(exported, portable, true)
 	if err == nil {
 		t.Fatal("malformed CLI sections were accepted")
 	}
-	if !strings.Contains(err.Error(), "pi models config") || !strings.Contains(err.Error(), "omp models config") {
+	if !strings.Contains(err.Error(), "pi models config") || !strings.Contains(err.Error(), "pi auth config") {
 		t.Fatalf("error does not identify malformed sections: %v", err)
 	}
 	// Up-front validation must fail before any live write or rollback.
@@ -458,10 +431,10 @@ func TestCompleteConfigImportCLIWriteFailureAggregates(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(agentDir, "models.json"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.RemoveAll(filepath.Join(agentDir, "config.yml")); err != nil {
+	if err := os.RemoveAll(filepath.Join(agentDir, "auth.json")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(agentDir, "config.yml"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(agentDir, "auth.json"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -474,8 +447,8 @@ func TestCompleteConfigImportCLIWriteFailureAggregates(t *testing.T) {
 	if !strings.Contains(err.Error(), "replace pi models config") {
 		t.Fatalf("error missing pi models failure: %v", err)
 	}
-	if !strings.Contains(err.Error(), "replace omp config") {
-		t.Fatalf("error missing omp config failure: %v", err)
+	if !strings.Contains(err.Error(), "replace pi auth config") {
+		t.Fatalf("error missing pi auth config failure: %v", err)
 	}
 	if restored := readCLITestFile(t, filepath.Join(agentDir, "amagi.json")); !strings.Contains(restored, "amagi-glm/glm-5.3:max") || strings.Contains(restored, "incoming/summary") {
 		t.Fatalf("rollback failed to restore original compaction model: %s", restored)

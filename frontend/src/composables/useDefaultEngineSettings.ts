@@ -5,7 +5,7 @@ export const defaultEngineOptions = [
   { value: 'opencode', label: 'OpenCode' },
   { value: 'codex', label: 'Codex' },
   { value: 'pi', label: 'Pi' },
-  { value: 'omp', label: 'Oh My Pi' },
+  { value: 'agy', label: 'Antigravity CLI' },
 ]
 
 const engineFields = {
@@ -13,7 +13,7 @@ const engineFields = {
   opencode: { mode: 'openCodeMode', shell: 'openCodeShell' },
   codex: { mode: 'codexMode', shell: 'codexShell' },
   pi: { mode: 'piMode', shell: 'piShell' },
-  omp: { mode: 'ompMode', shell: 'ompShell' },
+  agy: { mode: 'agyMode', shell: 'agyShell' },
 } as const
 
 type Engine = keyof typeof engineFields

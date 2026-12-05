@@ -67,7 +67,7 @@ func TestPluginCommands_AppEnum(t *testing.T) {
 		}
 		want := expected[c.Name()]
 		if want == nil {
-			want = []string{"claudecode", "codex", "opencode", "pi", "omp"}
+			want = []string{"claudecode", "codex", "opencode", "pi"}
 		}
 		if len(app.Enum) != len(want) || !containsAll(app.Enum, want...) {
 			t.Errorf("%s: app 枚举 %v, want %v", c.Name(), app.Enum, want)

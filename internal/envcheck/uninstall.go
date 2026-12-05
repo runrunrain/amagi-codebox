@@ -12,7 +12,7 @@ import (
 	"amagi-codebox/internal/platform"
 )
 
-// 通用卸载链路（E1 / shared-contract.md）：为 opencode/codex/pi/omp 提供
+// 通用卸载链路（E1 / shared-contract.md）：为 opencode/codex/pi 提供
 // ownership-checked 的卸载操作，经现有异步 operation 槽串行管理，终态以
 // snapshot.operation（kind=uninstall）为准。
 //
@@ -35,7 +35,7 @@ const brewPrefixProbeTimeout = 15 * time.Second
 // binding surface must not grow (integration finding #1).
 func canUninstallTool(tool CLITool) bool {
 	switch tool {
-	case ToolOpenCode, ToolCodex, ToolPi, ToolOmp:
+	case ToolOpenCode, ToolCodex, ToolPi:
 		return true
 	default:
 		return false
@@ -369,8 +369,6 @@ func detectInstallMethodForToolPath(tool CLITool, executablePath string) Install
 		return detectCodexInstallMethod(executablePath)
 	case ToolPi:
 		return detectPiInstallMethod(executablePath)
-	case ToolOmp:
-		return detectOmpInstallMethod(executablePath)
 	default:
 		return InstallMethodUnknown
 	}
@@ -443,14 +441,11 @@ func npmShimBindsToPackage(shimPath string, root string, pkg string) bool {
 //
 //   - opencode: homebrew-core formula "opencode"
 //   - codex:    homebrew-core formula "codex"
-//   - omp:      the can1357/tap/omp keg installs under Cellar/omp (see
-//     ompSelfUpdateCommand, which drives the same tap)
 //   - pi:       no known Homebrew formula — Cellar-owned pi installs are
 //     rejected with manual guidance.
 var homebrewUninstallFormulaAllowlist = map[CLITool][]string{
 	ToolOpenCode: {"opencode"},
 	ToolCodex:    {"codex"},
-	ToolOmp:      {"omp"},
 }
 
 // homebrewFormulaAllowedForTool reports whether formula is an explicitly

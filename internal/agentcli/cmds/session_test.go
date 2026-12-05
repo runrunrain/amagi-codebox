@@ -128,7 +128,7 @@ func TestSessionCommands_LaunchShape(t *testing.T) {
 		t.Errorf("launch Risk/Confirm = %s/%q", c.Risk, c.Confirm)
 	}
 	appType, _ := paramOf(c, "appType")
-	if !containsAll(appType.Enum, "claudecode", "opencode", "codex", "pi", "omp") {
+	if !containsAll(appType.Enum, "claudecode", "opencode", "codex", "pi", "agy") {
 		t.Errorf("appType 枚举缺少五种 AppType: %v", appType.Enum)
 	}
 	if !appType.Required || !appType.Positional {

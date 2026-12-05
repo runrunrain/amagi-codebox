@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"amagi-codebox/internal/config"
-	"gopkg.in/yaml.v3"
 )
 
 // ManagedProviderPrefix is the namespace CodeBox owns inside harness config
@@ -25,7 +24,7 @@ type ManagedProviderModel struct {
 	Parameters config.Parameters
 	// Vision 表示该模型被任一公共预设标记了多模态能力（Vision 或 Video）。
 	// 该标记随预设写入（PresetDialog 的识图/识视频开关，契约
-	// docs/vision-export-contract.md §1），此处透传给 pi/omp 的托管模型条目：
+	// docs/vision-export-contract.md §1），此处透传给 pi 的托管模型条目：
 	// 被标记的模型在 models.json/models.yml 中声明 input=["text","image"]，
 	// 否则下游（如 amagi-pi 守卫）按默认 ["text"] 误判不支持图片输入。
 	// 覆盖语义与 Parameters 一致：同 id 预设后序桶/后序预设胜出。
@@ -50,17 +49,6 @@ func BuildPiManagedProviderConfig(
 	return buildManagedModelsConfig(providerName, provider, apiKey, models, BuildPiModelsConfig)
 }
 
-// BuildOmpManagedProviderConfig is the OMP counterpart of
-// BuildPiManagedProviderConfig.
-func BuildOmpManagedProviderConfig(
-	providerName string,
-	provider config.Provider,
-	apiKey string,
-	models []ManagedProviderModel,
-) (map[string]any, error) {
-	return buildManagedModelsConfig(providerName, provider, apiKey, models, BuildOmpModelsConfig)
-}
-
 type managedModelsBuilder func(string, config.Provider, string, string, config.Parameters, []ManagedProviderModel) (map[string]any, error)
 
 // ManagedPresetModels derives the model registrations CodeBox publishes for
@@ -70,9 +58,8 @@ type managedModelsBuilder func(string, config.Provider, string, string, config.P
 // given order) win over legacy presets and the zero-parameter DefaultModel.
 // The result is sorted by model id, making it deterministic and directly
 // consumable as the presetModels argument of BuildPiModelsConfig /
-// BuildOmpModelsConfig. Pi and OMP pass only the OpenAI bucket
 // (TerminalPresetOpenAI): the Anthropic bucket belongs to Claude Code, but
-// its presets can opt in to the pi/omp managed model sync one by one via
+// its presets can opt in to the pi managed model sync one by one via
 // TerminalPreset.HarnessSync (the OpenAI bucket is always synced in full,
 // so the flag is a no-op there). Opted-in presets of buckets not listed in
 // terminalTypes are collected after the requested ones, so they win over
@@ -114,7 +101,7 @@ func ManagedPresetModels(
 		}
 	}
 
-	// HarnessSync 补收：未被请求的桶（pi/omp 场景即 anthropic 桶）中，
+	// HarnessSync 补收：未被请求的桶（pi 场景即 anthropic 桶）中，
 	// HarnessSync=true 的预设按 opt-in 逐个纳入；桶已在请求列表内时主循环
 	// 已全量收集，此轮跳过。标记桶追加在请求桶之后处理：同 id 模型后序胜出，
 	// 键序确定。收集逻辑与主循环一致（provider 匹配 + 档位模型 + 覆盖语义）。
@@ -311,21 +298,6 @@ func ReconcilePiAgentConfig(cfg map[string]any, agentDir string) error {
 	return WritePiAgentConfig(agentDir, mergeProviderConfig(existing, cfg, true))
 }
 
-// ReconcileOmpAgentConfig strictly parses the existing OMP models.yml and
-// replaces only amagi-* providers. Invalid existing content is returned as an
-// error instead of being overwritten.
-func ReconcileOmpAgentConfig(cfg map[string]any, agentDir string) error {
-	if strings.TrimSpace(agentDir) == "" {
-		return errors.New("omp agentDir is required")
-	}
-	path := filepath.Join(agentDir, "models.yml")
-	existing, err := readStrictYAMLObject(path)
-	if err != nil {
-		return fmt.Errorf("read existing omp models.yml: %w", err)
-	}
-	return WriteOmpAgentConfig(agentDir, mergeProviderConfig(existing, cfg, true))
-}
-
 func readStrictJSONObject(path string) (map[string]any, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -352,32 +324,6 @@ func parseStrictJSONObject(data []byte) (map[string]any, error) {
 	}
 	if providers, ok := obj["providers"]; ok && providers != nil && len(piProviderEntries(providers)) == 0 {
 		if _, isEmptyObject := providers.(map[string]any); !isEmptyObject {
-			return nil, errors.New("providers must be an object")
-		}
-	}
-	return obj, nil
-}
-
-func readStrictYAMLObject(path string) (map[string]any, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return map[string]any{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if len(strings.TrimSpace(string(data))) == 0 {
-		return nil, errors.New("file is empty")
-	}
-	var obj map[string]any
-	if err := yaml.Unmarshal(data, &obj); err != nil {
-		return nil, err
-	}
-	if obj == nil {
-		return nil, errors.New("root must be an object")
-	}
-	if providers, ok := obj["providers"]; ok && providers != nil {
-		if _, isObject := providers.(map[string]any); !isObject {
 			return nil, errors.New("providers must be an object")
 		}
 	}

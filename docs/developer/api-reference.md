@@ -14,7 +14,7 @@
 
 Amagi CodeBox 的前后端通信基于 Wails v2 绑定。事实链路：
 
-1. `main.go` 的 `wails.Run` 在 `Bind` 字段调用 `buildWailsBindList(app)`（`bind_list.go`），返回 **15 个绑定 = App + 14 个服务**（Config、Paths、Settings、Plugins、CodexPlugins、OpenCodePlugins、PiPlugins、OmpPlugins、PiConfig、AgentProfiles、Usage、WebUI、Skins、GitAssist）；`Pty` 与收口后的 `Secrets`、`EnvCheck`、`Log`、`Updater`、`OmpConfig`、`OpenCodeConfig` 共 7 个原始服务均排除在 Bind 之外，由 `App` 暴露门控/窄门面。精确清单见 [./architecture.md#绑定主干-15-个绑定](./architecture.md#绑定主干-15-个绑定)。
+1. `main.go` 的 `wails.Run` 在 `Bind` 字段调用 `buildWailsBindList(app)`（`bind_list.go`），返回 **15 个绑定 = App + 14 个服务**（Config、Paths、Settings、Plugins、CodexPlugins、OpenCodePlugins、PiPlugins、PiConfig、AgentProfiles、Usage、WebUI、Skins、GitAssist）；`Pty` 与收口后的 `Secrets`、`EnvCheck`、`Log`、`Updater`、`OpenCodeConfig` 共 7 个原始服务均排除在 Bind 之外，由 `App` 暴露门控/窄门面。精确清单见 [./architecture.md#绑定主干-15-个绑定](./architecture.md#绑定主干-15-个绑定)。
 2. 被绑定 struct 的**导出方法**（首字母大写）在 `wails dev` / `wails build` 时自动生成 TS 绑定，落到 `frontend/wailsjs/go/<go-package>/<Struct>.{js,d.ts}`；参数/返回值涉及的 Go struct 类型集中到 `frontend/wailsjs/go/models.ts`。
 3. 前端 `frontend/src/api/*.ts`（33 个文件）把这些原始绑定包装为类型化、带 `callApi` 错误处理的函数；Pinia store（14 个）与 Vue 组件只消费包装层，不直接碰 `wailsjs/`。
 
@@ -38,7 +38,7 @@ internal/<pkg>/*           （服务实现）
 
 绑定表面不是自由演进的——`bind_manifest_test.go` 用反射把它冻成了硬断言：
 
-- **7 个原始服务永不入 Bind 列表**（设计 §6.3 C-01 与 Phase 1–4 表面收敛）：`pty.Service` / `secrets.SecretsService` / `envcheck.Service` / `logging.Service` / `updater.Service` / `ompconfig.Service` / `opencodeconfig.Service`。终端写/缩放走 `App.PtyWrite`/`PtyWriteLarge`/`PtyResize`，密钥查询走 `App.HasProviderAPIKey` / `GetProviderAPIKey`，其余领域均走 `App` 上的窄门面。
+- **7 个原始服务永不入 Bind 列表**（设计 §6.3 C-01 与 Phase 1–4 表面收敛）：`pty.Service` / `secrets.SecretsService` / `envcheck.Service` / `logging.Service` / `updater.Service` / `opencodeconfig.Service`。终端写/缩放走 `App.PtyWrite`/`PtyWriteLarge`/`PtyResize`，密钥查询走 `App.HasProviderAPIKey` / `GetProviderAPIKey`，其余领域均走 `App` 上的窄门面。
 - **`App` 上不得出现原始旁路或已收口内部方法**：`StopAllSessions`、`GetOutputHistory`、`Register/Unregister*Callback`，任何含 `WriteRaw`/`ResizeRaw`/`CloseSession`/`CloseAll` 片段的方法名，以及已迁至 `remoteAppAdapter` 或下线/内部化的 `QuickLaunch`、`GetEnvCheckOperationState`、`GetEnvCheckStatus`、`GetConfigService`、`GetPathsService`、`GetSettingsService`、`GetSessionWebUI`、`ProbeSessionWebUI`、`SaveAllConfig`、`GetKeyDiagnostics`、`ClearStoppedSessionsDetailed`、`GetLaunchCompensationDebts`、`RetryLaunchCompensationDebt`。
 - **门控门面必须恰好存在**：`appGatedMutationMethods` 清单（`PtyWrite`/`PtyResize`/`StopSession`/`RemoveSession`/`ClearStoppedSessions` 等）及 `HasProviderAPIKey`/`GetProviderAPIKey` 缺失即测试失败（M-005）。
 - **新增非会话变更方法**（如 `ConfirmExternalCleanupRecovery`、`SetSharedSkillEnabled`、`BeginClaudeAccountEnrollment` 等）必须在 `appClassifiedNonSessionMutations` 表中登记门控语义，使表面漂移可评审。

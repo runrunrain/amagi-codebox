@@ -49,7 +49,6 @@ export interface SharedMcpEntry {
 /**
  * 分发矩阵一格（sharedmcp.EngineCell，writers.go）。
  * status 优先级 = 显示优先级：unsupported > conflict > drift > distributed > not-distributed；
- * "excluded" 仅 omp 行。
  */
 export interface SharedMcpEngineCell {
   status: string;
@@ -63,18 +62,15 @@ export interface SharedMcpEntryOverview {
   entry: SharedMcpEntry;
   /** 条目名是否符合分发字符集（false → 行级「名字不兼容分发」警示） */
   nameDistributable: boolean;
-  /** key=引擎 ID（claude/codex/opencode/pi/omp） */
+  /** key=引擎 ID（claude/codex/opencode/pi） */
   engines: Record<string, SharedMcpEngineCell>;
 }
 
-/** 引擎元数据行（sharedmcp.EngineMeta，engines.go）：四引擎 + omp excluded */
 export interface SharedMcpEngineMeta {
   id: string;
   name: string;
-  /** "ok"（可分发）| "excluded"（无 MCP 配置面，仅 omp） */
   support: string;
   detail?: string;
-  /** 该引擎 MCP 配置文件路径（omp 为空） */
   targetPath?: string;
   /** 当前由本应用托管（Applied）的条目数 */
   managedCount: number;

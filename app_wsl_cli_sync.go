@@ -57,15 +57,13 @@ func wslToolKeyFor(tool envcheck.CLITool) (string, bool) {
 		return "codex", true
 	case envcheck.ToolPi:
 		return "pi", true
-	case envcheck.ToolOmp:
-		return "omp", true
 	default:
 		return "", false
 	}
 }
 
 // wslShellSettingFor 返回该 CLI 的嵌入式会话 shell 设置（settings.json
-// Dashboard.ClaudeShell/OpenCodeShell/CodexShell/PiShell/OmpShell）。空值
+// Dashboard.ClaudeShell/OpenCodeShell/CodexShell/PiShell/AgyShell）。空值
 // （无设置面/未知工具）按「未使用 WSL 模式」处理。
 // 包级接缝（镜像 wslDefaultDistroFn）：settings 持久层在非 Windows 会把
 // "wsl" 键归一化掉（sanitizeShellKeyForOS），macOS 测试无法经真实服务呈现
@@ -87,8 +85,6 @@ var wslShellSettingFor = func(a *App, tool envcheck.CLITool) string {
 		return st.Dashboard.CodexShell
 	case envcheck.ToolPi:
 		return st.Dashboard.PiShell
-	case envcheck.ToolOmp:
-		return st.Dashboard.OmpShell
 	default:
 		return ""
 	}

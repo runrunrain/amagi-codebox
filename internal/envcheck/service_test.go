@@ -90,7 +90,7 @@ func TestSupportedTools(t *testing.T) {
 		}
 		seen[tool] = true
 	}
-	for _, expected := range []CLITool{ToolClaudeCode, ToolOpenCode, ToolCodex, ToolPi, ToolOmp} {
+	for _, expected := range []CLITool{ToolClaudeCode, ToolOpenCode, ToolCodex, ToolPi, ToolAgy} {
 		if !seen[expected] {
 			t.Errorf("SupportedTools() missing %q", expected)
 		}
@@ -106,7 +106,7 @@ func TestIsValidCLITool(t *testing.T) {
 		{ToolOpenCode, true},
 		{ToolCodex, true},
 		{ToolPi, true},
-		{ToolOmp, true},
+		{ToolAgy, true},
 		{CLITool("nonexistent"), false},
 		{CLITool(""), false},
 	}
@@ -615,7 +615,7 @@ func TestCheckLatestVersion_CacheHit(t *testing.T) {
 	}
 }
 
-func TestEnrichWithLatestVersion_PiAndOmpUseNPMPackages(t *testing.T) {
+func TestEnrichWithLatestVersion_PiUsesNPMPackage(t *testing.T) {
 	tests := []struct {
 		name        string
 		tool        CLITool
@@ -629,13 +629,6 @@ func TestEnrichWithLatestVersion_PiAndOmpUseNPMPackages(t *testing.T) {
 			packageName: piNPMPackageName,
 			current:     "0.83.0",
 			latest:      "0.84.1",
-		},
-		{
-			name:        "Oh My Pi",
-			tool:        ToolOmp,
-			packageName: ompNPMPackageName,
-			current:     "17.2.10",
-			latest:      "17.3.0",
 		},
 	}
 

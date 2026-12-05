@@ -208,7 +208,6 @@ export function checkPiPluginWSLStatus(): Promise<PiPluginWSLStatus> {
   return CheckPiPluginWSLStatus() as Promise<PiPluginWSLStatus>;
 }
 
-/** 各 CLI 插件面板的 WSL 目标支持描述（pi=operations；其他=占位；omp 排除）。 */
 export function getWSLPluginTargetSupport(): Promise<WSLPluginTargetEntry[]> {
   return GetWSLPluginTargetSupport() as Promise<WSLPluginTargetEntry[]>;
 }

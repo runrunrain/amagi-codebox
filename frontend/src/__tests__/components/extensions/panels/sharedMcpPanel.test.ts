@@ -8,7 +8,6 @@
  *    「共用 MCP › <名>」+ DetailHeader（编辑/删除）+ 配置 MetaGrid + env/headers
  *    值经 MaskedValue（渲染 HTML 不含明文值）+ 条目×引擎分发矩阵；
  *  - 首屏门控（store 派生）：Loading / ErrorState；空态两形态（登记文件不存在/暂无条目）；
- *  - 分发矩阵：omp excluded 只读行（无 Switch）、conflict/unsupported 未分发格禁用、
  *    unsupported 仍留旧副本的格可点、drift 徽章 + 行内「重新分发」；
  *  - 开关 off / 删除确认弹窗（含『将移除已写入各引擎配置的托管条目』警示，经 teleports）；
  *  - ErrForeignModified（错误信息含「已被外部修改」）→ danger 确认后 force=true 重试；
@@ -190,14 +189,12 @@ function panelExposed(result: PanelRenderResult): PanelExposed {
 
 // ---- 数据种子 ----
 
-const OMP_DETAIL = 'omp（config.yml）无 MCP 配置面——仓库与本机均无佐证，excluded 是裁定不是待办';
 
 const ENGINE_METAS: SharedMcpEngineMeta[] = [
   { id: 'claude', name: 'Claude', support: 'ok', targetPath: '/home/u/.claude.json', managedCount: 1 },
   { id: 'codex', name: 'Codex', support: 'ok', targetPath: '/home/u/.codex/config.toml', managedCount: 1 },
   { id: 'opencode', name: 'OpenCode', support: 'ok', targetPath: '/home/u/.config/opencode/opencode.json', managedCount: 0 },
   { id: 'pi', name: 'Pi', support: 'ok', targetPath: '/home/u/.pi/agent/mcp.json', managedCount: 0 },
-  { id: 'omp', name: 'omp', support: 'excluded', detail: OMP_DETAIL, managedCount: 0 },
 ];
 
 const META_CLAUDE = ENGINE_METAS[0];
@@ -223,7 +220,6 @@ const STDIO_ITEM: SharedMcpEntryOverview = {
       selected: false,
       reason: '目标配置已存在同名条目（非本应用写入），开启将被拒绝；请先手动处理目标文件',
     },
-    omp: { status: 'excluded', selected: false, reason: OMP_DETAIL },
   },
 };
 
@@ -246,7 +242,6 @@ const HTTP_ITEM: SharedMcpEntryOverview = {
     },
     opencode: { status: 'not-distributed', selected: false },
     pi: { status: 'unsupported', selected: false, reason: 'Pi 无法表达此形态' },
-    omp: { status: 'excluded', selected: false, reason: OMP_DETAIL },
   },
 };
 
@@ -263,7 +258,6 @@ function seedStore(
   if (extra.registryExists !== undefined) store.registryExists = extra.registryExists;
 }
 
-/** 统计 html 中 Switch 按钮个数（omp 行无 Switch 的断言基础） */
 function countSwitches(html: string): number {
   return (html.match(/class="switch(?: off)?"/g) ?? []).length;
 }
@@ -458,16 +452,12 @@ describe('SharedMcpPanel 详情态', () => {
     expect(html).toContain('同名冲突');
   });
 
-  it('omp 排除态：excluded 徽章 + 裁定原因一句 + 无 Switch（OMT/omp 排除展示断言）', async () => {
+  it('四个可分发引擎均提供开关', async () => {
     const store = useSharedMcpStore();
     seedStore(store, [STDIO_ITEM]);
     const result = await renderPanel();
     panelExposed(result).selectEntry(STDIO_ITEM);
     const html = await renderInstanceAgain(panelInstance(result));
-    expect(html).toContain('裁定排除');
-    expect(html).toContain('无 MCP 配置面');
-    expect(html).toContain('excluded 是裁定不是待办');
-    // 四引擎各一个 Switch，omp 行无
     expect(countSwitches(html)).toBe(4);
   });
 

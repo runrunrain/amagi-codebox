@@ -17,7 +17,6 @@ var darwinBaselinePATH = []string{"/opt/homebrew/bin", "/usr/local/bin", "/usr/b
 // /usr/sbin, /sbin) for the remainder of the current process and returns a
 // restore function. It exists so tests OUTSIDE this package can isolate
 // resolution from real host binaries living under those directories (e.g.
-// a Homebrew-installed omp under /opt/homebrew/bin on the test machine);
 // production code must not call it. Not safe for concurrent use.
 func ControlDarwinBaselinePATH(dirs []string) (restore func()) {
 	previous := darwinBaselinePATH

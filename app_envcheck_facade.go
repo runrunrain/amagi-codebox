@@ -249,8 +249,8 @@ func parseCLITool(tool string) (envcheck.CLITool, error) {
 		return envcheck.ToolCodex, nil
 	case "pi":
 		return envcheck.ToolPi, nil
-	case "omp":
-		return envcheck.ToolOmp, nil
+	case "agy":
+		return envcheck.ToolAgy, nil
 	default:
 		return "", fmt.Errorf("unknown CLI tool: %s", tool)
 	}

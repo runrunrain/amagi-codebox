@@ -274,7 +274,7 @@ func TestGetCachedStatus_MultipleCheckOneCallsPreservesAllItems(t *testing.T) {
 	svc.CheckOne(ToolOpenCode)
 	svc.CheckOne(ToolCodex)
 	svc.CheckOne(ToolPi)
-	svc.CheckOne(ToolOmp)
+	svc.CheckOne(ToolAgy)
 
 	// Assert: all three tools present in cache
 	cached := svc.GetCachedStatus()

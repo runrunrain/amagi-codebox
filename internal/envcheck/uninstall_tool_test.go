@@ -326,44 +326,44 @@ func TestUninstallToolHomebrewChannel(t *testing.T) {
 	home := guiEnvIsolation(t)
 	t.Setenv("FNM_DIR", "")
 	brewPrefix := filepath.Join(home, "homebrew")
-	cellars := filepath.Join(brewPrefix, "Cellar", "omp", "17.2.10", "bin")
+	cellars := filepath.Join(brewPrefix, "Cellar", "opencode", "17.2.10", "bin")
 	if err := os.MkdirAll(cellars, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeTestExecutable(t, cellars, "omp")
+	writeTestExecutable(t, cellars, "opencode")
 	brewBin := filepath.Join(brewPrefix, "bin")
 	if err := os.MkdirAll(brewBin, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	writeTestExecutable(t, brewBin, "brew")
 	// PATH sees the opt symlink dir (the usual brew layout).
-	if err := os.MkdirAll(filepath.Join(brewPrefix, "opt", "omp"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(brewPrefix, "opt", "opencode"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", brewBin+string(os.PathListSeparator)+filepath.Join(brewPrefix, "opt", "omp", "bin"))
-	_ = os.Symlink(cellars, filepath.Join(brewPrefix, "opt", "omp", "bin"))
-	t.Cleanup(func() { _ = os.Remove(filepath.Join(brewPrefix, "opt", "omp", "bin")) })
+	t.Setenv("PATH", brewBin+string(os.PathListSeparator)+filepath.Join(brewPrefix, "opt", "opencode", "bin"))
+	_ = os.Symlink(cellars, filepath.Join(brewPrefix, "opt", "opencode", "bin"))
+	t.Cleanup(func() { _ = os.Remove(filepath.Join(brewPrefix, "opt", "opencode", "bin")) })
 
 	var brewUninstalled bool
 	runner := &specRunner{respond: func(spec platform.CommandSpec) (*platform.ProcessResult, error) {
 		base := filepath.Base(spec.Path)
 		switch {
-		case strings.Contains(base, "omp") && !strings.Contains(base, "brew") && len(spec.Args) > 0 && (spec.Args[0] == "--version" || spec.Args[0] == "-v"):
-			return &platform.ProcessResult{Stdout: "omp 17.2.10"}, nil
+		case strings.Contains(base, "opencode") && !strings.Contains(base, "brew") && len(spec.Args) > 0 && (spec.Args[0] == "--version" || spec.Args[0] == "-v"):
+			return &platform.ProcessResult{Stdout: "opencode 17.2.10"}, nil
 		case strings.Contains(base, "brew") && len(spec.Args) >= 1 && spec.Args[0] == "--prefix":
 			return &platform.ProcessResult{Stdout: brewPrefix}, nil
-		case strings.Contains(base, "brew") && len(spec.Args) >= 2 && spec.Args[0] == "uninstall" && spec.Args[1] == "omp":
+		case strings.Contains(base, "brew") && len(spec.Args) >= 2 && spec.Args[0] == "uninstall" && spec.Args[1] == "opencode":
 			brewUninstalled = true
-			_ = os.RemoveAll(filepath.Join(brewPrefix, "Cellar", "omp"))
-			_ = os.Remove(filepath.Join(brewPrefix, "opt", "omp", "bin"))
-			return &platform.ProcessResult{Stdout: "Uninstalling /opt/.../Cellar/omp/17.2.10"}, nil
+			_ = os.RemoveAll(filepath.Join(brewPrefix, "Cellar", "opencode"))
+			_ = os.Remove(filepath.Join(brewPrefix, "opt", "opencode", "bin"))
+			return &platform.ProcessResult{Stdout: "Uninstalling /opt/.../Cellar/opencode/17.2.10"}, nil
 		default:
 			return &platform.ProcessResult{}, os.ErrNotExist
 		}
 	}}
 	svc := NewServiceWithRunner(runner)
 
-	if _, err := svc.startUninstallTool(ToolOmp); err != nil {
+	if _, err := svc.startUninstallTool(ToolOpenCode); err != nil {
 		t.Fatalf("startUninstallTool: %v", err)
 	}
 	op := waitForTerminalOperation(t, svc, 15*time.Second)
@@ -371,7 +371,7 @@ func TestUninstallToolHomebrewChannel(t *testing.T) {
 		t.Fatalf("homebrew uninstall should succeed, got status=%s message=%q error=%q", op.Status, op.Message, op.Error)
 	}
 	if !brewUninstalled {
-		t.Fatal("uninstall must run `brew uninstall omp` for a Cellar-owned installation")
+		t.Fatal("uninstall must run `brew uninstall opencode` for a Cellar-owned installation")
 	}
 }
 

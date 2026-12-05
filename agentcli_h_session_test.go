@@ -308,9 +308,9 @@ func (r *recordingLauncher) LaunchPiSession(modelName, providerID, mode, workDir
 	return "id-pi", nil
 }
 
-func (r *recordingLauncher) LaunchOmpSession(modelName, providerID, mode, workDir, shellPath string) (string, error) {
-	r.calls = append(r.calls, fmt.Sprintf("LaunchOmpSession(%q,%q,%q,%q,%q)", modelName, providerID, mode, workDir, shellPath))
-	return "id-omp", nil
+func (r *recordingLauncher) LaunchAgySession(modelName, providerID, mode, workDir, shellPath string) (string, error) {
+	r.calls = append(r.calls, fmt.Sprintf("LaunchAgySession(%q,%q,%q,%q,%q)", modelName, providerID, mode, workDir, shellPath))
+	return "id-agy", nil
 }
 
 func TestDispatchAgentLaunch(t *testing.T) {
@@ -334,9 +334,9 @@ func TestDispatchAgentLaunch(t *testing.T) {
 		{"pi 带 shell",
 			agentLaunchParams{AppType: "pi", Model: "m", Provider: "pv", Mode: "embedded", WorkDir: "/w", Shell: "/bin/zsh"},
 			`LaunchPiSession("m","pv","embedded","/w","/bin/zsh")`},
-		{"omp",
-			agentLaunchParams{AppType: "omp", Model: "m2", Mode: "embedded", WorkDir: "/w"},
-			`LaunchOmpSession("m2","","embedded","/w","")`},
+		{"agy",
+			agentLaunchParams{AppType: "agy", Model: "m2", Mode: "embedded", WorkDir: "/w"},
+			`LaunchAgySession("m2","","embedded","/w","")`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

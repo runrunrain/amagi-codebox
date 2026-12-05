@@ -1,7 +1,7 @@
 # diting full 审核：共用中心全阶段 diff（feat/shared-extensions-center vs master）
 
 - 审核对象：分支 `feat/shared-extensions-center`（HEAD f61b39c6），基线 master，`git diff master...HEAD`（4 commit，74 文件 +10520/-211）。
-- 方法：逐文件读 diff 与关键实现（internal/sharedext 全部源文件、app.go Shared Extensions 段、codexplugin/piplugin/ompplugin/opencodeplugin 改动、前端 api/store/composable/面板），对 7 项高风险关注面逐项构造失败假设并核实；Critical/Major 全部以取证脚本实证（`go test -overlay` 注入 `internal/sharedext` 运行，项目树零污染；脚本与输出归档于 `agent-outputs/workflow/shared-extensions-center/diting-evidence/`）。
+- Critical/Major 全部以取证脚本实证（`go test -overlay` 注入 `internal/sharedext` 运行，项目树零污染；脚本与输出归档于 `agent-outputs/workflow/shared-extensions-center/diting-evidence/`）。
 - 复核通过项（有反例假设但未成立）：zip 解包防护（穿越/绝对路径/盘符/大小/数量/symlink/实际字节兜底均完备）；备份轮转真实（backupConfigFile + pruneBackups ≤3，测试覆盖）；MCP JSON 三格式解析与幂等删除；删除拦截双层（后端 plugin 来源不入 registry→Delete 报「不存在」；前端 canDelete=managed；聚合不可能把非 CodeBox 条目错标 managed）；pi 过滤与 pi 1.5.2 TUI 互认（本机真 pi 只读实测：四键 `!**` 与 `-skills/alpha/SKILL.md` 两形态 `pi list` 均正常解析）；pi settings.json 手术对非法 JSON 拒改（json.Valid + 原子写）；前端 MCP 导入部分成功信封透出、targets 保存失败回滚（computed 回读 store 即回滚）。
 
 ## Findings
@@ -40,7 +40,7 @@
 
 ### M2｜Major｜internal/sharedext/deploy.go:25,95（deploySkillLocked→replaceDir）— 部署覆盖目标同名目录无检测无警告 → 用户自建同名 skill 静默丢失
 
-- **触发条件**：用户在 `~/.claude/skills/<name>`（或 pi/omp/codex/opencode 对应 skills 目录）自建了与共享 skill 同名的目录（热门名字如 git/pdf/docx 容易撞）。首次启用分发时 `replaceDir` 无条件替换：旧目录 rename 移走 → 新目录就位 → `_ = os.RemoveAll(oldDir)`。
+- **触发条件**：用户在 `~/.claude/skills/<name>`（或 pi/codex/opencode 对应 skills 目录）自建了与共享 skill 同名的目录（热门名字如 git/pdf/docx 容易撞）。首次启用分发时 `replaceDir` 无条件替换：旧目录 rename 移走 → 新目录就位 → `_ = os.RemoveAll(oldDir)`。
 - **实际影响**：用户自建 skill 内容被静默删除，无 warn、无备份、UI 无提示；之后禁用/删除共享 skill 时回收会把替换版也删掉——同名目录下用户内容永久丢失。对照 MCP 分发有「同名且内容不一致 → 覆盖但 warn」检测（deploy.go:258-268），skill 目录完全没有等价防护，任务书关注面 3 点名的问题。
 - **证据**：静态路径（deploy.go:95-140 replaceDirLogged 无任何目标预检；测试 skills_deploy_test.go 的幂等覆盖用例也确认重复部署直接替换）；Deployed 记录仅约束回收，不约束首次覆盖。
 - **修复方向**：deploySkillLocked 对「目标已存在且不在 Deployed 清单」的引擎记 warn 日志 + 前端确认提示（或至少 warn）；可选做一次性 `.bak` 目录改名而非直接 RemoveAll。
@@ -68,9 +68,9 @@
 
 ## 覆盖、盲区与验证可信度
 
-- **覆盖**：任务书 7 项关注面全部逐项核查（见开头复核通过项 + findings 映射）；internal/sharedext 9 源文件逐行读；app.go Shared Extensions 段（6827-7280）逐行读；codex/pi/omp/opencode 四引擎 diff 逐行读；前端 api/store/composable/面板与 8 个新测试文件读；wailsjs 生成物抽查（与绑定面一致）。
+- **覆盖**：任务书 7 项关注面全部逐项核查（见开头复核通过项 + findings 映射）；internal/sharedext 9 源文件逐行读；app.go Shared Extensions 段（6827-7280）逐行读；codex/pi/opencode 四引擎 diff 逐行读；前端 api/store/composable/面板与 8 个新测试文件读；wailsjs 生成物抽查（与绑定面一致）。
 - **测试复核**：`go test ./internal/sharedext/ -count=1 -race` ok；四插件包 + root app（Shared 相关）全 ok；`go vet`（本分支改动面 + root）RC=0；前端 `npx vitest run` 41 文件 375 用例全过。P1/P4 报告声称的验证基本可信；P4 报告提及的 TestConcurrentRegistryAccess 偶发失败已在本分支修复（前置导入注释），本次 -race 多轮未见复现。
-- **盲区**：① omp marketplace `installed_plugins.json` 字段形态无实样（P4 自认，三候选容错+未命中为空，风险限于聚合漏列非损坏）；② codex CLI 对非法 TOML 的具体报错行为未实测（本机无独立 codex CLI；C2/C3 的非法性判定依据 TOML v1.0 规范 bare key/表头语法，证据充分）；③ Windows（ConPTY/文件锁/ACL）场景未覆盖，本机 darwin/arm64；④ 全仓 `go test ./...`（48 包）未整跑（跑了个别包+race+root 相关+前端全量），非本分支改动面的既有失败不在此结论内；⑤ C2 的多行数组续行 `[x]` 形态误判（P1 报告自认的理论缺陷）未单独取证，与 C2 同根因（行级解析不理解跨行结构），修复方向覆盖。
+- ② codex CLI 对非法 TOML 的具体报错行为未实测（本机无独立 codex CLI；C2/C3 的非法性判定依据 TOML v1.0 规范 bare key/表头语法，证据充分）；③ Windows（ConPTY/文件锁/ACL）场景未覆盖，本机 darwin/arm64；④ 全仓 `go test ./...`（48 包）未整跑（跑了个别包+race+root 相关+前端全量），非本分支改动面的既有失败不在此结论内；⑤ C2 的多行数组续行 `[x]` 形态误判（P1 报告自认的理论缺陷）未单独取证，与 C2 同根因（行级解析不理解跨行结构），修复方向覆盖。
 - **取证可复现**：`diting-evidence/evidence_test.go.txt` + `overlay.json`；复跑方式：`go test -overlay <repo>/agent-outputs/workflow/shared-extensions-center/diting-evidence/overlay.json ./internal/sharedext/ -run TestDiting -v`（overlay 指向的 /tmp 源文件需先按 .txt 副本还原）。注意取证 D3 的断言表达式写错（数错 `"""` 个数）显示 FAIL，但其 t.Logf 输出即为损坏证据，结论不受影响。
 
 ## 结论

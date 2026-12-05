@@ -2,7 +2,7 @@
  * __tests__/views/WorkspacePage.webplane.test.ts — Web 会话平面（WebPlane）页面级测试（C2/C4）
  * ---------------------------------------------------------------------------
  * 验证：
- *   · TUI 会话（pi/omp）默认视图策略：
+ *   · TUI 会话（pi/agy）默认视图策略：
  *     - webui available → 默认展示 Web 会话平面（WebPlaneView），隐藏外层 ComposerBar 与 KeyTray，
  *       显示「Web 平面」徽标，大厅返回键；
  *     - webui probing → 展示 Web 平面加载态，隐藏 ComposerBar；
@@ -576,7 +576,7 @@ describe('WorkspacePage Web会话平面集成（C2/C4）', () => {
   });
 
   // --- claudecode 会话（design §7.4 / t10：WorkspacePage Web 平面闸门泛化） ---
-  // 上方 pi 用例为既有回归锚（R13：闸门泛化不得误伤 pi/omp 的缺省视图与菜单策略）。
+  // 上方 pi 用例为既有回归锚（R13：闸门泛化不得误伤 pi/agy 的缺省视图与菜单策略）。
 
   describe('claudecode 会话 Web 平面入口（§7.4/t10）', () => {
     it('claudecode 会话启用 Web 平面探测（/webui 端点被命中），缺省视图仍结构化时间线', async () => {

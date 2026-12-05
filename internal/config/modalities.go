@@ -12,7 +12,7 @@ import (
 // 模型族的能力知识库，从 model id 离线推断多模态理解（输入）能力，供两条
 // 消费链自动补充：
 //
-//  1. launcher.ManagedPresetModels → pi/omp 托管模型条目的 input 字段
+//  1. launcher.ManagedPresetModels → pi 托管模型条目的 input 字段
 //     （缺失时下游默认 ["text"]，amagi-pi 守卫会误判多模态模型不支持图片，
 //     拦截 read 图片直送——实战：amagi-kimi/k3 被误拦）。
 //  2. buildVisionExportModel → ~/.agents/amagi-media-models.json（供
@@ -152,7 +152,7 @@ func InferModelModalities(providerName, modelID string) ModelModalities {
 	return mods
 }
 
-// AcceptsImageInput 该模型是否接受图片输入。Video 也计入——pi/omp 的 input
+// AcceptsImageInput 该模型是否接受图片输入。Video 也计入——pi 的 input
 // 仅 text/image 两类，视频理解模型普遍接受图片帧输入，只标 video 的模型
 // 若不下发 image input 同样会被下游守卫误拦。
 func (m ModelModalities) AcceptsImageInput() bool {

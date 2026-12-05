@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * WebPlaneView — pi/omp Web 会话平面 iframe 宿主视图（C2/C4）
+ * WebPlaneView — pi/agy Web 会话平面 iframe 宿主视图（C2/C4）
  * ---------------------------------------------------------------------------
  * 权威依据：冻结契约 C1/C2/C4；参考桌面 WebPlaneHost.vue。
  *

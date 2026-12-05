@@ -17,9 +17,9 @@ func TestNetworkPolicyRejectsAllExternalLaunchKindsBeforeSpawn(t *testing.T) {
 	_, claude := s.LaunchGuarded("claude", provider, "test", "key", config.AgentTeamsConfig{}, session.ModeTerminal, t.TempDir(), nil, nil)
 	_, codex := s.LaunchCodexArgsGuarded("codex", nil, session.ModeTerminal, t.TempDir(), nil, nil)
 	_, pi := s.LaunchPi("pi", "anthropic", "model", "", session.ModeTerminal, t.TempDir(), nil)
-	_, omp := s.LaunchOmp("omp", "openai", "model", "", session.ModeTerminal, t.TempDir(), nil)
+	_, agy := s.LaunchAgy("agy", "model", session.ModeTerminal, t.TempDir(), nil)
 	_, opencode := s.LaunchOpenCode("opencode", session.ModeTerminal, t.TempDir(), nil, "", nil, "", "")
-	for _, err := range []error{claude, codex, pi, omp, opencode} {
+	for _, err := range []error{claude, codex, pi, agy, opencode} {
 		if !errors.Is(err, sentinel) {
 			t.Fatalf("unexpected launch error: %v", err)
 		}

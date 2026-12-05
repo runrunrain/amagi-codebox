@@ -38,7 +38,6 @@ import (
 	"amagi-codebox/internal/session"
 	"amagi-codebox/internal/webui"
 	"amagi-codebox/internal/wslsupply"
-	"gopkg.in/yaml.v3"
 )
 
 // launchExecutorDeps holds the App service adapters the executor needs.
@@ -250,7 +249,6 @@ func (b *preparedEffectBuilder) buildPTYStart(proc *launchplan.ProcessStartSpec)
 	// remote-webui-plane（对齐桌面 LaunchPiSession T-1.5）：remote v1 创建/
 	// 重启的 embedded pi 会话注入 webui 端口与 v1.0.2 capability token env，
 	// 否则 /session/{id}/webui 恒为 unknown、Web 平面视图无从出现。仅 pi
-	//（与桌面口径一致，omp 不注入）；分配失败不阻断启动——扩展自选端口写
 	// 注册表，探测侧走注册表回退发现。
 	var webuiPort int
 	var webuiToken string
@@ -464,14 +462,6 @@ func (e *configMutationEffect) renderCandidate() (path string, candidate []byte,
 		}
 		candidate, err = json.MarshalIndent(cfg, "", "  ")
 		candidate = append(candidate, '\n')
-		return path, candidate, 0o600, 0o700, err
-	case launchplan.ConfigOmp:
-		path = filepath.Join(defaultOmpAgentDir(), "models.yml")
-		var cfg map[string]any
-		if err = json.Unmarshal(e.content, &cfg); err != nil {
-			return "", nil, 0, 0, fmt.Errorf("unmarshal omp config: %w", err)
-		}
-		candidate, err = yaml.Marshal(cfg)
 		return path, candidate, 0o600, 0o700, err
 	case launchplan.ConfigCodex:
 		codexHome, homeErr := platform.CodexHomeDir(os.Environ())

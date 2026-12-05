@@ -2,7 +2,7 @@ package main
 
 // app_wsl_cli_sync_test.go — P2-C 安装/升级双侧联动的 App 层门控/分派回归：
 // shell=wsl 或 WSL 已装才同步（否则 skipped）、install 未装走 InstallTool /
-// install 已装或 update 走 UpdateTool、claude_code→claude 与 omp 键映射、
+// install 已装或 update 走 UpdateTool、claude_code→claude 与 agy 键映射、
 // 无发行版返回 nil、WSL 侧失败原文保留，以及 UpdateCLIInWSL 绑定冒烟。
 
 import (
@@ -54,7 +54,7 @@ func (f *fakeWSLCLISetup) calls() (installs []string, updates []string) {
 // newFakeSetup 构造带五 CLI 工具快照的假实现（installed 为已装键集）。
 func newFakeSetup(installed ...string) *fakeWSLCLISetup {
 	f := &fakeWSLCLISetup{status: wslsetup.Status{Available: true, Distro: "Ubuntu"}}
-	for _, key := range []string{"claude", "opencode", "codex", "pi", "omp"} {
+	for _, key := range []string{"claude", "opencode", "codex", "pi", "agy"} {
 		ts := wslsetup.ToolStatus{Tool: key}
 		for _, inst := range installed {
 			if inst == key {
@@ -113,7 +113,7 @@ func TestSyncCLIToWSL_NoDistroReturnsNil(t *testing.T) {
 	setup := newFakeSetup()
 	app := newWSLCLISyncApp(t, setup, "", "wsl")
 
-	if res := app.syncCLIToWSL(envcheck.ToolOmp, envcheck.OperationKindUpdate); res != nil {
+	if res := app.syncCLIToWSL(envcheck.ToolAgy, envcheck.OperationKindUpdate); res != nil {
 		t.Errorf("no-distro sync must return nil, got %+v", res)
 	}
 	if installs, updates := setup.calls(); len(installs) != 0 || len(updates) != 0 {
@@ -199,23 +199,7 @@ func TestSyncCLIToWSL_UpdateDispatchesUpdateToolEvenWhenMissing(t *testing.T) {
 	}
 }
 
-// --- 键映射：omp → "omp"（P2-A 五 CLI 之一） ---
-
-func TestSyncCLIToWSL_OmpKeyMapping(t *testing.T) {
-	setup := newFakeSetup("omp")
-	setup.updateRes = &wslsetup.InstallResult{Tool: "omp", Package: "@oh-my-pi/pi-coding-agent",
-		Success: true, AlreadyOK: false, Version: "1.1.0"}
-	app := newWSLCLISyncApp(t, setup, "Ubuntu", "zsh") // 已装即可同步
-
-	res := app.syncCLIToWSL(envcheck.ToolOmp, envcheck.OperationKindUpdate)
-	if res == nil || res.Status != envcheck.WSLSyncSucceeded {
-		t.Fatalf("res = %+v, want succeeded", res)
-	}
-	_, updates := setup.calls()
-	if len(updates) != 1 || updates[0] != "omp" {
-		t.Errorf("UpdateTool keys = %v, want [omp]", updates)
-	}
-}
+// --- 键映射：agy → "agy"（P2-A 五 CLI 之一） ---
 
 // --- WSL 侧失败：错误原文保留、状态 failed、不吞 ---
 

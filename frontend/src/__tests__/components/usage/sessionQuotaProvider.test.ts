@@ -9,9 +9,8 @@ import { sessionQuotaProvider } from '../../../components/usage/quotaModel'
  * error（不落盘不留日志），条上常显「额度获取失败」。
  */
 describe('sessionQuotaProvider', () => {
-  it('pi/omp 会话：真实 provider 名取自 Preset 字段', () => {
+  it('pi 会话：真实 provider 名取自 Preset 字段', () => {
     expect(sessionQuotaProvider({ appType: 'pi', provider: 'pi', preset: 'glm' })).toBe('glm')
-    expect(sessionQuotaProvider({ appType: 'omp', provider: 'omp', preset: 'kimi' })).toBe('kimi')
   })
 
   it('pi 会话未选 provider（preset 空）→ 空串（额度不可查）', () => {

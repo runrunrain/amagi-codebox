@@ -11,7 +11,7 @@
 // 契约体字段对齐 mobile/src/lib/contract（M0-03 冻结）；本文件构造的是测试夹具，
 // 不 import 前端实现（route mock 在浏览器外）。
 // P2-D 夹具迁移：CLI 启动器已是两步交互（点卡片选中 → 表单内「启动会话」提交），
-// 且 CLI 面板扩为五类（+ Oh My Pi）——卡片定位改精确标签匹配（「Pi」不再子串误中）。
+// 且 CLI 面板扩为五类（+ Antigravity CLI）——卡片定位改精确标签匹配（「Pi」不再子串误中）。
 // ---------------------------------------------------------------------------
 
 import { expect, test, type Page, type Route } from '@playwright/test'
@@ -104,7 +104,7 @@ async function enterLobby(page: Page) {
   await expect(page.locator('.lobby-title')).toHaveText('会话大厅')
 }
 
-/** 按展示标签精确定位 CLI 卡片（exact 匹配；避免「Pi」子串误中「Oh My Pi」）。 */
+/** 按展示标签精确定位 CLI 卡片（exact 匹配；避免「Pi」子串误中「Antigravity CLI」）。 */
 function cliCard(page: Page, label: string) {
   return page.locator('.cli-card').filter({ has: page.getByText(label, { exact: true }) })
 }
@@ -302,8 +302,7 @@ test.describe('M2-B PG-02 会话大厅', () => {
     await expect(piCard).toContainText('宿主不可用：未安装或未配置')
     await expect(cliCard(page, 'OpenCode')).toBeDisabled()
     await expect(cliCard(page, 'Codex')).toBeEnabled()
-    // 五类面板：availability 清单缺失的第 5 类（omp 不在 mock 内）按不可用处理。
-    await expect(cliCard(page, 'Oh My Pi')).toBeDisabled()
+    await expect(cliCard(page, 'Antigravity CLI')).toBeDisabled()
     await page.screenshot({ path: shotName(testInfo, 'cli-unavailable'), fullPage: true })
     expect(consoleErrors).toEqual([])
   })

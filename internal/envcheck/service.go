@@ -256,8 +256,8 @@ func (s *Service) CheckOne(tool CLITool) (*CheckStatus, error) {
 	case ToolPi:
 		status, err := s.checkPi()
 		return s.finishToolCheck(status, err)
-	case ToolOmp:
-		status, err := s.checkOmp()
+	case ToolAgy:
+		status, err := s.checkAgy()
 		return s.finishToolCheck(status, err)
 	}
 	return nil, fmt.Errorf("envcheck CheckOne not implemented for tool: %s", tool)
@@ -289,6 +289,10 @@ func (s *Service) populateCanInstall(status *CheckStatus) {
 		return
 	}
 
+	if status.Tool == ToolAgy {
+		status.InstallBlockedReason = "请使用 Google Antigravity CLI 官方安装程序"
+		return
+	}
 	npmAvailable, npmResolvedErr := s.ensureNPMAvailabilityCached()
 
 	// Compute per-method install availability for Claude Code.
@@ -430,7 +434,7 @@ func (s *Service) CheckLatestVersion(tool CLITool) (latestVersion string, err er
 }
 
 func (s *Service) enrichWithLatestVersion(status *CheckStatus) {
-	if status == nil || !status.Installed || strings.TrimSpace(status.Version) == "" {
+	if status == nil || status.Tool == ToolAgy || !status.Installed || strings.TrimSpace(status.Version) == "" {
 		return
 	}
 	latestVersion, err := s.CheckLatestVersion(status.Tool)
@@ -455,8 +459,8 @@ func (s *Service) checkLatestVersion(tool CLITool) (string, error) {
 		return s.npmPackageVersion("@openai/codex")
 	case ToolPi:
 		return s.npmPackageVersion(piNPMPackageName)
-	case ToolOmp:
-		return s.npmPackageVersion(ompNPMPackageName)
+	case ToolAgy:
+		return "", fmt.Errorf("请通过 agy update 更新 Antigravity CLI")
 	default:
 		return "", fmt.Errorf("unsupported CLI tool: %s", tool)
 	}
@@ -558,13 +562,13 @@ func (s *Service) GetCachedStatus() *OverallStatus {
 
 // SupportedTools returns the stable checking order for all managed CLI tools.
 func SupportedTools() []CLITool {
-	return []CLITool{ToolClaudeCode, ToolOpenCode, ToolCodex, ToolPi, ToolOmp}
+	return []CLITool{ToolClaudeCode, ToolOpenCode, ToolCodex, ToolPi, ToolAgy}
 }
 
 // IsValidCLITool reports whether tool is supported by EnvCheck.
 func IsValidCLITool(tool CLITool) bool {
 	switch tool {
-	case ToolClaudeCode, ToolOpenCode, ToolCodex, ToolPi, ToolOmp:
+	case ToolClaudeCode, ToolOpenCode, ToolCodex, ToolPi, ToolAgy:
 		return true
 	default:
 		return false

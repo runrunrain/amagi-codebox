@@ -72,8 +72,8 @@ describe('Major 1：受理回执接管状态（snapshot-error 场景）', () => 
   });
 
   it('running 观察透传 progress/message；随后终态清空 pending，不再产出事件', () => {
-    let st = begin({ id: 'op-3', tool: 'omp', kind: 'install' });
-    let r = feed(st, { id: 'op-3', tool: 'omp', kind: 'install', status: 'running', progress: 40, message: 'downloading' }, T0 + 1000);
+    let st = begin({ id: 'op-3', tool: 'pi', kind: 'install' });
+    let r = feed(st, { id: 'op-3', tool: 'pi', kind: 'install', status: 'running', progress: 40, message: 'downloading' }, T0 + 1000);
     expect(r.running).toBe(true);
     expect(r.progress).toBe(40);
     st = r.state;
@@ -82,11 +82,11 @@ describe('Major 1：受理回执接管状态（snapshot-error 场景）', () => 
     expect(r.running).toBe(true);
     expect(r.progress).toBe(40);
     st = r.state;
-    r = feed(st, { id: 'op-3', tool: 'omp', kind: 'install', status: 'succeeded', progress: 100, result: { version: '1.1.0' } }, T0 + 4000);
+    r = feed(st, { id: 'op-3', tool: 'pi', kind: 'install', status: 'succeeded', progress: 100, result: { version: '1.1.0' } }, T0 + 4000);
     expect(r.event).toBe('terminal');
     st = r.state;
     // 终态后同 id 的陈旧 running 快照不再产生任何事件（防回退）
-    r = feed(st, { id: 'op-3', tool: 'omp', kind: 'install', status: 'running', progress: 55 }, T0 + 5000);
+    r = feed(st, { id: 'op-3', tool: 'pi', kind: 'install', status: 'running', progress: 55 }, T0 + 5000);
     expect(r.event).toBe('none');
     expect(r.running).toBe(false);
   });

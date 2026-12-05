@@ -1,6 +1,6 @@
 # 内嵌终端
 
-面向 Amagi CodeBox 的终端用户。本篇说明应用内嵌终端（`/terminal` 页）的工作原理、平台差异、可配置项，以及终端会话从启动到退出的行为。终端是 Claude Code / Pi / OpenCode / Oh My Pi / Codex 五种引擎在 `embedded` 启动模式下的承载界面，理解其机制有助于解释视觉抖动、历史回放、跨平台字体渲染等常见现象。
+面向 Amagi CodeBox 的终端用户。本篇说明应用内嵌终端（`/terminal` 页）的工作原理、平台差异、可配置项，以及终端会话从启动到退出的行为。终端是 Claude Code / Pi / OpenCode / Antigravity CLI / Codex 五种引擎在 `embedded` 启动模式下的承载界面，理解其机制有助于解释视觉抖动、历史回放、跨平台字体渲染等常见现象。
 
 相关参考：
 
@@ -153,7 +153,7 @@ xterm 加载两类链接 provider：
 | 快捷键 | 行为 |
 |--------|------|
 | 普通按键 | 直接发送到 PTY（经 `PtyWrite`） |
-| `Shift+Enter`（Pi / OMP） | 发送 CSI-u `ESC [ 13 ; 2 u`，保留 Shift 修饰键并在输入框内插入换行 |
+| `Shift+Enter`（Pi） | 发送 CSI-u `ESC [ 13 ; 2 u`，保留 Shift 修饰键并在输入框内插入换行 |
 | `Ctrl+C`（有选区） | 复制选区到剪贴板，不发送 SIGINT |
 | `Ctrl+C`（无选区） | 转发 SIGINT 到 PTY |
 | `Ctrl+V` | 阻止默认；粘贴走 xterm textarea 的 paste 事件钩子（见下） |
@@ -205,7 +205,7 @@ Shell 在会话设置页 `/`（`SessionSettingsView`）选定，存储于 `setti
 | OpenCode | `dashboard.openCodeShell` |
 | Codex | `dashboard.codexShell` |
 | Pi | `dashboard.piShell` |
-| Oh My Pi | `dashboard.ompShell` |
+| Antigravity CLI | `dashboard.agyShell` |
 | 通用（legacy） | `dashboard.shell` |
 
 默认值由平台能力 `DefaultShellKey` 决定：Windows 为 `wsl`（无可用 WSL 发行版时回退 pwsh/powershell/cmd），macOS 为 `zsh`。

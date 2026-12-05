@@ -42,34 +42,34 @@ func TestNormalizeDashboardDefaults_PreservesExplicitEngineModes(t *testing.T) {
 	}
 }
 
-// TestNormalizeDashboardDefaults_OmpModeAndShell 验证 omp 引擎默认值与透传
-// （复刻 PiMode/PiShell 语义）：缺省时 OmpMode=embedded、OmpShell 跟随 Shell；
+// TestNormalizeDashboardDefaults_AgyModeAndShell 验证 agy 引擎默认值与透传
+// （复刻 PiMode/PiShell 语义）：缺省时 AgyMode=embedded、AgyShell 跟随 Shell；
 // 显式设置时原样保留。用 darwin 语义验证（zsh/bash 是 darwin 目录里的合法 key；
 // 在 windows 上它们会被跨平台 sanitize 重写，由
 // TestNormalizeDashboardDefaults_SanitizesCrossPlatformShellKeys 覆盖）。
-func TestNormalizeDashboardDefaults_OmpModeAndShell(t *testing.T) {
+func TestNormalizeDashboardDefaults_AgyModeAndShell(t *testing.T) {
 	// 缺省：embedded + 跟随全局 Shell。
 	d := DashboardDefaults{Shell: "zsh"}
 	normalizeDashboardDefaultsForOS(&d, "darwin")
-	if d.OmpMode != "embedded" {
-		t.Fatalf("OmpMode = %q, want embedded", d.OmpMode)
+	if d.AgyMode != "embedded" {
+		t.Fatalf("AgyMode = %q, want embedded", d.AgyMode)
 	}
-	if d.OmpShell != "zsh" {
-		t.Fatalf("OmpShell = %q, want zsh (follows Shell)", d.OmpShell)
+	if d.AgyShell != "zsh" {
+		t.Fatalf("AgyShell = %q, want zsh (follows Shell)", d.AgyShell)
 	}
 
 	// 无全局 Shell：回退 pwsh。
 	d2 := DashboardDefaults{}
 	normalizeDashboardDefaultsForOS(&d2, "darwin")
-	if d2.OmpShell != "pwsh" {
-		t.Fatalf("OmpShell = %q, want pwsh fallback", d2.OmpShell)
+	if d2.AgyShell != "pwsh" {
+		t.Fatalf("AgyShell = %q, want pwsh fallback", d2.AgyShell)
 	}
 
 	// 显式值保留。
-	d3 := DashboardDefaults{OmpMode: "terminal", OmpShell: "bash"}
+	d3 := DashboardDefaults{AgyMode: "terminal", AgyShell: "bash"}
 	normalizeDashboardDefaultsForOS(&d3, "darwin")
-	if d3.OmpMode != "terminal" || d3.OmpShell != "bash" {
-		t.Fatalf("explicit omp values not preserved: mode=%q shell=%q", d3.OmpMode, d3.OmpShell)
+	if d3.AgyMode != "terminal" || d3.AgyShell != "bash" {
+		t.Fatalf("explicit agy values not preserved: mode=%q shell=%q", d3.AgyMode, d3.AgyShell)
 	}
 }
 
@@ -86,7 +86,7 @@ func TestNormalizeDashboardDefaults_SanitizesCrossPlatformShellKeys(t *testing.T
 		OpenCodeShell: "/bin/zsh", // 自定义路径：不重写
 		CodexShell:    "bash",
 		PiShell:       "fish",
-		OmpShell:      "pwsh", // 双平台合法：不重写
+		AgyShell:      "pwsh", // 双平台合法：不重写
 	}
 	normalizeDashboardDefaultsForOS(&d, "windows")
 	if d.ClaudeShell != "pwsh" {
@@ -98,8 +98,8 @@ func TestNormalizeDashboardDefaults_SanitizesCrossPlatformShellKeys(t *testing.T
 	if d.CodexShell != "pwsh" || d.PiShell != "pwsh" {
 		t.Fatalf("bash/fish not sanitized on windows: codex=%q pi=%q", d.CodexShell, d.PiShell)
 	}
-	if d.OmpShell != "pwsh" {
-		t.Fatalf("OmpShell = %q, want pwsh (valid on both platforms)", d.OmpShell)
+	if d.AgyShell != "pwsh" {
+		t.Fatalf("AgyShell = %q, want pwsh (valid on both platforms)", d.AgyShell)
 	}
 
 	d2 := DashboardDefaults{ClaudeShell: "wsl", CodexShell: "powershell", PiShell: "cmd"}
@@ -109,24 +109,24 @@ func TestNormalizeDashboardDefaults_SanitizesCrossPlatformShellKeys(t *testing.T
 	}
 }
 
-// TestDashboardDefaults_OmpModeRoundTrip 验证 OmpMode/OmpShell 经
+// TestDashboardDefaults_AgyModeRoundTrip 验证 AgyMode/AgyShell 经
 // SetDashboardDefaults/GetDashboardDefaults 完整往返（透传不丢失）。
-func TestDashboardDefaults_OmpModeRoundTrip(t *testing.T) {
+func TestDashboardDefaults_AgyModeRoundTrip(t *testing.T) {
 	svc := NewService(t.TempDir())
 	if err := svc.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 	d := svc.GetDashboardDefaults()
-	d.OmpMode = "terminal"
+	d.AgyMode = "terminal"
 	// fish 是 darwin 目录 key，在 windows 会被 sanitize；round-trip 透传语义
 	// 用双平台合法的 pwsh 验证（跨平台重写由 SanitizesCrossPlatformShellKeys 覆盖）。
-	d.OmpShell = "pwsh"
+	d.AgyShell = "pwsh"
 	if err := svc.SetDashboardDefaults(d); err != nil {
 		t.Fatalf("SetDashboardDefaults: %v", err)
 	}
 	got := svc.GetDashboardDefaults()
-	if got.OmpMode != "terminal" || got.OmpShell != "pwsh" {
-		t.Fatalf("round-trip omp = mode:%q shell:%q, want terminal/pwsh", got.OmpMode, got.OmpShell)
+	if got.AgyMode != "terminal" || got.AgyShell != "pwsh" {
+		t.Fatalf("round-trip agy = mode:%q shell:%q, want terminal/pwsh", got.AgyMode, got.AgyShell)
 	}
 }
 

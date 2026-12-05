@@ -1,5 +1,4 @@
 // useModelCatalog - provider→model 目录的加载与 spec 拆装逻辑。
-// pi 与 omp 的目录 JSON 形态一致（providers[].{name,api,models[]}），
 // 两端的可视化配置组件共用本 composable 实现「provider → model →
 // thinking level」三级下拉关联，避免手写 provider/model:level spec 出错。
 import { ref } from 'vue';

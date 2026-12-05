@@ -153,7 +153,7 @@
 
       <!-- 推理强度 / 思考强度 -->
       <div class="form-section">
-        <div class="form-section-title">推理强度（{{ format === 'anthropic' ? 'Claude Code Effort Level' : 'Codex / Pi / OMP 共用' }}）</div>
+        <div class="form-section-title">推理强度（{{ format === 'anthropic' ? 'Claude Code Effort Level' : 'Codex / Pi 共用' }}）</div>
         <div class="form-row">
           <div class="form-group">
             <label class="form-label">推理强度</label>
@@ -235,7 +235,7 @@
           <span v-if="probeHint" class="probe-hint" :class="probeHintTone">{{ probeHint }}</span>
         </div>
         <p class="form-hint">
-          识图 / 识视频标记声明模型能力：驱动 pi/omp 托管条目的 input 声明与守卫放行，并参与探测 / 知识库自动判定（已知多模态模型族自动识别，无需手动标记；「实弹探测」向 Provider 端点发送 1x1 测试图确证能力，结论写入 ~/.agents/amagi-modalities.json）。「导出到识图 / 识视频清单」控制是否把该预设写入 ~/.agents/amagi-media-models.json 供 amagi-media-understanding 消费（默认开；关闭后仅本地 CLI 守卫放行，不进 skill 清单）。仅 OpenAI 兼容 Provider 会导出。
+          识图 / 识视频标记声明模型能力：驱动 pi 托管条目的 input 声明与守卫放行，并参与探测 / 知识库自动判定（已知多模态模型族自动识别，无需手动标记；「实弹探测」向 Provider 端点发送 1x1 测试图确证能力，结论写入 ~/.agents/amagi-modalities.json）。「导出到识图 / 识视频清单」控制是否把该预设写入 ~/.agents/amagi-media-models.json 供 amagi-media-understanding 消费（默认开；关闭后仅本地 CLI 守卫放行，不进 skill 清单）。仅 OpenAI 兼容 Provider 会导出。
         </p>
       </div>
 
@@ -249,7 +249,7 @@
           </div>
         </div>
         <p class="form-hint">
-          开启后该预设的模型将随 Provider 写入 Pi / OMP 的托管模型配置（models.json / models.yml），供 CLI 独立会话选用；OpenCode 不受影响。
+          开启后该预设的模型将随 Provider 写入 Pi 的托管模型配置（models.json / models.yml），供 CLI 独立会话选用；OpenCode 不受影响。
         </p>
       </div>
     </div>
@@ -296,7 +296,7 @@ const store = useProviderStore();
 const loading = ref(false);
 
 // 实弹探测（契约 docs/vision-export-contract.md v1.2）：用户主动触发，结论由
-// 后端统一落库（设备知识库 + 视觉导出 + pi/omp 同步），此处只负责展示结果。
+// 后端统一落库（设备知识库 + 视觉导出 + pi 同步），此处只负责展示结果。
 const probing = ref(false);
 const probeHint = ref('');
 const probeHintTone = ref<'ok' | 'warn'>('ok');
@@ -505,7 +505,7 @@ async function handleSave() {
       hasParameters = true;
     }
     // 推理强度：Claude Code 通过 CLAUDE_CODE_EFFORT_LEVEL，Codex 通过
-    // model_reasoning_effort 单进程覆盖，Pi / OMP 通过 --thinking。
+    // model_reasoning_effort 单进程覆盖，Pi 通过 --thinking。
     if (form.reasoningEffort) {
       parameters.reasoning_effort = form.reasoningEffort;
       hasParameters = true;

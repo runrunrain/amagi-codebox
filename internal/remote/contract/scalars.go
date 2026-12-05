@@ -58,7 +58,7 @@ const (
 	CLITypeOpenCode   CLIType = "opencode"
 	CLITypeCodex      CLIType = "codex"
 	CLITypePi         CLIType = "pi"
-	CLITypeOmp        CLIType = "omp"
+	CLITypeAgy        CLIType = "agy"
 )
 
 // KnownCLITypes is the complete set of CLI types in canonical order.
@@ -67,7 +67,7 @@ var KnownCLITypes = []CLIType{
 	CLITypeOpenCode,
 	CLITypeCodex,
 	CLITypePi,
-	CLITypeOmp,
+	CLITypeAgy,
 }
 
 // SessionState enumerates the five frozen session lifecycle states. `removed`
