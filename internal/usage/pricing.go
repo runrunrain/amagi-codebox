@@ -62,7 +62,7 @@ func (p *PricingService) Load() error {
 	if cfg.FallbackPolicy.CNYToUSDFixedRate == 0 {
 		cfg.FallbackPolicy.CNYToUSDFixedRate = 0.14
 	}
-	changed := mergeMissingBuiltinPricing(&cfg, defaultPricingData())
+	changed := mergeBuiltinPricing(&cfg, defaultPricingData())
 	p.data = &cfg
 	p.mu.Unlock()
 	if changed {
@@ -71,17 +71,16 @@ func (p *PricingService) Load() error {
 	return nil
 }
 
-// mergeMissingBuiltinPricing lets existing user pricing files receive new
-// built-in models without overwriting prices the user explicitly customized.
-// It is intentionally keyed by model pattern, the same key used by Resolve.
-func mergeMissingBuiltinPricing(cfg, builtin *PricingData) bool {
+// mergeBuiltinPricing adds new built-ins and migrates recognized old defaults.
+// User overrides retain priority, including edits to built-in rows.
+func mergeBuiltinPricing(cfg, builtin *PricingData) bool {
 	if cfg == nil || builtin == nil {
 		return false
 	}
-	seen := make(map[string]struct{}, len(cfg.Models))
-	for _, model := range cfg.Models {
+	seen := make(map[string]int, len(cfg.Models))
+	for i, model := range cfg.Models {
 		if model.ModelPattern != "" {
-			seen[model.ModelPattern] = struct{}{}
+			seen[model.ModelPattern] = i
 		}
 	}
 	changed := false
@@ -89,11 +88,15 @@ func mergeMissingBuiltinPricing(cfg, builtin *PricingData) bool {
 		if !model.IsBuiltin || model.ModelPattern == "" {
 			continue
 		}
-		if _, exists := seen[model.ModelPattern]; exists {
+		if i, exists := seen[model.ModelPattern]; exists {
+			if cfg.Version < 4 && matchesV3PricingDefault(cfg.Models[i], model) {
+				cfg.Models[i] = model
+				changed = true
+			}
 			continue
 		}
+		seen[model.ModelPattern] = len(cfg.Models)
 		cfg.Models = append(cfg.Models, model)
-		seen[model.ModelPattern] = struct{}{}
 		changed = true
 	}
 	if cfg.Version < builtin.Version {
@@ -101,6 +104,22 @@ func mergeMissingBuiltinPricing(cfg, builtin *PricingData) bool {
 		changed = true
 	}
 	return changed
+}
+
+func matchesV3PricingDefault(saved, current ModelPricing) bool {
+	if current.ModelPattern != "gpt-5.6-sol" {
+		return false
+	}
+	// V3 saved built-ins and user edits with the same flag. Match the entire
+	// previous row except its timestamp before replacing it.
+	previous := current
+	previous.InputPerMillion = 4_000_000
+	previous.OutputPerMillion = 20_000_000
+	previous.CacheReadPerMillion = 400_000
+	previous.CacheCreationPerMillion = 5_000_000
+	previous.Notes = "官方价 2026-10-17｜platform.openai.com/docs/pricing；长上下文 8/30 USD"
+	previous.UpdatedAt = saved.UpdatedAt
+	return saved == previous
 }
 
 // Save 持久化价格表（原子写：.tmp + Rename）。

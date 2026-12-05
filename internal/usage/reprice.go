@@ -3,6 +3,7 @@ package usage
 import (
 	"context"
 	"fmt"
+	"strings"
 )
 
 type repricedUsageRecord struct {
@@ -36,6 +37,28 @@ func (s *Service) repriceEstimatedUsageForPattern(ctx context.Context, pattern s
 
 func (s *Service) repriceAllEstimatedUsage(ctx context.Context) (int, error) {
 	return s.repriceEstimatedUsage(ctx, "1=1")
+}
+
+// repriceDecember2026Models also matches dated snapshots through their model
+// prefixes. Resolve still selects the most specific entry and user overrides.
+func (s *Service) repriceDecember2026Models(ctx context.Context) (int, error) {
+	patterns := []string{
+		"claude-fable-5-2", "claude-mythos-5-2", "claude-opus-4-5",
+		"claude-opus-4-6", "claude-opus-4.6", "claude-opus-4-7", "claude-opus-4-8",
+		"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-5.6-sol",
+		"gpt-5.4-pro", "gpt-5.4-nano", "gpt-5.2", "codex-mini-latest",
+		"glm-5.4", "glm-5.3-flashx-legal", "deepseek-v4.1-flash", "kimi-k3.1-pro",
+		"minimax-m4", "minimax-m3.1-flash", "doubao-seed-",
+		"gemini-3.1-pro-preview", "gemini-3.1-flash-lite",
+		"qwen4-", "qwen3.7-max", "grok-4.7", "grok-4.3",
+	}
+	conditions := make([]string, len(patterns))
+	args := make([]any, len(patterns))
+	for i, pattern := range patterns {
+		conditions[i] = "normalized_model LIKE ?"
+		args[i] = pattern + "%"
+	}
+	return s.repriceEstimatedUsage(ctx, "("+strings.Join(conditions, " OR ")+")", args...)
 }
 
 func (s *Service) repriceEstimatedUsage(ctx context.Context, where string, args ...any) (int, error) {
@@ -117,13 +140,13 @@ func (s *Service) repriceEstimatedUsage(ctx context.Context, where string, args 
 		updated++
 		days = append(days, dayFromUnixNano(record.occurredAt))
 	}
-	if err := tx.Commit(); err != nil {
-		return updated, fmt.Errorf("commit repricing: %w", err)
-	}
 	if len(days) > 0 {
-		if err := refreshDailyRollup(ctx, s.db, days); err != nil {
-			return updated, fmt.Errorf("refresh rollup after repricing: %w", err)
+		if err := refreshDailyRollupTx(ctx, tx, days); err != nil {
+			return 0, fmt.Errorf("refresh rollup after repricing: %w", err)
 		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit repricing: %w", err)
 	}
 	return updated, nil
 }

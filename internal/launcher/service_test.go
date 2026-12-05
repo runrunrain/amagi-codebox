@@ -15,6 +15,47 @@ import (
 	"amagi-codebox/internal/session"
 )
 
+func TestExternalLaunchEnvAddsHintOnlyForPi(t *testing.T) {
+	t.Setenv("AMAGI_CODEBOX_PI_LAUNCH_V1", "embedded-wsl")
+	t.Setenv("WSLENV", "PI_CODING_AGENT_DIR/p:AMAGI_CODEBOX_PI_LAUNCH_V1/p")
+	t.Setenv("OPENAI_API_KEY", "inherited-fixture")
+	svc := NewLauncherService(nil, nil)
+	svc.SetNetworkEnv(func(env []string) ([]string, error) {
+		return append(env, "amagi_codebox_pi_launch_v1=stale", "AMAGI_TEST_NETWORK_ENV=kept"), nil
+	})
+	overrides := map[string]string{"PI_CODING_AGENT_DIR": "fixture-root", "OPENAI_API_KEY": ""}
+	for _, cli := range []session.AppType{session.AppTypePi, session.AppTypeOhMyPi, session.AppTypeOpenCode, session.AppTypeCodex, session.AppTypeClaudeCode} {
+		t.Run(string(cli), func(t *testing.T) {
+			out, err := svc.buildEnv(cli, overrides)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var hints []string
+			vars := map[string]string{}
+			for _, entry := range out {
+				key, val, _ := strings.Cut(entry, "=")
+				vars[strings.ToUpper(key)] = val
+				if strings.EqualFold(key, "AMAGI_CODEBOX_PI_LAUNCH_V1") {
+					hints = append(hints, entry)
+				}
+			}
+			if cli == session.AppTypePi {
+				if len(hints) != 1 || hints[0] != "AMAGI_CODEBOX_PI_LAUNCH_V1=external-direct" {
+					t.Errorf("direct Pi hint = %v", hints)
+				}
+			} else if len(hints) != 0 {
+				t.Errorf("non-Pi inherited launch hint = %v", hints)
+			}
+			if _, exists := vars["OPENAI_API_KEY"]; exists {
+				t.Error("explicit credential removal was lost")
+			}
+			if vars["WSLENV"] != "PI_CODING_AGENT_DIR/p" || vars["PI_CODING_AGENT_DIR"] != "fixture-root" || vars["AMAGI_TEST_NETWORK_ENV"] != "kept" {
+				t.Error("unrelated forwarding, agent root or network env changed")
+			}
+		})
+	}
+}
+
 func TestLauncherRecoveredProcessIdentitySurvivesInstanceBoundary(t *testing.T) {
 	if os.Getenv("AMAGI_LAUNCHER_HELPER_PROCESS") == "1" {
 		time.Sleep(30 * time.Second)

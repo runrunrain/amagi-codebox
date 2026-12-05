@@ -77,12 +77,16 @@ func (s *LauncherService) baseEnv() []string {
 
 // SetNetworkEnv is wired once by the host; it affects future launches only.
 func (s *LauncherService) SetNetworkEnv(fn func([]string) ([]string, error)) { s.networkEnv = fn }
-func (s *LauncherService) buildEnv(overrides map[string]string) ([]string, error) {
+func (s *LauncherService) buildEnv(appType session.AppType, overrides map[string]string) ([]string, error) {
 	env := BuildEnv(s.baseEnv(), overrides)
 	if s.networkEnv != nil {
-		return s.networkEnv(env)
+		var err error
+		env, err = s.networkEnv(env)
+		if err != nil {
+			return nil, err
+		}
 	}
-	return env, nil
+	return platform.ExternalPiLaunchEnv(string(appType), env), nil
 }
 
 // BuildOverrides 根据提供商配置和预设参数构建环境变量覆盖映射。
@@ -284,7 +288,7 @@ func (s *LauncherService) LaunchGuarded(
 	managedEnvStrip []string,
 ) (*LaunchResult, error) {
 	overrides := s.BuildOverrides(provider, presetName, apiKey, agentTeams)
-	env, networkErr := s.buildEnv(overrides)
+	env, networkErr := s.buildEnv(session.AppTypeClaudeCode, overrides)
 	if networkErr != nil {
 		return nil, networkErr
 	}
@@ -358,7 +362,7 @@ func (s *LauncherService) LaunchOpenCode(
 		}
 	}
 
-	env, networkErr := s.buildEnv(envOverrides)
+	env, networkErr := s.buildEnv(session.AppTypeOpenCode, envOverrides)
 	if networkErr != nil {
 		return nil, networkErr
 	}
@@ -421,7 +425,7 @@ func (s *LauncherService) LaunchCodexArgsGuarded(
 	envOverrides map[string]string,
 	beforeRawStart func() error,
 ) (*LaunchResult, error) {
-	env, networkErr := s.buildEnv(envOverrides)
+	env, networkErr := s.buildEnv(session.AppTypeCodex, envOverrides)
 	if networkErr != nil {
 		return nil, networkErr
 	}
@@ -473,7 +477,7 @@ func (s *LauncherService) LaunchPi(
 	workDir string,
 	envOverrides map[string]string,
 ) (*LaunchResult, error) {
-	env, networkErr := s.buildEnv(envOverrides)
+	env, networkErr := s.buildEnv(session.AppTypePi, envOverrides)
 	if networkErr != nil {
 		return nil, networkErr
 	}
@@ -534,7 +538,7 @@ func (s *LauncherService) LaunchOmp(
 	workDir string,
 	envOverrides map[string]string,
 ) (*LaunchResult, error) {
-	env, networkErr := s.buildEnv(envOverrides)
+	env, networkErr := s.buildEnv(session.AppTypeOhMyPi, envOverrides)
 	if networkErr != nil {
 		return nil, networkErr
 	}

@@ -18,6 +18,7 @@ import {session} from '../models';
 import {wslsetup} from '../models';
 import {remoteclient} from '../models';
 import {contract} from '../models';
+import {benchmark} from '../models';
 
 export function AcknowledgeRemoteSecurityHealth(arg1:string):Promise<remote.SecurityHealthSnapshot>;
 
@@ -32,6 +33,10 @@ export function ApplyWSLCliConfigSupply(arg1:string):Promise<Array<main.WSLConfi
 export function ApplyWSLCliResourcesSupply(arg1:string,arg2:Array<string>):Promise<Array<main.WSLConfigUnitOutcome>>;
 
 export function BeginClaudeAccountEnrollment(arg1:number):Promise<string>;
+
+export function BenchmarkArtifact(arg1:string,arg2:string,arg3:string,arg4:string):Promise<string>;
+
+export function BenchmarkOverview():Promise<string>;
 
 export function BrowseDirectory():Promise<string>;
 
@@ -108,6 +113,8 @@ export function GetAmagiConfig():Promise<string>;
 export function GetAmagiConfigPath():Promise<string>;
 
 export function GetAppInfo():Promise<Record<string, any>>;
+
+export function GetBenchmarkRun(arg1:string):Promise<string>;
 
 export function GetClaudeAccountOperation(arg1:string):Promise<main.ClaudeAccountOperationDTO>;
 
@@ -246,6 +253,8 @@ export function ImportWSLCliConfigKeys(arg1:string,arg2:string,arg3:Array<string
 export function InstallAgentCLIShim():Promise<main.AgentCLIInstallStatus>;
 
 export function InstallAgentCLISkill(arg1:string):Promise<main.AgentCLIInstallStatus>;
+
+export function InstallBenchmarkRuntime():Promise<string>;
 
 export function InstallCLIToWSL(arg1:string):Promise<wslsetup.InstallResult>;
 
@@ -479,6 +488,8 @@ export function SetWSLOpenCodeMCPSelection(arg1:Array<string>):Promise<void>;
 
 export function StartAIProxy():Promise<aiproxy.State>;
 
+export function StartBenchmarkRun(arg1:benchmark.Plan):Promise<string>;
+
 export function StartInstallClaudeWithMethodAsync(arg1:string):Promise<envcheck.OperationState>;
 
 export function StartInstallToolAsync(arg1:string):Promise<envcheck.OperationState>;
@@ -487,11 +498,15 @@ export function StartUpdateToolAsync(arg1:string):Promise<envcheck.OperationStat
 
 export function StopAIProxy():Promise<aiproxy.State>;
 
+export function StopBenchmarkRun(arg1:string):Promise<string>;
+
 export function StopSession(arg1:string):Promise<void>;
 
 export function SwitchClaudeAccount(arg1:string,arg2:number,arg3:string):Promise<string>;
 
 export function SyncAIProxyV2rayN():Promise<aiproxy.State>;
+
+export function SyncBenchmarkCatalog():Promise<string>;
 
 export function TakeOverWSLCliConfigUnit(arg1:string,arg2:string,arg3:string):Promise<void>;
 
@@ -502,6 +517,8 @@ export function ToggleRemoteServer(arg1:boolean):Promise<void>;
 export function UninstallClaudeCode(arg1:string):Promise<envcheck.InstallResult>;
 
 export function UninstallSharedMarketplacePlugin(arg1:string,arg2:string):Promise<sharedmarket.UninstallReport>;
+
+export function UpdateBenchmarkRuntime():Promise<string>;
 
 export function UpdateCLIInWSL(arg1:string):Promise<wslsetup.InstallResult>;
 

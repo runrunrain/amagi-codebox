@@ -358,8 +358,13 @@ func (s *Service) StartResolvedWithRunEvidence(sessionID string, spec platform.R
 		spec.Env.Variables = ensureWSLUTF8LocaleEnv(spec.Env.Variables)
 	}
 
+	env := spec.Env.Variables
+	if env == nil {
+		env = os.Environ() // a nil ConPTY environment previously meant inheritance
+	}
 	opts := []conpty.ConPtyOption{
 		conpty.ConPtyDimensions(cols, rows),
+		conpty.ConPtyEnv(platform.EmbeddedPiLaunchEnv(spec, env)),
 	}
 	// B4（真机定谳）：ConPTY 的 CreateProcess lpCurrentDirectory 只接受
 	// Windows 形态目录；Linux 形态 workDir（~/...、/home/...、/mnt/x/...）
@@ -370,9 +375,6 @@ func (s *Service) StartResolvedWithRunEvidence(sessionID string, spec platform.R
 	// ConPtyWorkDir。
 	if wd := conPtyWorkDirFor(spec, workDir); wd != "" {
 		opts = append(opts, conpty.ConPtyWorkDir(wd))
-	}
-	if spec.Env.Variables != nil {
-		opts = append(opts, conpty.ConPtyEnv(spec.Env.Variables))
 	}
 
 	spawnAt := time.Now()

@@ -30,6 +30,14 @@ export function BeginClaudeAccountEnrollment(arg1) {
   return window['go']['main']['App']['BeginClaudeAccountEnrollment'](arg1);
 }
 
+export function BenchmarkArtifact(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['BenchmarkArtifact'](arg1, arg2, arg3, arg4);
+}
+
+export function BenchmarkOverview() {
+  return window['go']['main']['App']['BenchmarkOverview']();
+}
+
 export function BrowseDirectory() {
   return window['go']['main']['App']['BrowseDirectory']();
 }
@@ -180,6 +188,10 @@ export function GetAmagiConfigPath() {
 
 export function GetAppInfo() {
   return window['go']['main']['App']['GetAppInfo']();
+}
+
+export function GetBenchmarkRun(arg1) {
+  return window['go']['main']['App']['GetBenchmarkRun'](arg1);
 }
 
 export function GetClaudeAccountOperation(arg1) {
@@ -456,6 +468,10 @@ export function InstallAgentCLIShim() {
 
 export function InstallAgentCLISkill(arg1) {
   return window['go']['main']['App']['InstallAgentCLISkill'](arg1);
+}
+
+export function InstallBenchmarkRuntime() {
+  return window['go']['main']['App']['InstallBenchmarkRuntime']();
 }
 
 export function InstallCLIToWSL(arg1) {
@@ -922,6 +938,10 @@ export function StartAIProxy() {
   return window['go']['main']['App']['StartAIProxy']();
 }
 
+export function StartBenchmarkRun(arg1) {
+  return window['go']['main']['App']['StartBenchmarkRun'](arg1);
+}
+
 export function StartInstallClaudeWithMethodAsync(arg1) {
   return window['go']['main']['App']['StartInstallClaudeWithMethodAsync'](arg1);
 }
@@ -938,6 +958,10 @@ export function StopAIProxy() {
   return window['go']['main']['App']['StopAIProxy']();
 }
 
+export function StopBenchmarkRun(arg1) {
+  return window['go']['main']['App']['StopBenchmarkRun'](arg1);
+}
+
 export function StopSession(arg1) {
   return window['go']['main']['App']['StopSession'](arg1);
 }
@@ -948,6 +972,10 @@ export function SwitchClaudeAccount(arg1, arg2, arg3) {
 
 export function SyncAIProxyV2rayN() {
   return window['go']['main']['App']['SyncAIProxyV2rayN']();
+}
+
+export function SyncBenchmarkCatalog() {
+  return window['go']['main']['App']['SyncBenchmarkCatalog']();
 }
 
 export function TakeOverWSLCliConfigUnit(arg1, arg2, arg3) {
@@ -968,6 +996,10 @@ export function UninstallClaudeCode(arg1) {
 
 export function UninstallSharedMarketplacePlugin(arg1, arg2) {
   return window['go']['main']['App']['UninstallSharedMarketplacePlugin'](arg1, arg2);
+}
+
+export function UpdateBenchmarkRuntime() {
+  return window['go']['main']['App']['UpdateBenchmarkRuntime']();
 }
 
 export function UpdateCLIInWSL(arg1) {

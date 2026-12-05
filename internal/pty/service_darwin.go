@@ -289,7 +289,7 @@ func (s *Service) StartResolvedWithRunEvidence(sessionID string, spec platform.R
 	if spec.WorkDir != "" {
 		cmd.Dir = spec.WorkDir
 	}
-	cmd.Env = buildDarwinPTYEnvironment(spec.Env.Variables)
+	cmd.Env = platform.EmbeddedPiLaunchEnv(spec, buildDarwinPTYEnvironment(spec.Env.Variables))
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 
 	ptmx, err := creackpty.StartWithAttrs(cmd, &creackpty.Winsize{Cols: uint16(cols), Rows: uint16(rows)}, cmd.SysProcAttr)

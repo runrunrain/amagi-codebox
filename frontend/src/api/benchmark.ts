@@ -1,0 +1,97 @@
+import * as app from '../../wailsjs/go/main/App'
+import { benchmark } from '../../wailsjs/go/models'
+
+export type Mode = 'oracle' | 'pi' | 'amagi' | 'compare'
+export interface Catalog {
+  revision: string
+  tasks: string[]
+  total: number
+  synced: string
+  label: string
+  allTasks?: string[]
+  versions?: Catalog[]
+  warning?: string
+}
+export interface History {
+  id: string
+  mode: Mode
+  created: string
+  status: string
+}
+export interface Overview {
+  catalog: Catalog | null
+  history: History[]
+  distro: string
+  docker?: string
+  installed: boolean
+  version: string
+  candidate?: string
+}
+export interface Plan {
+  id: string
+  replay?: string
+  mode: Mode
+  revision: string
+  tasks: string[]
+  attempts: number
+  parallel: number
+  preset: string
+  source: string
+  commit: string
+}
+interface Trial {
+  task: string
+  agent: string
+  attempt: string
+  phase: string
+  reward: Record<string, number>
+  error: string | null
+  cost: number | null
+  started: string | null
+  finished: string | null
+  trial: string
+  input: number | null
+  output: number | null
+  artifact: string
+  log: string
+  verifier: string
+  trajectory: boolean
+}
+interface Stats {
+  metrics?: Record<string, number>[]
+}
+export interface Detail {
+  plan: Plan & {
+    total: number
+    model?: string
+    created: string
+    harbor: string
+    pi: string
+  }
+  state: { status: string; error?: string; ended?: string; message?: string }
+  rows: Trial[]
+  jobs: {
+    agent: string
+    attempt: string
+    stats: { evals?: Record<string, Stats>; cost_usd?: number }
+  }[]
+  log: string
+  directory: string
+}
+async function decode<T>(payload: Promise<string>): Promise<T> {
+  return JSON.parse(await payload) as T
+}
+export const overview = () => decode<Overview>(app.BenchmarkOverview())
+export const syncCatalog = () => decode<Catalog>(app.SyncBenchmarkCatalog())
+export const installRuntime = () => app.InstallBenchmarkRuntime()
+export const updateRuntime = () => app.UpdateBenchmarkRuntime()
+export const start = (plan: Plan) =>
+  decode<string>(app.StartBenchmarkRun(benchmark.Plan.createFrom(plan)))
+export const detail = (id: string) => decode<Detail>(app.GetBenchmarkRun(id))
+export const stop = (id: string) => app.StopBenchmarkRun(id)
+export const artifact = (
+  id: string,
+  job: string,
+  trial: string,
+  kind: string,
+) => decode<string>(app.BenchmarkArtifact(id, job, trial, kind))

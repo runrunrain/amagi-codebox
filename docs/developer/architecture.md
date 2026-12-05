@@ -202,6 +202,10 @@ Windows 宿主的 embedded 会话在终端 shell 为 WSL 时跑在 distro 内（
 - **fd/ripgrep 检测**：WSL 模式启动时探测一次（`platform.WSLSearchToolStatus`，按 distro 缓存）`fd`/`fdfind`/`rg`；缺失时应用日志打 WARN（含 `sudo apt install fd-find ripgrep` 引导）。`PI_OFFLINE=1` 下 pi 不联网自下载，缺工具即文件搜索能力降级；CodeBox 不在启动路径做 apt 安装（需 sudo）。
 - **退化路径**：WSL 写入失败（无 distro / home 不可解析 / UNC 不可达 / chmod 失败）时回退到内置 provider 映射（omp 对称的 `ompProviderMapping`、经 WSLENV 转发的 `ANTHROPIC_API_KEY` 等环境变量兑底），不阻断启动。
 
+### Pi 启动来源
+
+CodeBox 只在新建 Pi 会话的子进程环境中设置 `AMAGI_CODEBOX_PI_LAUNCH_V1`。内嵌启动与重启按最终 PTY spec 取 `embedded-wsl`、`embedded-pwsh`（PowerShell 7）或 `embedded-other`；外部直启取 `external-direct`。WSL 经 `WSLENV` 普通键传递，不做路径翻译。该值不表示 Pi 工具实际选用的解释器，不用于授权，也不写入会话记录或配置。
+
 ## 远程控制：legacy + v1 双栈
 
 `internal/remote/Server` 在启用时启动 HTTP + WebSocket 服务器（默认端口 8680，Settings 可持久化覆盖）。当前是**双栈**架构（`server.go: buildHandler`）：

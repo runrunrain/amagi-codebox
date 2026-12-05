@@ -358,15 +358,19 @@ func refreshDailyRollup(ctx context.Context, db *sql.DB, days []string) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	// 受影响日期去重排序，保证 placeholder 与参数顺序一致。
-	days = uniqueSortedDays(days)
-
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
 	defer tx.Rollback()
+	if err := refreshDailyRollupTx(ctx, tx, days); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
+func refreshDailyRollupTx(ctx context.Context, tx *sql.Tx, days []string) error {
+	days = uniqueSortedDays(days)
 	if len(days) == 0 {
 		// 全量重算（测试 / 兜底）。
 		if _, err := tx.ExecContext(ctx, `DELETE FROM daily_rollup`); err != nil {
@@ -391,7 +395,7 @@ func refreshDailyRollup(ctx context.Context, db *sql.DB, days []string) error {
 		if _, err := tx.ExecContext(ctx, ins); err != nil {
 			return fmt.Errorf("insert rollup (full): %w", err)
 		}
-		return tx.Commit()
+		return nil
 	}
 
 	// 分区刷新：只动受影响日期。
@@ -434,7 +438,7 @@ func refreshDailyRollup(ctx context.Context, db *sql.DB, days []string) error {
 	if _, err := tx.ExecContext(ctx, insQ, insArgs...); err != nil {
 		return fmt.Errorf("insert rollup (partition): %w", err)
 	}
-	return tx.Commit()
+	return nil
 }
 
 // uniqueSortedDays 对日期字符串去重并按字典序排序，保证 SQL placeholder 顺序稳定。

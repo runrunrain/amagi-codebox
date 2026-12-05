@@ -101,6 +101,11 @@ func (s *Service) Load() error {
 	} else if updated > 0 {
 		s.logInfo("usage", "历史用量元数据已回填", fmt.Sprintf("records=%d", updated))
 	}
+	if updated, err := s.repriceDecember2026Models(ctx); err != nil {
+		s.logWarn("usage", "2026 年 12 月模型费用重算失败", err.Error())
+	} else if updated > 0 {
+		s.logInfo("usage", "2026 年 12 月模型费用已重算", fmt.Sprintf("records=%d", updated))
+	}
 	// v1.2.83 adds an official DeepSeek V4 Pro cache-hit price. Reprice only
 	// locally estimated records for this new model; OpenCode-supplied totals are
 	// marked cost_provided and remain untouched.

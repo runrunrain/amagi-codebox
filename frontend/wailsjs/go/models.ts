@@ -184,6 +184,41 @@ export namespace aiproxy {
 
 }
 
+export namespace benchmark {
+
+	export class Plan {
+	    replay: string;
+	    id: string;
+	    mode: string;
+	    revision: string;
+	    tasks: string[];
+	    attempts: number;
+	    parallel: number;
+	    preset: string;
+	    source: string;
+	    commit: string;
+
+	    static createFrom(source: any = {}) {
+	        return new Plan(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.replay = source["replay"];
+	        this.id = source["id"];
+	        this.mode = source["mode"];
+	        this.revision = source["revision"];
+	        this.tasks = source["tasks"];
+	        this.attempts = source["attempts"];
+	        this.parallel = source["parallel"];
+	        this.preset = source["preset"];
+	        this.source = source["source"];
+	        this.commit = source["commit"];
+	    }
+	}
+
+}
+
 export namespace claudeaccounts {
 	
 	export class ClaudeAccountRotationConfig {

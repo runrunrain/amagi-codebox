@@ -36,6 +36,16 @@ const router = createRouter({
       component: () => import('../views/EnvCheckView.vue')
     },
     {
+      path: '/benchmarks/terminal',
+      name: 'TerminalBenchStart',
+      component: () => import('../views/TerminalBenchView.vue'),
+    },
+    {
+      path: '/benchmarks/terminal/runs/:runId',
+      name: 'TerminalBenchRun',
+      component: () => import('../views/TerminalBenchView.vue'),
+    },
+    {
       path: '/logs',
       name: 'Logs',
       component: () => import('../views/LogsView.vue')

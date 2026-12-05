@@ -132,6 +132,7 @@ const { canLaunchFromSettings, launchFromSettings: launchSession, launchStageTex
 const launching = ref(false)
 
 const navItems = [
+  { path: '/benchmarks/terminal', label: 'Terminal-Bench', icon: '<path d="M3 18h18M6 15V9m6 6V4m6 11v-5"/>' },
   {
     path: '/',
     label: '会话设置',

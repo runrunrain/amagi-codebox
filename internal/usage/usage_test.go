@@ -635,8 +635,8 @@ func TestPricingSeedOpenAIGPT56(t *testing.T) {
 	data := defaultPricingData()
 	want := map[string]int64{
 		// ModelPattern → InputPerMillion（用于断言价格落位 + NormalizeModelID 自洽）。
-		// gpt-5.6 三档 2026-10-17 官方复核后价格已下调（sol 4/terra 2/luna 0.2 USD）。
-		"gpt-5.6-sol":   4_000_000,
+		// GPT-5.6 Sol 按促销结束后的标准价计费。
+		"gpt-5.6-sol":   5_000_000,
 		"gpt-5.6-terra": 2_000_000,
 		"gpt-5.6-luna":  200_000,
 		"gpt-5.5":       5_000_000,
@@ -985,16 +985,28 @@ func TestResolveTrendRangeWithOneSidedDate(t *testing.T) {
 	}
 }
 
-// TestPricingSeed202610Refresh 验证 2026-10-17 官方价复核批次：新增模型按官方价
-// 落位，官方已调价/已取消涨价断言的旧型号同步修正，且 ModelPattern 与
-// NormalizeModelID 输出一致。来源 URL 见 pricing_seed.go 各段注释。
-func TestPricingSeed202610Refresh(t *testing.T) {
+// TestPricingSeedOfficialRates verifies the four estimated-cost rates and
+// normalized IDs for new and recently updated model families.
+func TestPricingSeedOfficialRates(t *testing.T) {
 	data := defaultPricingData()
 	type row struct {
 		in, out, cr, cc int64
 		currency        string
 	}
 	wants := map[string]row{
+		"gpt-6.2-astra":           {8_000_000, 40_000_000, 400_000, 10_000_000, "USD"},
+		"gpt-6.2-sol":             {2_000_000, 10_000_000, 100_000, 2_500_000, "USD"},
+		"gpt-6.1-terra":           {1_000_000, 5_000_000, 50_000, 1_250_000, "USD"},
+		"claude-fable-5-2":        {8_000_000, 40_000_000, 200_000, 10_000_000, "USD"},
+		"claude-mythos-5-2":       {8_000_000, 40_000_000, 200_000, 10_000_000, "USD"},
+		"glm-5.4":                 {8_000_000, 28_000_000, 2_000_000, 0, "CNY"},
+		"kimi-k3.1-pro-highspeed": {26_000_000, 136_000_000, 1_300_000, 26_000_000, "CNY"},
+		"minimax-m4":              {5_000_000, 20_000_000, 300_000, 0, "CNY"},
+		"minimax-m3.1-flash":      {1_000_000, 4_000_000, 100_000, 0, "CNY"},
+		"doubao-seed-2-1-pro":     {6_000_000, 30_000_000, 1_200_000, 0, "CNY"},
+		"gemini-3.1-pro-preview":  {2_000_000, 12_000_000, 200_000, 0, "USD"},
+		"qwen4-max":               {10_000_000, 30_000_000, 500_000, 12_500_000, "CNY"},
+		"grok-4.7":                {2_000_000, 6_000_000, 500_000, 0, "USD"},
 		// Anthropic 当前主线（docs.anthropic.com/en/docs/about-claude/pricing）。
 		"claude-fable-5-1":  {10_000_000, 50_000_000, 250_000, 12_500_000, "USD"},
 		"claude-opus-5-5":   {4_000_000, 20_000_000, 200_000, 5_000_000, "USD"},
@@ -1009,7 +1021,7 @@ func TestPricingSeed202610Refresh(t *testing.T) {
 		"gpt-6.1-sol": {2_000_000, 10_000_000, 100_000, 2_500_000, "USD"},
 		"gpt-6-sol":   {2_000_000, 10_000_000, 200_000, 2_500_000, "USD"},
 		"gpt-6-luna":  {100_000, 500_000, 10_000, 125_000, "USD"},
-		"gpt-5.6-sol": {4_000_000, 20_000_000, 400_000, 5_000_000, "USD"},
+		"gpt-5.6-sol": {5_000_000, 30_000_000, 500_000, 6_250_000, "USD"},
 		"o3":          {2_000_000, 8_000_000, 500_000, 0, "USD"},
 		"o3-mini":     {1_100_000, 4_400_000, 550_000, 0, "USD"},
 		// DeepSeek 现行两款（api-docs.deepseek.com/quick_start/pricing，错峰价）。
@@ -1137,8 +1149,8 @@ func TestLoadMergesNewBuiltinWithoutOverwritingUserRows(t *testing.T) {
 		}
 	}
 	// 版本号抬升且落盘（Load 内部已触发 Save）。
-	if snap := p.Snapshot(); snap.Version < 3 {
-		t.Errorf("merged version = %d, want >= 3", snap.Version)
+	if snap := p.Snapshot(); snap.Version != builtinPricingVersion {
+		t.Errorf("merged version = %d, want %d", snap.Version, builtinPricingVersion)
 	}
 	persisted := NewPricingService(dir)
 	if err := persisted.Load(); err != nil {
@@ -1146,6 +1158,75 @@ func TestLoadMergesNewBuiltinWithoutOverwritingUserRows(t *testing.T) {
 	}
 	if mp, found := persisted.Resolve("claude-sonnet-5-5"); !found {
 		t.Fatalf("merged rows not persisted: %#v", mp)
+	}
+}
+
+func TestDecemberPricingUpgrade(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		oldOutput int64
+		newOutput int64
+	}{
+		{"default", 20_000_000, 30_000_000},
+		{"custom", 21_000_000, 21_000_000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			s := NewService(dir, nil)
+			if err := s.Load(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = s.Close() })
+			// Recreate a v3 installation with the old promo price and no 6.2 rows.
+			legacy := ModelPricing{
+				ID: "builtin-gpt-5.6-sol", ModelPattern: "gpt-5.6-sol", DisplayName: "GPT-5.6 Sol",
+				Provider: "openai", CurrencyCode: "USD", IsBuiltin: true,
+				InputPerMillion: 4_000_000, OutputPerMillion: tc.oldOutput,
+				CacheReadPerMillion: 400_000, CacheCreationPerMillion: 5_000_000,
+				Notes: "官方价 2026-10-17｜platform.openai.com/docs/pricing；长上下文 8/30 USD",
+			}
+			if err := s.pricing.ReplaceSnapshot(PricingData{Version: 3, Models: []ModelPricing{legacy}}); err != nil {
+				t.Fatal(err)
+			}
+			occurredAt := time.Now().UTC()
+			for _, event := range []UsageEvent{
+				{AppType: appCodex, Model: "gpt-5.6-sol", OutputTokens: 1_000_000, DedupKey: "old-rate"},
+				{AppType: appCodex, Model: "gpt-6.2-astra-2026-11-26", InputTokens: 1_000_000, DedupKey: "unknown-rate"},
+				{AppType: appOpenCode, Model: "gpt-6.2-astra-2026-11-26", InputTokens: 1_000_000, DedupKey: "provided", CostProvided: true, NativeCost: 1234, CurrencyCode: "USD"},
+			} {
+				event.Source = SourceSessionLog
+				event.OccurredAt = occurredAt
+				if _, err := s.Record(event); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			upgraded := NewService(dir, nil)
+			if err := upgraded.Load(); err != nil {
+				t.Fatal(err)
+			}
+			defer upgraded.Close()
+			for key, want := range map[string]int64{"old-rate": tc.newOutput, "unknown-rate": 8_000_000, "provided": 1234} {
+				var got int64
+				if err := upgraded.readDB.QueryRow(`SELECT total_cost FROM usage_records WHERE dedup_key=?`, key).Scan(&got); err != nil || got != want {
+					t.Errorf("%s cost = %d, want %d (err=%v)", key, got, want, err)
+				}
+			}
+			var total int64
+			wantTotal := tc.newOutput + 8_000_000 + 1234
+			if err := upgraded.readDB.QueryRow(`SELECT SUM(total_cost) FROM daily_rollup`).Scan(&total); err != nil || total != wantTotal {
+				t.Fatalf("rollup cost = %d, want %d (err=%v)", total, wantTotal, err)
+			}
+			persisted := NewPricingService(dir)
+			if err := persisted.Load(); err != nil {
+				t.Fatal(err)
+			}
+			if row, ok := persisted.Resolve("gpt-5.6-sol"); !ok || row.OutputPerMillion != tc.newOutput {
+				t.Fatalf("persisted GPT-5.6 Sol price = %+v", row)
+			}
+		})
 	}
 }
 

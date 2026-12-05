@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, watch } from 'vue'
+import { useBenchmarkSync } from './composables/useBenchmarkSync'
 import { usePlatformCapabilities } from './composables/usePlatformCapabilities'
 import { useSkinStore } from './stores/skin'
 import { useAppearanceStore } from './stores/appearance'
@@ -10,6 +11,7 @@ import StartupWarningBanner from './components/remote/StartupWarningBanner.vue'
 import UpdateReminder from './components/common/UpdateReminder.vue'
 
 const { ensure } = usePlatformCapabilities()
+useBenchmarkSync()
 const skinStore = useSkinStore()
 const appearanceStore = useAppearanceStore()
 

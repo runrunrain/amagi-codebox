@@ -23,12 +23,14 @@ func TestPiPowerShellLaunchThroughConPTY(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Like the npm distribution, PowerShell resolves the ps1 before the cmd
-	// shim. Emit the exact received argv without running the real agent.
+	// shim. Emit the exact received argv and launch hint without running Pi.
 	if err := os.WriteFile(filepath.Join(bin, "pi.ps1"), []byte(
-		"foreach ($a in $args) { [Console]::WriteLine('PI_ARG:' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($a))) }"), 0o600); err != nil {
+		"[Console]::WriteLine('PI_SOURCE:' + $env:AMAGI_CODEBOX_PI_LAUNCH_V1)\n"+
+			"foreach ($a in $args) { [Console]::WriteLine('PI_ARG:' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($a))) }"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("AMAGI_CODEBOX_PI_LAUNCH_V1", "external-direct")
 	model := "测试 ‘x’ 'y' & $(z) \"quote\""
 	spec, err := platform.NewCLIResolver(platform.CurrentCapabilities()).Resolve(platform.ResolveRequest{
 		AppType: "pi", LaunchMode: "embedded", RequestedShellPath: pwsh, Env: os.Environ(), WorkDir: bin,
@@ -53,12 +55,12 @@ func TestPiPowerShellLaunchThroughConPTY(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(history), want) {
-			t.Logf("Pi shim received exact argv after %s", time.Since(started))
+		if strings.Contains(string(history), want) && strings.Contains(string(history), "PI_SOURCE:embedded-pwsh") {
+			t.Logf("Pi shim received exact argv and embedded-pwsh hint after %s", time.Since(started))
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	history, _ := svc.GetOutputHistory(id)
-	t.Fatalf("Pi shim did not receive exact argv; ConPTY output: %q", history)
+	t.Fatalf("Pi shim did not receive exact argv and launch hint; ConPTY output: %q", history)
 }

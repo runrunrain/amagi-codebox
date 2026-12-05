@@ -2,6 +2,8 @@ package usage
 
 import "time"
 
+const builtinPricingVersion = 4
+
 // defaultPricingData 返回内置价格表 seed（设计附录 B）。
 //
 // 价格单位：micro-native-currency per million tokens。
@@ -37,7 +39,11 @@ func defaultPricingData() *PricingData {
 	// 官方价（USD/M tokens）。来源（2026-10-17 核对）：
 	//   https://docs.anthropic.com/en/docs/about-claude/pricing
 	// CacheCreation 按 5min writes 档入列；命中价（Hits）入 CacheRead。
-	// Claude 5.5/5.1 家族为当前主线（models overview 确认 API ID）；
+	// Fable / Mythos 5.2 官方价（2026-12-05）：https://platform.claude.com/docs/en/about-claude/pricing
+	add("claude-fable-5-2", "Claude Fable 5.2", "anthropic", "USD",
+		8_000_000, 40_000_000, 200_000, 10_000_000, "Anthropic 官方价；5 分钟缓存写入")
+	add("claude-mythos-5-2", "Claude Mythos 5.2", "anthropic", "USD",
+		8_000_000, 40_000_000, 200_000, 10_000_000, "Anthropic 官方价；限量开放，5 分钟缓存写入")
 	// Sonnet 5 官方已确认 $2/$10 为标准价：原定 2026-09-01 涨至 $3/$15
 	// 的计划已取消（定价页 claude-sonnet-5-introductory-pricing 注记）。
 	add("claude-fable-5-1", "Claude Fable 5.1", "anthropic", "USD",
@@ -63,6 +69,16 @@ func defaultPricingData() *PricingData {
 		"官方价 2026-10-17｜docs.anthropic.com/en/docs/about-claude/pricing")
 	add("claude-opus-5", "Claude Opus 5", "anthropic", "USD",
 		5_000_000, 25_000_000, 500_000, 6_250_000, "Anthropic 官方价（2026-10-17 复核一致）")
+	add("claude-opus-4-8", "Claude Opus 4.8", "anthropic", "USD",
+		5_000_000, 25_000_000, 500_000, 6_250_000, "Anthropic 官方价")
+	add("claude-opus-4-7", "Claude Opus 4.7", "anthropic", "USD",
+		5_000_000, 25_000_000, 500_000, 6_250_000, "Anthropic 官方价")
+	add("claude-opus-4-6", "Claude Opus 4.6", "anthropic", "USD",
+		5_000_000, 25_000_000, 500_000, 6_250_000, "Anthropic 官方价")
+	add("claude-opus-4.6", "Claude Opus 4.6", "anthropic", "USD",
+		5_000_000, 25_000_000, 500_000, 6_250_000, "日志中的别名，参考 Claude Opus 4.6 官方价")
+	add("claude-opus-4-5", "Claude Opus 4.5", "anthropic", "USD",
+		5_000_000, 25_000_000, 500_000, 6_250_000, "Anthropic 官方价")
 	add("claude-sonnet-5", "Claude Sonnet 5", "anthropic", "USD",
 		2_000_000, 10_000_000, 200_000, 2_500_000,
 		"Anthropic 官方标准价（2026-10-17；原定 9 月涨至 $3/$15 已取消）")
@@ -99,9 +115,14 @@ func defaultPricingData() *PricingData {
 	add("gpt-5-mini", "GPT-5 mini", "openai", "USD",
 		250_000, 2_000_000, 25_000, 0, "OpenAI 参考价")
 
-	// GPT-6 家族（OpenAI 官方短上下文标准价）。来源（2026-10-17 核对）：
-	//   https://platform.openai.com/docs/pricing（.md 后缀可取 Markdown 表）
-	// 长上下文档 input 为短档 2 倍、output 1.5 倍（astra 10/50→20/75）；Batch/Flex 半价。
+	// GPT-6 家族标准短上下文价，缓存写入取 30 分钟档。
+	// 来源（2026-12-05）：https://developers.openai.com/api/docs/pricing
+	add("gpt-6.2-astra", "GPT-6.2 Astra", "openai", "USD",
+		8_000_000, 40_000_000, 400_000, 10_000_000, "OpenAI 官方价；长上下文 16/60 USD")
+	add("gpt-6.2-sol", "GPT-6.2 Sol", "openai", "USD",
+		2_000_000, 10_000_000, 100_000, 2_500_000, "OpenAI 官方价；长上下文 4/15 USD")
+	add("gpt-6.1-terra", "GPT-6.1 Terra", "openai", "USD",
+		1_000_000, 5_000_000, 50_000, 1_250_000, "OpenAI 官方价；长上下文 2/7.5 USD")
 	add("gpt-6-astra", "GPT-6 Astra", "openai", "USD",
 		10_000_000, 50_000_000, 1_000_000, 12_500_000,
 		"官方价 2026-10-17｜platform.openai.com/docs/pricing；长上下文 20/75 USD")
@@ -115,12 +136,11 @@ func defaultPricingData() *PricingData {
 		100_000, 500_000, 10_000, 125_000,
 		"官方价 2026-10-17｜platform.openai.com/docs/pricing；长上下文 0.2/0.75 USD")
 
-	// GPT-5.x 系列（OpenAI 官方短上下文标准价，2026-10-17 复核更新）。
-	// gpt-5.6 三档价格官方已下调（sol 4/20，terra 2/12，luna 0.2/1.2）；
+	// GPT-5.x 系列（OpenAI 官方短上下文标准价）。
 	// cacheCreation 为 0 的模型官方未公布 cache writes 计费，按 0 入库。
 	add("gpt-5.6-sol", "GPT-5.6 Sol", "openai", "USD",
-		4_000_000, 20_000_000, 400_000, 5_000_000,
-		"官方价 2026-10-17｜platform.openai.com/docs/pricing；长上下文 8/30 USD")
+		5_000_000, 30_000_000, 500_000, 6_250_000,
+		"OpenAI 官方价（2026-12-05，11 月 30 日促销结束）；长上下文 10/45 USD")
 	add("gpt-5.6-terra", "GPT-5.6 Terra", "openai", "USD",
 		2_000_000, 12_000_000, 200_000, 2_500_000,
 		"官方价 2026-10-17｜platform.openai.com/docs/pricing；长上下文 4/18 USD")
@@ -139,9 +159,21 @@ func defaultPricingData() *PricingData {
 	add("gpt-5.4-mini", "GPT-5.4 mini", "openai", "USD",
 		750_000, 4_500_000, 75_000, 0,
 		"OpenAI 官方短上下文标准价，参考价")
+	add("gpt-5.4-pro", "GPT-5.4 Pro", "openai", "USD",
+		30_000_000, 180_000_000, 30_000_000, 0, "OpenAI 官方价；缓存输入按全价估算")
+	add("gpt-5.4-nano", "GPT-5.4 nano", "openai", "USD",
+		200_000, 1_250_000, 20_000, 0, "OpenAI 官方价")
 	add("gpt-5.3-codex", "GPT-5.3 Codex", "openai", "USD",
 		1_750_000, 14_000_000, 175_000, 0,
 		"OpenAI 官方短上下文标准价，参考价；codex 专用")
+	add("gpt-5.2-codex", "GPT-5.2 Codex", "openai", "USD",
+		1_750_000, 14_000_000, 175_000, 0, "OpenAI 历史官方价；已下线")
+	add("gpt-5.2", "GPT-5.2", "openai", "USD",
+		1_750_000, 14_000_000, 175_000, 0, "OpenAI 官方价")
+	add("gpt-5.2-pro", "GPT-5.2 Pro", "openai", "USD",
+		21_000_000, 168_000_000, 21_000_000, 0, "OpenAI 官方价；缓存输入按全价估算")
+	add("codex-mini-latest", "Codex Mini", "openai", "USD",
+		1_500_000, 6_000_000, 375_000, 0, "OpenAI 历史官方价；已下线")
 	add("gpt-4o", "GPT-4o", "openai", "USD",
 		2_500_000, 10_000_000, 1_250_000, 0, "OpenAI 参考价")
 	add("gpt-4o-2024-08-06", "GPT-4o (2024-08-06)", "openai", "USD",
@@ -172,6 +204,10 @@ func defaultPricingData() *PricingData {
 	//   https://docs.bigmodel.cn/cn/guide/start/pricing
 	// 多数型号阶梯计价，入库取最低档，阶梯在备注；缓存命中价入 CacheRead；
 	// GLM 缓存存储限时免费、无缓存写入计费，CacheCreation 恒为 0。
+	add("glm-5.4", "GLM-5.4", "glm", "CNY",
+		8_000_000, 28_000_000, 2_000_000, 0, "智谱官方价（2026-12-05）；1M 上下文")
+	add("glm-5.3-flashx-legal", "GLM-5.3 FlashX Legal", "glm", "CNY",
+		2_000_000, 7_000_000, 570_000, 0, "智谱官方价（2026-12-05）；1M 上下文")
 	add("glm-5.3", "GLM-5.3", "glm", "CNY",
 		8_000_000, 28_000_000, 2_000_000, 0,
 		"官方价 2026-10-17｜docs.bigmodel.cn/cn/guide/start/pricing；1M 上下文")
@@ -229,7 +265,7 @@ func defaultPricingData() *PricingData {
 	// DeepSeek 现行 API（2026-10-17 核对）：
 	//   https://api-docs.deepseek.com/quick_start/pricing
 	// 官方仅两款：deepseek-flash（V4.1-Flash-1017）与 deepseek-v4-pro
-	// （V4-Pro-0813）；错峰价为高峰的一半，入库取错峰价，高峰价在备注。
+	// （V4-Pro-0813）；2026-12-05 费率复核一致。入库取错峰价。
 	add("deepseek-flash", "DeepSeek Flash", "deepseek", "USD",
 		150_000, 600_000, 3_000, 0,
 		"官方价 2026-10-17｜api-docs.deepseek.com/quick_start/pricing；"+"错峰价，高峰 0.3/1.2 USD；1M 上下文")
@@ -243,8 +279,15 @@ func defaultPricingData() *PricingData {
 	add("deepseek-v4-flash", "DeepSeek V4 Flash", "deepseek", "USD",
 		150_000, 600_000, 3_000, 0,
 		"已退役，按 Flash 错峰价计费（2026-10-17；高峰 0.3/1.2 USD）")
+	add("deepseek-v4.1-flash", "DeepSeek V4.1 Flash", "deepseek", "USD",
+		150_000, 600_000, 3_000, 0, "DeepSeek Flash 底层版本；参考官方错峰价")
 
 	// === Kimi / Moonshot（月之暗面，CNY） ===
+	// 2026-12-05：https://platform.kimi.com/ 与 https://platform.kimi.com/docs/pricing/chat
+	add("kimi-k3.1-pro", "Kimi K3.1 Pro", "moonshot", "CNY",
+		13_000_000, 68_000_000, 1_300_000, 13_000_000, "Kimi 官方价；5 分钟缓存写入")
+	add("kimi-k3.1-pro-highspeed", "Kimi K3.1 Pro Highspeed", "moonshot", "CNY",
+		26_000_000, 136_000_000, 1_300_000, 26_000_000, "Kimi 官方高速档；5 分钟缓存写入")
 	add("moonshot-v1-8k", "Moonshot v1 8K", "moonshot", "CNY",
 		12_000_000, 12_000_000, 0, 0, "Moonshot 参考价")
 	add("moonshot-v1-32k", "Moonshot v1 32K", "moonshot", "CNY",
@@ -279,7 +322,11 @@ func defaultPricingData() *PricingData {
 		20_000_000, 100_000_000, 2_000_000, 0, "中转/聚合短名，官方定价页未单列；沿用 kimi-k3 官方 token 价，缓存写入未核实")
 
 	// === MiniMax（CNY） ===
-	// 来源（2026-10-17 核对）：https://platform.minimaxi.com/docs/pricing/overview
+	// 来源（2026-12-05）：https://platform.minimax.cn/docs/pricing/overview
+	add("minimax-m4", "MiniMax M4", "minimax", "CNY",
+		5_000_000, 20_000_000, 300_000, 0, "MiniMax 官方价")
+	add("minimax-m3.1-flash", "MiniMax M3.1 Flash", "minimax", "CNY",
+		1_000_000, 4_000_000, 100_000, 0, "MiniMax 官方价")
 	add("abab6.5-chat", "ABAB 6.5 Chat", "minimax", "CNY",
 		30_000_000, 30_000_000, 0, 0, "MiniMax 历史参考价（已下线）")
 	add("minimax-text-01", "MiniMax Text 01", "minimax", "CNY",
@@ -296,6 +343,22 @@ func defaultPricingData() *PricingData {
 		"官方价 2026-10-17｜platform.minimaxi.com/docs/pricing/overview；高速档")
 
 	// === Doubao（字节跳动，CNY） ===
+	// 来源（2026-12-05）：https://docs.volcengine.com/docs/ark/model-pricing
+	// 使用常规在线推理的非音频费率，阶梯模型取首档，缓存存储按时间另计。
+	add("doubao-seed-evolving", "Doubao Seed Evolving", "doubao", "CNY",
+		6_000_000, 30_000_000, 1_200_000, 0, "火山方舟常规在线推理价")
+	add("doubao-seed-2-1-pro", "Doubao Seed 2.1 Pro", "doubao", "CNY",
+		6_000_000, 30_000_000, 1_200_000, 0, "火山方舟常规在线推理价")
+	add("doubao-seed-2-1-lite", "Doubao Seed 2.1 Lite", "doubao", "CNY",
+		800_000, 2_700_000, 160_000, 0, "火山方舟常规在线推理价；非音频")
+	add("doubao-seed-2-1-turbo", "Doubao Seed 2.1 Turbo", "doubao", "CNY",
+		3_000_000, 15_000_000, 600_000, 0, "火山方舟常规在线推理价")
+	add("doubao-seed-2-0-pro", "Doubao Seed 2.0 Pro", "doubao", "CNY",
+		3_200_000, 16_000_000, 640_000, 0, "火山方舟常规在线推理价；输入 ≤32K 档")
+	add("doubao-seed-2-0-lite", "Doubao Seed 2.0 Lite", "doubao", "CNY",
+		600_000, 3_600_000, 120_000, 0, "火山方舟常规在线推理价；非音频，输入 ≤32K 档")
+	add("doubao-seed-2-0-mini", "Doubao Seed 2.0 Mini", "doubao", "CNY",
+		200_000, 2_000_000, 40_000, 0, "火山方舟常规在线推理价；非音频，输入 ≤32K 档")
 	add("doubao-pro-32k", "Doubao Pro 32K", "doubao", "CNY",
 		800_000, 2_000_000, 0, 0, "字节参考价")
 	add("doubao-pro-128k", "Doubao Pro 128K", "doubao", "CNY",
@@ -304,6 +367,11 @@ func defaultPricingData() *PricingData {
 		300_000, 600_000, 0, 0, "字节参考价")
 
 	// === Gemini（Google，USD） ===
+	// 来源（2026-12-05）：https://ai.google.dev/gemini-api/docs/pricing
+	add("gemini-3.1-pro-preview", "Gemini 3.1 Pro Preview", "google", "USD",
+		2_000_000, 12_000_000, 200_000, 0, "Google 官方价；输入 ≤200K 档，超档 4/18 USD；缓存存储另计")
+	add("gemini-3.1-flash-lite", "Gemini 3.1 Flash-Lite", "google", "USD",
+		250_000, 1_500_000, 25_000, 0, "Google 官方价；非音频，缓存存储另计")
 	// Gemini 3.x Flash（2026 促销价，至 2026-12-31；缓存存储按时间另计）。
 	// gemini-3.7-flash 前缀同时覆盖 -safety-le / -control 服务变体。
 	add("gemini-3.8-flash", "Gemini 3.8 Flash", "google", "USD",
@@ -329,6 +397,12 @@ func defaultPricingData() *PricingData {
 	//   隐式缓存命中按输入单价 20%：《上下文缓存》官方规则
 	//   （https://help.aliyun.com/zh/model-studio/context-cache）
 	// 阶梯计价模型取常用档入库，完整阶梯在备注；Batch 半价不入库。
+	add("qwen4-max", "Qwen4 Max", "qwen", "CNY",
+		10_000_000, 30_000_000, 500_000, 12_500_000, "百炼官方价（2026-12-05，华北 2）；5 分钟显式缓存写入")
+	add("qwen4-35b-a3b", "Qwen4 35B A3B", "qwen", "CNY",
+		400_000, 2_400_000, 20_000, 500_000, "百炼官方价（2026-12-05，华北 2）；5 分钟显式缓存写入")
+	add("qwen3.7-max", "Qwen3.7 Max", "qwen", "CNY",
+		12_000_000, 36_000_000, 2_400_000, 0, "百炼官方价（2026-12-05，华北 2）；隐式缓存命中 20%")
 	add("qwen3.8-max", "Qwen3.8 Max", "qwen", "CNY",
 		12_000_000, 36_000_000, 2_400_000, 0,
 		"官方价 2026-10-17｜help.aliyun.com/zh/model-studio/model-pricing；"+"输入≤1M；隐式缓存命中 20%")
@@ -360,6 +434,11 @@ func defaultPricingData() *PricingData {
 		360_000, 400_000, 0, 0, "OpenRouter 参考价（USD）")
 
 	// === xAI（Grok，USD） ===
+	// 来源（2026-12-05）：https://docs.grok.com/developers/pricing
+	add("grok-4.7", "Grok 4.7", "xai", "USD",
+		2_000_000, 6_000_000, 500_000, 0, "Grok API 全球标准价；输入 ≥200K 档 4/12 USD")
+	add("grok-4.3", "Grok 4.3", "xai", "USD",
+		1_250_000, 2_500_000, 200_000, 0, "Grok API 全球标准价；输入 ≥200K 档 2.5/5 USD")
 	add("grok-4.5", "Grok 4.5", "xai", "USD",
 		2_000_000, 6_000_000, 300_000, 0, "xAI 官方价（短上下文；错峰减半）")
 	add("grok-4.6", "Grok 4.6", "xai", "USD",
@@ -370,7 +449,7 @@ func defaultPricingData() *PricingData {
 		0, 0, 0, 0, "OpenRouter 隐身免费模型（推测 GLM-5.3-Flash 底座）；零价")
 
 	return &PricingData{
-		Version: 3,
+		Version: builtinPricingVersion,
 		Models:  models,
 		FallbackPolicy: FallbackPolicy{
 			UnknownModelStrategy: "zero_cost",
