@@ -19,6 +19,7 @@ export interface History {
   status: string
 }
 export interface Overview {
+  amagi?: { source: string; version: string; commit: string } | null
   catalog: Catalog | null
   history: History[]
   distro: string

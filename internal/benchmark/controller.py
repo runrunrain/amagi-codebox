@@ -355,6 +355,64 @@ def install(update=False):
         return version
 
 
+def amagi_version(src, commit="HEAD"):
+    path = src
+    if re.match(r"^[A-Za-z]:[\\/]", path) or path.startswith("\\\\"):
+        path = output("wslpath", "-u", path)
+    root = Path(path)
+    if not root.is_absolute() or not (root / ".git").exists():
+        raise ValueError("请选择含 Git 版本记录的 amagi-pi 仓库根目录")
+    if commit != "HEAD" and not re.fullmatch("[a-f0-9]{40}", commit):
+        raise ValueError("无效的 amagi-pi 版本标识")
+    sha = output("git", "-C", path, "rev-parse", "--verify", commit + "^{commit}")
+    manifest = json.loads(output("git", "-C", path, "show", sha + ":package.json"))
+    if not isinstance(manifest, dict) or manifest.get("name") != "amagi-pi":
+        raise ValueError("所选版本的 package.json 未声明 amagi-pi")
+    return root, dict(source=src, commit=sha, version=manifest.get("version", ""))
+
+
+def wsl_amagi_candidates():
+    agent_dir = Path(os.environ.get("PI_CODING_AGENT_DIR") or Path.home() / ".pi/agent")
+    try:
+        settings = read(agent_dir / "settings.json", {})
+    except (OSError, UnicodeError):
+        return
+    packages = settings.get("packages") if isinstance(settings, dict) else None
+    if not isinstance(packages, list):
+        return
+    for entry in packages:
+        src = entry.get("source") if isinstance(entry, dict) else entry
+        if not isinstance(src, str) or not src.strip():
+            continue
+        if isinstance(entry, dict) and all(
+            isinstance(entry.get(key), list)
+            and "!**" in entry[key]
+            and not any(str(item).startswith("+") for item in entry[key])
+            for key in ("extensions", "skills", "prompts", "themes")
+        ):
+            continue
+        # Pi stores registered Git packages under git/<host>/<owner>/<repo>.
+        git = re.fullmatch(
+            r"(?:git:)?(?:(?:https?|ssh|git)://(?:git@)?|git@)?"
+            r"([\w.-]+\.[\w.-]+)[/:]([\w./-]+?)(?:\.git)?(?:@[^/]+)?/?", src,
+        )
+        if git:
+            yield str(agent_dir / "git" / git[1] / git[2])
+        elif ":" not in src:
+            yield str(agent_dir / Path(src).expanduser())
+
+
+def detect_amagi(windows_candidates):
+    for candidates in (windows_candidates or [], wsl_amagi_candidates()):
+        for src in candidates:
+            try:
+                _, version = amagi_version(src)
+                return version
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                continue
+    return None
+
+
 def prepare(plan, conn, adapter, controller):
     folder = run_dir(plan["id"])
     agents = {
@@ -437,25 +495,8 @@ def prepare(plan, conn, adapter, controller):
                 (folder / "amagi_agent.py").write_bytes(previous_adapter)
                 plan.update(sourceHash=digest, adapterHash=old["adapterHash"])
             elif "amagi" in agents:
-                src = plan["source"].strip()
-                if re.match(r"^[A-Za-z]:[\\/]", src):
-                    src = output("wslpath", "-u", src)
-                source = Path(src)
-                if (
-                    not source.is_absolute()
-                    or read(source / "package.json", {}).get("name") != "amagi-pi"
-                ):
-                    raise ValueError("请选择 amagi-pi 仓库的绝对路径")
-                commit = plan.get("commit") or "HEAD"
-                if commit != "HEAD" and not re.fullmatch("[a-f0-9]{40}", commit):
-                    raise ValueError("源码版本应为完整 Git 提交")
-                sha = output(
-                    "git",
-                    "-C",
-                    str(source),
-                    "rev-parse",
-                    "--verify",
-                    commit + "^{commit}",
+                source, resolved = amagi_version(
+                    plan["source"].strip(), plan.get("commit") or "HEAD"
                 )
                 package = folder / "amagi.tar.gz"
                 output(
@@ -466,10 +507,10 @@ def prepare(plan, conn, adapter, controller):
                     "--format=tar.gz",
                     "-o",
                     str(package),
-                    sha,
+                    resolved["commit"],
                 )
                 plan.update(
-                    commit=sha,
+                    commit=resolved["commit"],
                     sourceHash=hashlib.sha256(package.read_bytes()).hexdigest(),
                 )
                 (folder / "amagi_agent.py").write_text(adapter)
@@ -808,6 +849,7 @@ def dispatch(message):
         except (OSError, ValueError, subprocess.TimeoutExpired):
             docker = None
         return dict(
+            amagi=detect_amagi(req),
             catalog=read(ROOT / "catalog.json"),
             docker=docker,
             history=sorted(history, key=lambda r: r["created"], reverse=True),

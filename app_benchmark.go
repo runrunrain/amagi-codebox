@@ -9,7 +9,18 @@ import (
 )
 
 // Local desktop facades. Credentials are resolved here, never returned to Vue.
-func (a *App) BenchmarkOverview() (string, error)         { return benchmark.Call("overview", nil, nil) }
+func (a *App) BenchmarkOverview() (string, error) {
+	var candidates []string
+	if a.PiPlugins != nil {
+		packages, _ := a.PiPlugins.ListInstalledPackages()
+		for _, pkg := range packages {
+			if pkg.Enabled && pkg.Name == "amagi-pi" && pkg.InstallPath != "" {
+				candidates = append(candidates, pkg.InstallPath)
+			}
+		}
+	}
+	return benchmark.Call("overview", candidates, nil)
+}
 func (a *App) SyncBenchmarkCatalog() (string, error)      { return benchmark.Call("sync", nil, nil) }
 func (a *App) GetBenchmarkRun(id string) (string, error)  { return benchmark.Call("detail", id, nil) }
 func (a *App) StopBenchmarkRun(id string) (string, error) { return benchmark.Call("stop", id, nil) }

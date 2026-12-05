@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,6 +24,29 @@ class Trials(unittest.TestCase):
             self.folder / "plan.json",
             {"id": self.id, "mode": "compare", "created": "today", "total": 2},
         )
+
+    def test_amagi_autodetection_and_version_pin(self):
+        agent = self.root / "pi"
+        repo = agent / "git/github.com/runrunrain/amagi-pi"
+        repo.mkdir(parents=True)
+        git = ["git", "-C", str(repo)]
+        subprocess.run([*git, "init", "-q"], check=True)
+        def save_version(version):
+            c.save(repo / "package.json", {"name": "amagi-pi", "version": version})
+            subprocess.run([*git, "add", "package.json"], check=True)
+            subprocess.run([*git, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                            "-c", "commit.gpgsign=false", "commit", "-qm", version], check=True)
+        save_version("1.0.0")
+        c.save(agent / "settings.json", {"packages": [{"source": "https://github.com/runrunrain/amagi-pi.git"}]})
+        with patch.dict(os.environ, PI_CODING_AGENT_DIR=str(agent)):
+            result = c.detect_amagi([str(self.root / "missing")])
+            self.assertEqual(result["source"], str(repo))
+            self.assertEqual(result["version"], "1.0.0")
+            save_version("2.0.0")
+            self.assertEqual(c.detect_amagi([str(repo)])["version"], "2.0.0")
+            self.assertEqual(c.amagi_version(str(repo), result["commit"])[1], result)
+            c.save(agent / "settings.json", {"packages": []})
+            self.assertIsNone(c.detect_amagi([]))
 
     def test_result_and_error_stay_distinct(self):
         for agent, reward, exception in [

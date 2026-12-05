@@ -53,7 +53,9 @@
 
 ## 桌面实现与使用
 
-打开本机侧栏「Terminal-Bench」，同步题库后先选 Terminal-Bench 2 的 `fix-git` 和 Oracle。运行页的 Docker 状态取自默认 WSL 发行版内的 `docker info`。模型运行使用 Provider Center 的 OpenAI 类终端预设及启用了 harness 同步的 Anthropic 预设；对照模式另需提供 amagi-pi 仓库绝对路径，可指定完整 Git SHA。页面按 Git 提交打包源码，工作区未提交的改动不计入该版本。
+打开本机侧栏「Terminal-Bench」，同步题库后先选 Terminal-Bench 2 的 `fix-git` 和 Oracle。运行页的 Docker 状态取自默认 WSL 发行版内的 `docker info`。模型运行使用 Provider Center 的 OpenAI 类终端预设及启用了 harness 同步的 Anthropic 预设。
+
+选择 amagi-pi 或对照模式后，页面自动读取 CodeBox 已启用的 Pi 插件安装目录和 Git 版本。若 Windows 未找到可用安装，继续检查默认 WSL 的 Pi 包配置。需要评测另一份仓库时点「更换目录」。开始评测后，CodeBox 按已识别的提交在本机生成快照，供 Harbor 安装到试跑容器并按原版本复跑。快照只包含该 Git 版本内的文件。此步骤无需创建提交或向外部提交仓库。
 
 首版同步官方 GitHub 仓库内的 2 系列题目，以及 Terminal-Bench 最新正式发布标签下的题目。页面可查完整目录，启动列表只提供当前本机预设支持的软件工程任务。题目和 verifier 按提交读取并逐文件核对 Git 摘要。本地目录为默认 WSL 发行版中的 `~/.local/share/amagi-codebox/terminal-bench/`。首次打开评测页后，桌面在运行期间维护题库缓存，也支持手动同步。
 

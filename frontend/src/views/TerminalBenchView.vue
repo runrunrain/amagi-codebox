@@ -4,6 +4,7 @@ import { rememberCatalogSync } from '../composables/useBenchmarkSync'
 import { useRoute, useRouter } from 'vue-router'
 import * as bench from '../api/benchmark'
 import { getMergedTerminalPresets } from '../api/provider'
+import { BrowseDirectory } from '../../wailsjs/go/main/App'
 import { useRemoteClientStore } from '../stores/remoteClient'
 
 const route = useRoute(),
@@ -32,9 +33,12 @@ const mode = ref<bench.Mode>('oracle'),
   tasks = ref<string[]>(['fix-git']),
   preset = ref('')
 const attempts = ref(1),
-  parallel = ref(1),
-  source = ref(''),
-  commit = ref('')
+  parallel = ref(1)
+const needsAmagi = computed(() => mode.value === 'amagi' || mode.value === 'compare')
+const sourceKey = 'codebox.terminalBench.amagiDirectory'
+const chosenSource = ref(localStorage.getItem(sourceKey) || '')
+const source = computed(() => chosenSource.value || info.value?.amagi?.source || '')
+const commit = computed(() => chosenSource.value ? '' : info.value?.amagi?.commit || '')
 const busy = ref(''),
   error = ref(''),
   requestId = ref('')
@@ -193,8 +197,8 @@ async function launch(original?: bench.Plan) {
       attempts: attempts.value,
       parallel: parallel.value,
       preset: preset.value,
-      source: source.value,
-      commit: commit.value,
+      source: needsAmagi.value ? source.value : '',
+      commit: needsAmagi.value ? commit.value : '',
     }
     requestId.value ||= crypto.randomUUID()
     const id = await bench.start({
@@ -202,9 +206,21 @@ async function launch(original?: bench.Plan) {
       replay: original?.id,
       id: requestId.value,
     })
+    if (!original && needsAmagi.value && chosenSource.value)
+      localStorage.setItem(sourceKey, chosenSource.value)
     requestId.value = ''
     await router.push(home + '/runs/' + id)
   })
+}
+async function chooseSource() {
+  await action('选择目录', async () => {
+    const path = await BrowseDirectory()
+    if (path) chosenSource.value = path
+  })
+}
+function useDetectedSource() {
+  chosenSource.value = ''
+  localStorage.removeItem(sourceKey)
 }
 async function synchronize() {
   await action('同步中', async () => {
@@ -336,16 +352,17 @@ async function install() {
                 min="1"
                 max="8"
             /></label>
-            <label v-if="mode === 'compare' || mode === 'amagi'"
-              >amagi-pi 源码目录<input
-                v-model.trim="source"
-                placeholder="Windows 或 WSL 仓库绝对路径"
-            /></label>
-            <label v-if="mode === 'compare' || mode === 'amagi'"
-              >源码提交<input
-                v-model.trim="commit"
-                placeholder="默认 HEAD，或填写完整提交 SHA"
-            /></label>
+          </div>
+          <div v-if="needsAmagi">
+            <p v-if="chosenSource">待测 amagi-pi · {{ chosenSource }} · 启动时读取当前 Git 版本</p>
+            <p v-else-if="info.amagi" :title="info.amagi.source">
+              已识别 amagi-pi {{ info.amagi.version }} · {{ info.amagi.commit.slice(0, 10) }}
+            </p>
+            <p v-else>未找到已安装的 amagi-pi，可选择本机已有的 Git 仓库。</p>
+            <div class="line">
+              <button :disabled="!!busy" @click="chooseSource">{{ source ? '更换目录' : '选择目录' }}</button>
+              <button v-if="chosenSource" :disabled="!!busy" @click="useDetectedSource">恢复自动识别</button>
+            </div>
           </div>
           <div class="line launch">
             <b>共 {{ count }} 次试跑</b
@@ -356,7 +373,7 @@ async function install() {
                 !info.installed ||
                 !count ||
                 (mode !== 'oracle' && !preset) ||
-                ((mode === 'amagi' || mode === 'compare') && !source)
+                (needsAmagi && !source)
               "
               @click="launch()"
             >
@@ -403,7 +420,7 @@ async function install() {
             Harbor {{ run.plan.harbor }} · 题库
             {{ run.plan.revision.slice(0, 10) }}
           </p>
-          <p v-if="run.plan.commit">Amagi {{ run.plan.commit }}</p>
+          <p v-if="run.plan.commit">amagi-pi 运行版本 · {{ run.plan.commit }}</p>
           <progress :max="run.plan.total" :value="finished"></progress>
           <p>
             已结束 {{ finished }} / {{ run.plan.total }} 次 · 异常
