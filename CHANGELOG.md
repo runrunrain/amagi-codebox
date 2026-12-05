@@ -4,6 +4,17 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，版本章节沿用仓库现有 Git 标签。
 
+## [1.3.154] - 2026-12-05
+
+### Added
+
+- 桌面侧栏新增 Terminal-Bench。Windows 用户可通过 WSL2 运行评测，对照原生 Pi 与 Amagi Pi，并查看逐题结果和历史记录。
+
+### Changed
+
+- 更新内置模型价格表，并按新版价格重算受影响的估算费用和每日汇总。用户自定义价格保留优先级。
+- Pi 启动时传递启动来源，以区分外部终端和内嵌的 PowerShell、WSL 等环境。
+
 ## [1.3.153] - 2026-11-25
 
 ### Added
