@@ -4,6 +4,13 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，版本章节沿用仓库现有 Git 标签。
 
+## [1.3.155] - 2026-12-05
+
+### Changed
+
+- Terminal-Bench 运行 amagi-pi 或对照评测时，会自动识别已启用的 amagi-pi 安装，显示版本并锁定 Git 提交。支持通过目录选择器切换到其他仓库，历史复跑仍使用原运行快照。
+- 侧栏将 Terminal-Bench 入口移至「环境检测」下方。
+
 ## [1.3.154] - 2026-12-05
 
 ### Added
