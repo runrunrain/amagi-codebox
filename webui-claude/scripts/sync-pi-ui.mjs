@@ -8,7 +8,7 @@ const checkout = process.argv[2]
 if (!checkout) throw new Error('Usage: node scripts/sync-pi-ui.mjs <amagi-pi checkout>')
 const dest = fileURLToPath(new URL('../src/amagi-pi/', import.meta.url))
 mkdirSync(dest, { recursive: true })
-for (const name of ['webui.css', 'webui-tokens.css', 'model-picker.css', 'picker-dialog.ts', 'embedded.ts', 'markdown.ts',
+for (const name of ['webui.css', 'webui-tokens.css', 'model-picker.css', 'picker-dialog.ts', 'dictation-slot.ts', 'embedded.ts', 'markdown.ts',
   'highlight.ts', 'format.ts', 'ui-store.ts', 'diff.ts', 'tool-content.ts', 'tool-card.ts']) {
   copyFileSync(resolve(checkout, 'webui/src', name), resolve(dest, name))
 }

@@ -4,6 +4,13 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，版本章节沿用仓库现有 Git 标签。
 
+## [1.3.159] - 2026-12-06
+
+### Changed
+
+- 桌面会话网页的麦克风移到发送按钮左侧。听写只追加到当前草稿，不会自动发送。
+- 搭配 amagi-pi 2.23.16，Pi 桌面网页的输入栏按「模型选择 → 麦克风 → 发送」排列，可切换当前会话的模型和思考强度。旧版插件仍可使用原来的听写入口。
+
 ## [1.3.158] - 2026-12-06
 
 ### Added

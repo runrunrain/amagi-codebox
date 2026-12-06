@@ -149,6 +149,8 @@ Claude Code 会话与 pi 会话共享同一套 Web 平面**宿主设施**（`web
 
 内置网页的选模交互复用持控输入通道 `POST /api/input`。Claude Code 平面同时尾随转录并提供同一 PTY 的 `GET /api/terminal`，供按需打开的模型面板读取 CLI 选项。Pi 插件的 `GET /api/model-settings` 返回当前模型、思考强度和可选列表，`PUT /api/model-settings` 通过设备控制权校验后更新当前会话。
 
+桌面网页输入框右侧依次为模型、麦克风、发送。录音仍由 CodeBox 宿主处理：网页为麦克风预留 32×32 的位置，收到父窗口的 `amagi:dictation-slot-request` 后，通过 `amagi:dictation-slot` 回报位置和自身会话令牌；宿主核对来源窗口、令牌和边界后显示按钮。听写只追加草稿，不自动发送，也不向 iframe 开放麦克风。旧版 Pi 插件不回报位置时，保留原有听写入口；完整布局和选模需要配套插件的网页资源。
+
 桌面提供终端和网页切换。移动端统一进入会话网页，旧终端和时间线链接也进入该页。Pi 的页面由插件提供，Claude Code 的页面读取会话转录。Codex、OpenCode 和 Antigravity 的网页直接读取本次启动的 PTY，保留各自的原生菜单、确认提示与按键。桌面端的 Pi 自动进入已就绪的网页，其余 Harness 沿用原启动视图。
 
 CodeBox 内置页面的嵌入样式、设计令牌、Markdown、代码块与工具卡来自 `amagi-pi` 的 `webui/src`（本次同步版本 `817f0db`）。来源文件和 MIT 许可证随仓保存于 `webui-claude/src/amagi-pi/`。更新插件样式时从仓库根运行 `node webui-claude/scripts/sync-pi-ui.mjs <amagi-pi 仓库路径>`，再构建内置网页。常规构建可以独立运行。

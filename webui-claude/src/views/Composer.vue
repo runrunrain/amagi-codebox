@@ -12,6 +12,7 @@
       <div class="input-foot">
         <NativeModelPicker v-if="harness" :harness="harness" :token="token" :ended="ended" :busy="busy"
           :summary="modelSummary" :send-key="composer.sendKey" @visibility="emit('picker', $event)" />
+        <span v-if="!compact" ref="dictationSlot" class="dictation-slot" hidden aria-hidden="true"></span>
         <button v-if="composer.mode === 'busy' && !composer.text.trim()" id="input-send" type="button" class="stop-turn"
           aria-label="停止本轮生成" title="停止本轮生成" :disabled="!composer.canInterrupt" @click="composer.interrupt()"></button>
         <button v-else id="input-send" type="submit" :disabled="!composer.canSubmit">
@@ -43,6 +44,7 @@ import type { PlaneLocation } from '../data/basePath'
 import { browserTransport, extractPlaneToken } from '../data/httpSource'
 import type { Transport } from '../data/source'
 import { installHostBridge } from '../host-bridge'
+import { installDictationSlot } from '../amagi-pi/dictation-slot'
 import { composerKeyEvent, createComposer, type Composer } from './composerState'
 import NativeModelPicker from './NativeModelPicker.vue'
 const emit = defineEmits<{ picker: [open: boolean] }>()
@@ -68,6 +70,8 @@ const props = withDefaults(
 )
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
+const dictationSlot = ref<HTMLElement | null>(null)
+let uninstallSlot: (() => void) | undefined
 let uninstallBridge: (() => void) | null = null
 
 const composer: Composer = createComposer({
@@ -133,6 +137,7 @@ const stopDraftWatch = watch(
 )
 
 onMounted(() => {
+  if (dictationSlot.value) uninstallSlot = installDictationSlot(dictationSlot.value, () => extractPlaneToken(window.location.hash))
   uninstallBridge = installHostBridge(window, {
     getOwnToken: () => extractPlaneToken(window.location.hash),
     onInsertText: (text) => composer.insertText(text),
@@ -142,6 +147,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopDraftWatch() // token 全程未就绪（异常时序）时回收 watcher
   stopGrowWatch()
+  uninstallSlot?.()
   uninstallBridge?.()
   uninstallBridge = null
   composer.dispose()
@@ -150,4 +156,6 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .input-foot { flex-wrap: wrap; }
+.dictation-slot:not([hidden]) { width: 32px; height: 32px; flex: 0 0 32px; }
+.input-foot .model-anchor ~ #input-send { margin-left: 0; }
 </style>

@@ -1,5 +1,5 @@
 <template>
-  <div class="dictation" @keydown.esc.prevent.stop="cancel">
+  <div class="dictation" :class="{ docked }" @keydown.esc.prevent.stop="cancel">
     <span v-if="error" class="error" role="alert">{{ error }}</span>
     <div class="pill" :class="{ live: phase === 'recording' }">
       <span v-if="phase !== 'idle'" role="status" class="status">
@@ -28,7 +28,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { TranscribeDictation } from '../../../wailsjs/go/main/App'
 
-const props = defineProps<{ insert: (text: string) => boolean }>()
+const props = defineProps<{ insert: (text: string) => boolean; docked?: boolean }>()
 const phase = ref<'idle' | 'opening' | 'recording' | 'transcribing'>('idle')
 const error = ref('')
 const seconds = ref(0)
@@ -184,4 +184,16 @@ button:disabled { opacity: .5; }
 .wave { display: inline-flex; gap: 2px; height: 18px; align-items: center; }
 .wave i { width: 2px; border-radius: 2px; background: currentColor; }
 .error { color: var(--label); background: var(--card); border-radius: 6px; padding: 2px 6px; font-size: 12px; }
+
+/* The frame and overlay share the host's top-left origin. Anchor the mic,
+   not the whole status pill: opening, cancel and the timer grow leftward. */
+.dictation.docked { position: absolute; width: 32px; height: 32px; padding: 0; gap: 0; color: #f2f2f5; }
+:global(.web-plane-light) .dictation.docked { color: #242428; }
+.docked .pill { flex: none; gap: 0; border: 0; background: transparent; }
+.docked .mic { width: 32px; height: 32px; }
+.docked .mic svg { width: 19px; height: 19px; }
+.docked .mic:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.docked .pill:has(.status), .docked .error { background: var(--card); color: var(--label); box-shadow: 0 1px 6px #0003; }
+.docked .status { white-space: nowrap; }
+.docked .error { position: absolute; right: 0; bottom: calc(100% + 6px); width: max-content; max-width: min(300px, 60vw); overflow-wrap: anywhere; }
 </style>

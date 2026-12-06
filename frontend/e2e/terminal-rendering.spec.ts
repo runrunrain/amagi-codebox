@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import ts from 'typescript'
 
 declare global {
   interface Window {
@@ -217,9 +219,23 @@ test('large history settles before live output and Darwin uses the compatible re
 })
 
 test('web dictation appends to the draft and cancels when leaving the web view', async ({ page }) => {
+  // Exercise the real child bridge in an opaque-origin iframe, not just a
+  // fixture that knows where the host expects the button to land.
+  const slotSource = readFileSync(new URL('../../webui-claude/src/amagi-pi/dictation-slot.ts', import.meta.url), 'utf8')
+  await page.route('**/voice-slot.js', route => route.fulfill({
+    contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' },
+    body: ts.transpileModule(slotSource, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText,
+  }))
   await page.route('**/voice-test-frame', route => route.fulfill({
     contentType: 'text/html; charset=utf-8',
-    body: `<textarea>原草稿</textarea><script>
+    body: `<!doctype html><html class="webui-embedded"><textarea>原草稿</textarea>
+    <footer style="position:absolute;right:8%;bottom:4%;display:flex;align-items:center;gap:6px">
+      <button onclick="document.querySelector('dialog').showModal()">模型</button>
+      <span id="slot" style="width:32px;height:32px"></span><button>发送</button>
+    </footer><dialog><button onclick="this.parentElement.close()">关闭</button></dialog>
+    <script type="module">
+      import { installDictationSlot } from '/voice-slot.js'
+      installDictationSlot(document.querySelector('#slot'), () => location.hash.slice(4))
       onmessage = ({data}) => {
         if (data.type === 'amagi:insert-input' && location.hash === '#/t=' + data.token)
           document.querySelector('textarea').value += data.text
@@ -247,7 +263,20 @@ test('web dictation appends to the draft and cancels when leaving the web view',
   const group = page.getByRole('group', { name: '会话显示平面切换' })
   await group.getByRole('button', { name: '网页' }).click()
   const mic = page.getByRole('button', { name: /语音听写/ })
-  const draft = page.frameLocator('.web-frame').locator('textarea')
+  const frame = page.frameLocator('.web-frame')
+  const draft = frame.locator('textarea')
+  const aligned = async () => {
+    const button = await mic.boundingBox()
+    const slot = await frame.locator('#slot').boundingBox()
+    return !!button && !!slot && Math.abs(button.x - slot.x) < 1 && Math.abs(button.y - slot.y) < 1
+  }
+  await expect.poll(aligned).toBe(true)
+  await page.setViewportSize({ width: 1090, height: 790 })
+  await expect.poll(aligned).toBe(true)
+  await frame.getByRole('button', { name: '模型' }).click()
+  await expect(mic).not.toBeVisible()
+  await frame.getByRole('button', { name: '关闭' }).click()
+  await expect.poll(aligned).toBe(true)
   await mic.click()
   await expect(page.getByRole('status').filter({ hasText: '录音中 0:01' })).toBeVisible()
   await page.getByRole('button', { name: '完成录音并转录' }).click()

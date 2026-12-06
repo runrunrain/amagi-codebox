@@ -43,14 +43,13 @@
       <button class="plane-btn" @click="emit('switchToTui')">切回终端</button>
     </div>
 
-    <!-- 设计 §7：宿主额度细工具条（iframe 输入框下侧的同容器落点），
-         常驻 30px；iframe flex:1 自适应，term-body 高度链路不变。
-         TUI 平面的同款条由 TerminalView 直接挂载（v-show 互斥）。
-         额度数据是 pi 专属概念：非 pi 会话由父级传 :quota-strip="false"
-         整条不渲染，iframe 独占全高（布局不变）。 -->
+    <!-- Cooperating composers reserve a slot beside Send. Keep the bottom
+         strip for older Pi plugins that do not implement the layout bridge. -->
     <DictationControl
-      v-if="dictationActive && !ended && phase === 'loaded'"
-      :key="frameSrc"
+      v-if="dictationActive && !ended && phase === 'loaded' && (!slot || slot.width > 0)"
+      :key="frameKey"
+      :docked="!!slot"
+      :style="slot ? { left: slot.x + 'px', top: slot.y + 'px' } : undefined"
       :insert="text => postToFrame({ type: INSERT_INPUT_MESSAGE_TYPE, text })"
     />
     <SessionQuotaStrip
@@ -83,6 +82,7 @@ import LoadingState from '../ui/LoadingState.vue';
 import ErrorState from '../ui/ErrorState.vue';
 import SessionQuotaStrip from './SessionQuotaStrip.vue';
 import DictationControl from './DictationControl.vue';
+import { readDictationSlot, SLOT_REQUEST, type DictationSlot } from './dictationSlot';
 import {
   postToWebFrame,
   INSERT_INPUT_MESSAGE_TYPE,
@@ -109,6 +109,15 @@ const phase = ref<Phase>('loading');
 const frameSrc = ref(props.url);
 const frameKey = ref(0);
 const frameRef = ref<HTMLIFrameElement | null>(null);
+const slot = ref<DictationSlot | null>(null);
+
+function requestSlot() {
+  if (props.dictationActive && !props.ended && phase.value === 'loaded') {
+    // No bearer in an unsolicited wildcard probe (the frame might have navigated).
+    frameRef.value?.contentWindow?.postMessage({ type: SLOT_REQUEST }, '*')
+  }
+}
+watch(() => props.dictationActive, requestSlot, { flush: 'post' })
 
 /**
  * 宿主 → webui 插入指令桥（父级经模板 ref 调用）。
@@ -133,7 +142,12 @@ defineExpose({ postToFrame })
  * 打开失败尽力而为（console.warn，不打断页面）。
  */
 function onFrameMessage(event: MessageEvent): void {
-  const url = parseOpenUrlMessage(event.data, extractCapabilityToken(frameSrc.value))
+  if (!frameRef.value?.contentWindow || event.source !== frameRef.value.contentWindow) return
+  if (event.data?.type === 'amagi:dictation-slot-ready') { requestSlot(); return }
+  const token = extractCapabilityToken(frameSrc.value)
+  const report = readDictationSlot(event, frameRef.value, token)
+  if (report && phase.value === 'loaded') { slot.value = report; return }
+  const url = parseOpenUrlMessage(event.data, token)
   if (url === null) return
   openExternalURL(url).catch((err) => {
     console.warn('[WebPlaneHost] open external url failed:', err)
@@ -166,7 +180,9 @@ function clearWatchdog() {
 
 function onFrameLoad() {
   clearWatchdog();
+  slot.value = null;
   phase.value = 'loaded';
+  requestSlot();
 }
 
 function onFrameError() {
