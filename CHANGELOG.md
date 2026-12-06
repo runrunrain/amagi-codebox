@@ -4,6 +4,17 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，版本章节沿用仓库现有 Git 标签。
 
+## [1.3.160] - 2026-12-06
+
+### Changed
+
+- 移动端启动会话时，可单独选择工作目录、提供商、预设、模型和 Shell，并查看继承的默认模型。
+- 会话网页调整模型与思考强度面板的位置和布局，并改进移动端软键盘弹出时的输入区显示。
+
+### Fixed
+
+- 在 WSL 中启动 Claude Code 失败时，终端显示退出码和返回 Shell 的提示。设置页增加第三方 API Key 模式的首次启动修复指引。
+
 ## [1.3.159] - 2026-12-06
 
 ### Changed

@@ -30,7 +30,7 @@ watch(
 </script>
 
 <template>
-  <div class="app-layout" :class="{ 'app-layout--bare': isBareView() }">
+  <div class="app-layout" :class="{ 'app-layout--bare': isBareView(), 'app-layout--workspace': route.name === 'workspace' }">
     <header v-if="!isBareView()" class="top-bar">
       <button class="menu-btn" aria-label="打开导航菜单" :aria-expanded="drawerOpen" @click="drawerOpen = true">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -85,6 +85,22 @@ watch(
 .app-layout--bare {
   background: var(--VT-canvas, #FAF9F5);
   color: var(--VT-text, #252523);
+}
+
+/* Safari can pan its visual viewport to a focused iframe field without moving
+   the layout viewport. Anchor the whole workspace once, not the composer. */
+.app-layout--workspace {
+  position: fixed;
+  inset-inline: 0;
+  top: var(--vv-offset, 0px);
+  overflow: hidden;
+}
+
+.app-layout--workspace .content {
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
 }
 
 .content--bare {

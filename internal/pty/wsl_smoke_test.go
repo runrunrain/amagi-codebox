@@ -3,8 +3,11 @@
 package pty
 
 import (
+	"context"
+	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"amagi-codebox/internal/platform"
 )
@@ -51,11 +54,34 @@ func TestWSLRealMachineSmoke(t *testing.T) {
 	}
 	// Inner payload: bash-single-quoted CLI tokens + exec bash, wrapped as one
 	// Windows double-quoted argv token.
-	if !strings.Contains(cmdLine, `'claude' '--session-id' 'smoke'; exec bash -li`) {
+	if !strings.Contains(cmdLine, `'claude' '--session-id' 'smoke' || printf`) || !strings.Contains(cmdLine, `; exec bash -li`) {
 		t.Fatalf("commandLine missing quoted inner cli + exec bash: %s", cmdLine)
 	}
 	if autoCmd != "" {
 		t.Fatalf("WSL mode must not use typed-in autoCommand, got %q", autoCmd)
+	}
+}
+
+// Run the actual generated payload with a shell function standing in for Claude;
+// no model or account required. The final interactive shell reads EOF on stdin.
+func TestWSLClaudeReportsChildFailureBeforeShellFallback(t *testing.T) {
+	distro := platform.DefaultWSLDistro(nil)
+	if distro == "" {
+		t.Skip("no usable WSL distro")
+	}
+	for _, status := range []string{"0", "42"} {
+		t.Run(status, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			payload := `claude() { return ` + status + `; }; ` + buildWSLInnerCommand("claude", nil)
+			out, err := exec.CommandContext(ctx, "wsl.exe", "-d", distro, "--exec", "bash", "-c", payload).CombinedOutput()
+			if err != nil {
+				t.Fatalf("fallback shell failed: %v", err)
+			}
+			if got := strings.Contains(string(out), "退出码 "+status); got != (status != "0") {
+				t.Errorf("child status %s reported = %t", status, got)
+			}
+		})
 	}
 }
 

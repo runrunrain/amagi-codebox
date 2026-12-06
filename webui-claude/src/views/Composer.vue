@@ -1,22 +1,29 @@
 <template>
-  <section class="input-dock" :class="{ 'mobile-dock': compact }" aria-label="会话输入">
+  <section class="input-dock" :class="compact ? 'mobile-dock' : 'desktop-dock'" aria-label="会话输入">
     <form class="input-card" @submit.prevent="composer.submit()">
       <div class="input-row">
-        <textarea ref="textareaRef" :rows="compact ? 1 : 3" :value="composer.text"
+        <textarea ref="textareaRef" rows="1" :value="composer.text"
           :disabled="composer.mode === 'ended'" :placeholder="placeholder" aria-label="会话输入框"
+          :aria-describedby="describedBy" :aria-invalid="!compact && composer.overLimit ? true : undefined"
           @input="onInput" @keydown.enter="onEnter" @keydown.escape="onEscape"></textarea>
       </div>
-      <div v-if="composer.errorText || composer.overLimit" class="input-error" role="alert">
-        {{ composer.errorText || '内容超过 128 KiB 上限，无法发送' }}
+      <div v-if="inputError" id="composer-error" class="input-error" role="alert">
+        {{ inputError }}
       </div>
       <div class="input-foot">
-        <NativeModelPicker v-if="harness" :harness="harness" :token="token" :ended="ended" :busy="busy"
+        <div v-if="showShortcuts" id="composer-shortcuts" class="input-shortcuts">
+          <span><kbd>Enter</kbd> {{ composer.mode === 'busy' ? '排队发送' : '发送' }}</span>
+          <span><kbd>Shift+Enter</kbd> 换行</span>
+          <span v-if="composer.mode === 'busy'"><kbd>Esc</kbd> 停止</span>
+        </div>
+        <NativeModelPicker v-if="harness" :compact="compact" :harness="harness" :token="token" :ended="ended" :busy="busy"
           :summary="modelSummary" :send-key="composer.sendKey" @visibility="emit('picker', $event)" />
         <span v-if="!compact" ref="dictationSlot" class="dictation-slot" hidden aria-hidden="true"></span>
-        <button v-if="composer.mode === 'busy' && !composer.text.trim()" id="input-send" type="button" class="stop-turn"
-          aria-label="停止本轮生成" title="停止本轮生成" :disabled="!composer.canInterrupt" @click="composer.interrupt()"></button>
-        <button v-else id="input-send" type="submit" :disabled="!composer.canSubmit">
-          {{ composer.mode === 'busy' ? '排队发送' : '发送' }}
+        <button id="input-send" :type="stopTurn ? 'button' : 'submit'" :class="{ 'stop-turn': stopTurn }"
+          :aria-label="stopTurn ? '停止本轮生成' : undefined" :title="stopTurn ? '停止本轮生成' : undefined"
+          :aria-busy="compact ? undefined : stopTurn ? composer.interrupting : composer.sending"
+          :disabled="stopTurn ? !composer.canInterrupt : !composer.canSubmit" @click="onActionClick">
+          {{ stopTurn ? (compact ? '' : '停止') : composer.mode === 'busy' ? '排队发送' : '发送' }}
         </button>
       </div>
     </form>
@@ -57,7 +64,7 @@ const props = withDefaults(
     harness?: string
     modelSummary?: string
     bracketedPaste?: boolean
-    /** 平面忙闲（doc.busy）：true 时主按钮变「中断」。 */
+    /** 平面忙闲（doc.busy）：其中空输入显示「停止」，有内容显示「排队发送」。 */
     busy?: boolean
     /** 会话已结束：输入禁用。 */
     ended?: boolean
@@ -91,14 +98,20 @@ defineExpose({ sendKey: composer.sendKey })
 const placeholder = computed(() =>
   composer.mode === 'ended' ? '会话已结束' : props.compact ? '跟进' : '输入消息…',
 )
+const stopTurn = computed(() => composer.mode === 'busy' && !composer.text.trim())
+const inputError = computed(() => composer.errorText ?? (composer.overLimit ? '内容超过 128 KiB 上限，无法发送' : null))
+const showShortcuts = computed(() => !props.compact && composer.mode !== 'ended')
+const describedBy = computed(() => props.compact ? undefined : [
+  showShortcuts.value ? 'composer-shortcuts' : '',
+  inputError.value ? 'composer-error' : '',
+].filter(Boolean).join(' ') || undefined)
 
 function onInput(e: Event): void {
   composer.setText((e.target as HTMLTextAreaElement).value)
 }
 
-/** 自动增高（pi 同规格）：高度随内容双向伸缩；min/max 由 CSS 钳制
- *（最小 3 行、最大 8 行，超出转内部滚动）。文本变化来源除键入外还有
- * 草稿恢复与宿主桥插入，统一经 watch 驱动。 */
+/** 高度随内容双向伸缩，min/max 由 CSS 钳制，超出转内部滚动。
+ * 键入、草稿恢复与宿主桥插入统一经 watch 驱动。 */
 function autoGrow(): void {
   const el = textareaRef.value
   if (!el) return
@@ -124,6 +137,10 @@ function onEscape(e: KeyboardEvent): void {
   void composer.interrupt()
 }
 
+function onActionClick(): void {
+  if (stopTurn.value) void composer.interrupt()
+}
+
 // 草稿恢复等 token 就绪：本组件 mounted 先于父 App 的 onMounted（token
 // 赋值点），立即恢复会带空 Bearer 401 被静默吞掉。watch immediate 兼容
 // 两种时序——token 已就绪立即恢复，未就绪等 planeToken 赋值后一次恢复。
@@ -137,6 +154,7 @@ const stopDraftWatch = watch(
 )
 
 onMounted(() => {
+  if (!props.compact) window.addEventListener('resize', autoGrow)
   if (dictationSlot.value) uninstallSlot = installDictationSlot(dictationSlot.value, () => extractPlaneToken(window.location.hash))
   uninstallBridge = installHostBridge(window, {
     getOwnToken: () => extractPlaneToken(window.location.hash),
@@ -145,6 +163,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('resize', autoGrow)
   stopDraftWatch() // token 全程未就绪（异常时序）时回收 watcher
   stopGrowWatch()
   uninstallSlot?.()
@@ -155,7 +174,83 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.input-foot { flex-wrap: wrap; }
+.mobile-dock .input-foot { flex-wrap: wrap; }
+.mobile-dock .input-foot .model-anchor ~ #input-send { margin-left: 0; }
 .dictation-slot:not([hidden]) { width: 32px; height: 32px; flex: 0 0 32px; }
-.input-foot .model-anchor ~ #input-send { margin-left: 0; }
+
+/* Only the CodeBox desktop composer opts in. The compact layout is owned by the Pi mirror. */
+.desktop-dock { --composer-action-ink: var(--card); }
+.webui-embedded:not(.webui-embedded-light) .desktop-dock { --composer-action-ink: var(--termBg); }
+
+.input-dock.desktop-dock .input-card {
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-sm);
+}
+.desktop-dock .input-card:has(textarea:focus) {
+  border-color: var(--accent-strong);
+}
+.input-dock.desktop-dock .input-row textarea {
+  color: var(--label);
+  font-size: 14px;
+  max-height: calc(1.5em * 8 + 8px);
+}
+.desktop-dock .input-row textarea::placeholder,
+.desktop-dock .input-row textarea:disabled { color: var(--secondary); }
+.desktop-dock .input-error { overflow-wrap: anywhere; }
+
+.desktop-dock .input-foot {
+  justify-content: flex-end;
+  min-height: 32px;
+}
+.input-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin-inline-end: auto;
+  color: var(--secondary);
+  line-height: 1.5;
+}
+.input-shortcuts span { white-space: nowrap; }
+.input-shortcuts kbd { font: inherit; font-weight: 600; }
+
+.desktop-dock .input-foot #input-send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: auto;
+  height: 32px;
+  min-height: 32px;
+  margin-left: 0;
+  padding-inline: 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--composer-action-ink);
+  background: var(--accent-strong);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.desktop-dock .input-foot #input-send::before { width: 16px; height: 16px; flex: none; }
+.desktop-dock .input-foot #input-send.stop-turn::before { width: 9px; height: 9px; border-radius: 2px; }
+.desktop-dock .input-foot #input-send:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-strong) 88%, var(--composer-action-ink));
+}
+.desktop-dock .input-foot #input-send.stop-turn,
+.desktop-dock .input-foot #input-send:disabled {
+  color: var(--label);
+  background: var(--control);
+  border-color: var(--separator);
+}
+.desktop-dock .input-foot #input-send.stop-turn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--label) 10%, transparent);
+}
+.desktop-dock .input-foot #input-send:disabled { color: var(--secondary); opacity: .7; }
+.desktop-dock .input-foot #input-send:focus-visible { outline-color: var(--accent-strong); }
+
+@media (max-width: 520px) {
+  /* Wrap the legend as a unit; never strand Send below the model/mic controls. */
+  .desktop-dock .input-foot { flex-wrap: wrap; }
+  .desktop-dock .input-shortcuts { flex-basis: 100%; }
+  .desktop-dock .model-anchor { flex: 1 1 0; }
+}
 </style>

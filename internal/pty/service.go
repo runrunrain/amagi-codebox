@@ -1083,7 +1083,13 @@ func buildWSLInnerCommand(cliName string, args []string) string {
 	for _, a := range args {
 		tokens = append(tokens, bashSingleQuote(a))
 	}
-	return strings.Join(tokens, " ") + "; exec bash -li"
+	cmd := strings.Join(tokens, " ")
+	if cli == "claude" {
+		// The login shell stays alive even if Claude's first-run check fails.
+		// Report the child status before exec replaces it; don't log its env.
+		cmd += ` || printf '\nCodeBox: Claude Code 已退出（退出码 %d）。上方是 CLI 的原始提示；当前已返回 WSL Shell。\n' "$?" >&2`
+	}
+	return cmd + "; exec bash -li"
 }
 
 // bashSingleQuote wraps a token in POSIX single quotes, escaping internal single

@@ -25,13 +25,15 @@ let listenerCount = 0;
 function writeVars(): void {
   const vv = window.visualViewport;
   const root = document.documentElement;
-  if (!vv) {
+  // During an intentional pinch zoom, let the browser pan over the layout;
+  // anchoring the workspace to each offset would make it chase the gesture.
+  if (!vv || (vv.scale > 1.01)) {
     root.style.removeProperty('--vvh');
     root.style.removeProperty('--vv-offset');
     return;
   }
   root.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
-  root.style.setProperty('--vv-offset', `${Math.round(vv.offsetTop)}px`);
+  root.style.setProperty('--vv-offset', `${Math.max(0, Math.round(vv.offsetTop))}px`);
 }
 
 export function useVisualViewport(): void {

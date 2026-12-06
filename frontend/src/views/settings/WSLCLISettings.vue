@@ -41,6 +41,36 @@
         正在 WSL 内{{ toolInstalled(busyTool) ? '升级' : '安装' }} {{ displayName(busyTool) }}，首次可能需要安装 Node 运行时，请稍候…
       </p>
 
+      <details v-if="toolInstalled('claude')" class="sync-list sync-group claude-repair">
+        <summary><span class="group-name">修复第三方 API 首次启动</span></summary>
+        <div class="group-content">
+          <p class="item-note">
+            仅用于 WSL 中的 Claude Code：使用第三方 API 密钥首次启动时，若因无法连接
+            <code>api.anthropic.com</code> 而退出，可尝试此修复。官方登录或订阅用户无需运行。
+          </p>
+          <ol class="item-note">
+            <li>先关闭此发行版内的所有 Claude Code 会话，并暂停会改写该配置的操作。</li>
+            <li>在 <strong>{{ status.distro }}</strong> 中，以启动 Claude Code 的同一用户打开 Bash（不要用 sudo），确认 Linux Node 可用。</li>
+            <li>粘贴下方命令。看到提示后输入 <code>yes</code> 并回车才会修改；其他输入取消。</li>
+          </ol>
+          <p class="item-note">
+            仅备份现有的 <code>~/.claude.json</code> 并把首次启动标记设为 <code>true</code>。
+            使用自定义配置根（包括通过 CodeBox 启动环境设置的 <code>CLAUDE_CONFIG_DIR</code>）时不要运行。
+            不读取 Windows 配置，不更改登录方式、凭据或目录信任；下次启动仍需按 Claude Code 提示确认目录信任。
+          </p>
+          <textarea
+            class="mono repair-command"
+            aria-label="WSL 本地修复命令"
+            :value="wslClaudeOnboardingCommand"
+            rows="4"
+            wrap="off"
+            readonly
+            spellcheck="false"
+          />
+          <AppButton variant="outline" size="small" @click="copyClaudeRepairCommand">复制修复命令</AppButton>
+        </div>
+      </details>
+
       <section v-if="supply" class="supply-section" aria-labelledby="wsl-sync-heading">
         <h3 id="wsl-sync-heading">WSL 配置同步</h3>
         <div class="sync-mode" :class="{ 'sync-mode-active': supply.unified }">
@@ -325,6 +355,7 @@ import {
 import { useToast } from '../../composables/useToast'
 import AppButton from '../../components/ui/AppButton.vue'
 import { cliImportOutcomeMessage } from './wslSupplyMessages'
+import { wslClaudeOnboardingCommand } from './wslClaudeOnboardingCommand'
 import { errorMessage } from '../../utils/format'
 
 const props = withDefaults(defineProps<{ refreshRevision?: number }>(), { refreshRevision: 0 })
@@ -359,6 +390,15 @@ function displayName(tool: string): string {
 // 工具行当前安装态（升级/安装文案与动作分派用）。
 function toolInstalled(tool: string): boolean {
   return !!status.value?.tools?.find((t) => t.tool === tool)?.installed
+}
+
+async function copyClaudeRepairCommand(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(wslClaudeOnboardingCommand)
+    showSuccess('已复制命令，请在目标 WSL 发行版内运行并确认。')
+  } catch {
+    showInfo('剪贴板不可用，请从命令框手动复制。')
+  }
 }
 
 async function load() {
@@ -1094,9 +1134,26 @@ onMounted(load)
   background: var(--control);
 }
 
-.supply-section summary:focus-visible {
+.supply-section summary:focus-visible,
+.claude-repair summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+
+.claude-repair ol {
+  margin: 8px 0;
+  padding-inline-start: 20px;
+}
+
+.repair-command {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-sm);
+  background: var(--window);
+  resize: vertical;
 }
 
 .group-name {

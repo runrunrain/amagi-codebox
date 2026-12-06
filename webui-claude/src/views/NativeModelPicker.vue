@@ -1,8 +1,14 @@
 <template>
-  <div class="model-anchor">
+  <div class="model-anchor" :class="{ 'desktop-picker': !compact }">
     <button ref="trigger" class="model-trigger" type="button" aria-haspopup="dialog" :aria-expanded="open"
-      :aria-label="'模型与思考强度，' + label" :disabled="ended || busy" @click="show"><span>{{ triggerParts[0] }}</span><small>{{ triggerParts[1] }}</small></button>
+      :aria-label="'模型与思考强度，' + label" :title="compact ? undefined : label" :disabled="ended || busy" @click="show">
+      <span>{{ triggerParts[0] }}</span><small v-if="compact || triggerParts[1]">{{ triggerParts[1] }}</small>
+    </button>
     <dialog ref="panel" class="model-panel" aria-label="模型与思考强度" @cancel.prevent="dismiss" @click="backdrop" @close="onClose">
+      <div v-if="!compact" class="model-heading">
+        <span>模型设置</span>
+        <button type="button" class="model-close" aria-label="关闭模型设置" autofocus @click="dismiss">×</button>
+      </div>
       <template v-if="open">
         <div v-show="!menu && manual && issued && !occupied" class="native-preview">
           <TerminalScreen :token="token" :ended="ended" @frame="onFrame" @key="sendKey"
@@ -39,7 +45,7 @@
         </div>
         <p v-else-if="!error && !manual" role="status">正在读取会话选项…</p>
         <p v-if="error" role="alert">{{ error }}</p>
-        <button type="button" class="model-close" aria-label="关闭模型设置" @click="dismiss">×</button>
+        <button v-if="compact" type="button" class="model-close" aria-label="关闭模型设置" @click="dismiss">×</button>
       </template>
     </dialog>
   </div>
@@ -52,7 +58,7 @@ import { nativeLevel, nativeModelMenu, nativePromptState, openCodeMenu, openCode
 import '../amagi-pi/model-picker.css'
 
 const TerminalScreen = defineAsyncComponent(() => import('./TerminalScreen.vue'))
-const props = defineProps<{ harness: string; token: string; ended: boolean; busy: boolean; sendKey: (value: string) => Promise<boolean>; summary?: string }>()
+const props = defineProps<{ compact?: boolean; harness: string; token: string; ended: boolean; busy: boolean; sendKey: (value: string) => Promise<boolean>; summary?: string }>()
 const emit = defineEmits<{ visibility: [open: boolean] }>()
 const panel = ref<HTMLDialogElement | null>(null)
 const trigger = ref<HTMLButtonElement | null>(null)
@@ -292,5 +298,65 @@ onBeforeUnmount(() => {
 .native-preview { overflow: auto; max-height: 45dvh; }
 .native-preview :deep(.shell), .native-preview :deep(.turns-wrap) { padding: 0; margin: 0; }
 .native-preview :deep(.screen-panel) { border: 0; padding: 0; }
-.model-panel:has(.native-preview:not([style*="display: none"])) { width: min(560px, calc(100vw - 16px)); }
+.model-panel:has(.native-preview:not([style*="display: none"])) {
+  --native-panel-width: min(560px, calc(100vw - 16px));
+  width: var(--native-panel-width);
+}
+
+.desktop-picker { display: flex; justify-content: flex-end; }
+.desktop-picker .model-trigger {
+  height: 32px;
+  max-width: min(100%, 38vw, 22em);
+  gap: 6px;
+  padding-inline: 8px;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+}
+.desktop-picker .model-trigger small { flex: none; }
+.desktop-picker .model-trigger::after {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.desktop-picker .model-trigger:disabled { color: var(--secondary); background: transparent; cursor: not-allowed; }
+.desktop-picker .model-trigger:not(:disabled):is(:hover, :focus-visible, [aria-expanded="true"]) {
+  background: color-mix(in srgb, var(--label) 9%, transparent);
+}
+.desktop-picker :is(button, input):focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 1px; }
+
+.desktop-picker .model-panel {
+  --picker-accent: var(--accent-strong);
+  --picker-fit-width: var(--native-panel-width, min(288px, calc(100vw - 16px)));
+  width: var(--picker-fit-width);
+  /* Prefer the trigger's trailing edge, but don't push the panel off the left of a split pane. */
+  right: min(var(--picker-right, 8px), calc(100vw - var(--picker-fit-width) - 8px));
+  border-radius: var(--radius-card);
+}
+.model-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.desktop-picker .model-heading .model-close {
+  position: static;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  opacity: 1;
+  font-size: 18px;
+}
+.desktop-picker .model-heading .model-close:hover { background: var(--controlHover); }
+.desktop-picker .model-effort { color: var(--label); }
+.desktop-picker .model-panel :is(p, .model-name) { overflow-wrap: anywhere; }
+
+@media (max-width: 320px) {
+  .desktop-picker .model-trigger small { display: none; }
+}
 </style>

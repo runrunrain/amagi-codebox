@@ -10,7 +10,7 @@ import { serveWebPlane } from './helpers/webplane'
 //     live region 语义 / reduced-motion / 200% 缩放（等效视口法，如实声明）。
 // 模拟边界（如实声明，真机手测归 M4-C 物理验证）：
 //   · 软键盘：headless Chromium 无系统 IME——用视口收缩模拟键盘几何
-//     （visualViewport.resize 真实触发），iOS offsetTop 行为无法模拟；
+//     （visualViewport.resize 真实触发），另注入 Safari 平移后的几何值；非真机 IME。
 //   · safe-area：env() 在 Chromium 恒为 0——断言 CSS 规则接入（样式表文本），
 //     真机 inset 值归 M4-C；
 //   · 200% 缩放：浏览器缩放不可编程——用等效 CSS 视口（360px@200% → 180px
@@ -163,7 +163,7 @@ async function mountPg02(page: Page) {
  *  （PG-01→02→03）必须在首个 goto 前调用本函数。
  */
 async function preparePg03Mocks(page: Page, cliType = 'claudecode') {
-  await serveWebPlane(page, cliType)
+  const plane = await serveWebPlane(page, cliType)
   await page.routeWebSocket('**/ws/v1', (ws) => {
     ws.onMessage((msg) => {
       const frame = JSON.parse(String(msg)) as Record<string, unknown>
@@ -184,6 +184,7 @@ async function preparePg03Mocks(page: Page, cliType = 'claudecode') {
       latestSeq: 1,
     }),
   )
+  return plane
 }
 
 /** PG-03：进入工作区主面（时间线、输入区与会话状态）。
@@ -402,6 +403,75 @@ test.describe('M4-A 横屏紧凑模式（800×360）', () => {
 })
 
 test.describe('M4-A 软键盘 VisualViewport（模拟断言；iOS/Android 真机待 M4-C）', () => {
+  test('PG-03：长路径、命令和表格不能把会话内容拖出屏幕', async ({ page }) => {
+    const data = await preparePg03Mocks(page)
+    const path = 'unbroken_filename_'.repeat(22) + '.ts'
+    const text = `查看路径：\`${path}\`\n\n\`\`\`bash\nrg -n ${path}\n\`\`\`\n\n| 文件 | 状态 |\n|---|---|\n| ${path} | 完成 |`
+    data.messages.push({ kind: 'assistant', uuid: 'wide-result', text,
+      toolUses: [{ id: 'read-1', name: 'Read', input: { file_path: path } }] })
+    await mountPg03(page)
+    const plane = page.frameLocator('iframe')
+    const body = plane.locator('.shell')
+    await expect(body.getByText('查看路径：', { exact: false })).toBeVisible()
+    await expectNoHorizontalOverflow(page)
+    const metrics = await body.evaluate(el => {
+      el.scrollLeft = 200
+      el.scrollTop = 200
+      return { x: el.scrollLeft, y: el.scrollTop, width: el.clientWidth, content: el.scrollWidth,
+        overflowingBlocks: [...el.querySelectorAll<HTMLElement>('pre, table')].filter(b =>
+          b.scrollWidth > b.clientWidth + 1 || b.getBoundingClientRect().right > el.getBoundingClientRect().right + 1).length }
+    })
+    expect(metrics.x).toBe(0)
+    expect(metrics.content).toBeLessThanOrEqual(metrics.width + 1)
+    expect(metrics.overflowingBlocks).toBe(0)
+    expect(metrics.y).toBeGreaterThan(0)
+  })
+
+  test('PG-03：iframe 输入时跟随平移后的可视区域，收起键盘后复位', async ({ page }) => {
+    await preparePg03Mocks(page)
+    await mountPg03(page)
+    const plane = page.frameLocator('iframe')
+    const input = plane.getByRole('textbox', { name: '会话输入框' })
+    // Avoid iOS's automatic focus zoom, without disabling user pinch zoom.
+    expect(await input.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16)
+    await input.fill('保留输入草稿')
+
+    // Safari can pan the visual viewport to the focused iframe input *without*
+    // shrinking the layout viewport. Resize and pan can arrive in separate events.
+    async function viewport(height: number, top: number, event: 'resize' | 'scroll') {
+      await page.evaluate(({ height, top, event }) => {
+        const vv = window.visualViewport!
+        Object.defineProperties(vv, {
+          height: { configurable: true, value: height },
+          offsetTop: { configurable: true, value: top },
+        })
+        vv.dispatchEvent(new Event(event))
+      }, { height, top, event })
+    }
+    const fullHeight = await page.evaluate(() => window.innerHeight)
+    await viewport(400, 0, 'resize')
+    await viewport(400, 260, 'scroll')
+    const header = page.locator('.workspace-header')
+    const frame = page.getByTestId('webplane-frame')
+    await expect.poll(async () => (await header.boundingBox())?.y).toBe(260)
+    const bounds = (await frame.boundingBox())!
+    expect(bounds.y).toBeGreaterThanOrEqual(260 + (await header.boundingBox())!.height - 1)
+    expect(bounds.y + bounds.height).toBeCloseTo(660, 0)
+    const conversation = plane.getByText('All checks passed.')
+    await expect(conversation).toBeVisible()
+    const message = (await conversation.boundingBox())!
+    const editor = (await input.boundingBox())!
+    expect(message.y).toBeGreaterThanOrEqual(bounds.y)
+    expect(message.y + message.height).toBeLessThanOrEqual(editor.y)
+    expect(editor.y + editor.height).toBeLessThanOrEqual(660)
+
+    await viewport(fullHeight, 0, 'resize')
+    await expect.poll(async () => (await header.boundingBox())?.y).toBe(0)
+    await expect.poll(async () => { const b = (await frame.boundingBox())!; return b.y + b.height }).toBeCloseTo(fullHeight, 0)
+    await expect(input).toBeFocused()
+    await expect(input).toHaveValue('保留输入草稿')
+  })
+
   test('PG-03：--vvh 变量接入，视口收缩时 Composer 跟随保持可达', async ({ page }) => {
     await preparePg03Mocks(page)
     await mountPg03(page)

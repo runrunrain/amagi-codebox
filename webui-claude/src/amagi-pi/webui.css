@@ -1524,6 +1524,17 @@ body {
   font-size: 12px;
 }
 
+/* Inert desktop reservation; keep it hit-testable for the occlusion check. */
+#dictation-slot[hidden] { display: none; }
+#dictation-slot:not([hidden]) {
+  display: block;
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+.input-foot #dictation-slot:not([hidden]) + #input-send { margin-left: 0; }
+.input-card:has(textarea:disabled) #dictation-slot:not([hidden]) { margin-inline-start: auto; }
+
 /* ---------- 上下文容量：环形按钮 + 弹出面板 ---------- */
 .usage-ring {
   display: inline-flex;
@@ -3459,4 +3470,61 @@ html.webui-embedded .shell {
 .webui-embedded-light .rpcd-text {
   color: var(--label);
   background: color-mix(in srgb, var(--window) 82%, transparent);
+}
+
+/* ---------- 移动会话（layout=mobile；Pi 与 CodeBox mirror 共用） ---------- */
+html.mobile-session {
+  overscroll-behavior-x: none;
+}
+
+.mobile-session :is(.shell, .as-body) {
+  /* overflow-y:auto 会让缺省的 overflow-x:visible 计算为 auto。消息流仅纵滚；
+     下方分别收束内容宽度，不用页面裁切代替排版，也不限制触摸缩放。 */
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
+}
+
+.mobile-session .toolcard-head {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
+.mobile-session .tool-name,
+.mobile-session .tool-chip {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.mobile-session .tool-diff-cap {
+  overflow-wrap: anywhere;
+}
+
+/* 命令、原文输出和 Markdown 围栏保留空白，仅在显示时折行。语言角标让出首行正文。 */
+.mobile-session .codeblock-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mobile-session .codeblock-lang {
+  position: static;
+  display: block;
+  width: fit-content;
+  margin-inline-start: auto;
+  overflow-wrap: anywhere;
+}
+
+/* 普通表格保留原生列布局；继承 .md 的 anywhere 让文件名也能参与按可用宽度折行。 */
+.mobile-session .md table :is(th, td) {
+  padding-inline: 4px;
+}
+
+/* 很多列时，即使折行，单字和内边距也可能撑宽表格。保留所有行和表头，
+   只有无法排下的宽表才在表内滚动，绝不让消息流跟着横移。 */
+.mobile-session .md table:has(th:nth-child(7)) {
+  display: block;
+  overflow-x: auto;
+}
+
+.mobile-session .md table:has(th:nth-child(7)) code {
+  padding-inline: 0;
 }

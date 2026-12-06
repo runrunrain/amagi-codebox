@@ -239,10 +239,10 @@ const noticeLevel = computed(() => store.primaryNotice);
 .workspace-page {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
-  /* M4-A：软键盘收缩跟随 visualViewport（iOS 必需；Android 与 dvh 一致；
-     无 API 时回落 dvh，不劣化）。 */
-  height: var(--vvh, 100dvh);
+  /* The outer shell owns the visible viewport; the iframe gets only the
+     space remaining below the header and notices. */
+  height: 100%;
+  min-width: 0;
   background: var(--VT-canvas);
   color: var(--VT-text);
 }

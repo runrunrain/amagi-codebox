@@ -163,6 +163,14 @@ WKWebView 下 xterm.js 的 WebGL addon 会损坏 scrollback 纹理图集（历�
 
 Windows 平台默认终端 Shell 为 WSL（`DefaultShellKey = "wsl"`）。如需在 Windows 原生环境运行，可在会话设置页把 Shell 切到 PowerShell/cmd，或直接用"直接启动"。CLI 未装进 WSL 时，用"环境检测"页的"WSL 内的 CLI"卡片一键安装。
 
+### Claude Code 在 Windows 能用，在 WSL 却提示无法连接 `api.anthropic.com`？
+
+如果你选择的是第三方提供商，错误却是 `Unable to connect to Anthropic services`，先看它发生在什么时候。Claude Code 的 **API Key 模式**在新环境首次引导时可能先探测 Anthropic 官方服务，还没有访问预设的 API 地址。Windows 完成过引导，不代表 Ubuntu 等发行版也完成了；两边的 `~/.claude.json` 是独立的。看到 Bash 提示符只说明 WSL 还在运行，不代表 Claude 启动成功。
+
+1. 在同一发行版运行 `claude --version`。若提示找不到命令，请先在「环境检测 → WSL 内的 CLI」安装或修复 Claude Code，不要修改引导状态。
+2. 若版本正常，优先在终端完成 Claude 的首次引导。**仅当使用第三方 API Key，且被上述官方服务探测阻断时**，可在「WSL 内的 CLI」使用 Claude Code 的首次启动修复指引，再从 CodeBox 重新启动会话。
+3. 修复只处理该发行版、该用户的首次引导标记，不会登录账号、授权工作目录或授予工具权限。OAuth 登录失败、提供商本身返回 401/403、代理不可达等问题不适用。
+
 ---
 
 ## 远程控制相关

@@ -198,6 +198,8 @@ onBeforeUnmount(() => {
   position: relative;
   flex: 1;
   min-height: 0;
+  min-width: 0;
+  overflow: hidden;
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -211,7 +213,8 @@ onBeforeUnmount(() => {
   color-scheme: normal;
   flex: 1;
   width: 100%;
-  height: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-height: 0;
   border: none;
   background: var(--VT-canvas);
