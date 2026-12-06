@@ -4,6 +4,12 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，版本章节沿用仓库现有 Git 标签。
 
+## [1.3.161] - 2026-12-06
+
+### Fixed
+
+- Terminal-Bench 下载缺少缓存的任务文件时优先使用版本归档，小型任务也能减少逐文件请求，降低触发 GitHub 限流的概率。归档读取失败时回退到逐文件下载和校验。
+
 ## [1.3.160] - 2026-12-06
 
 ### Changed

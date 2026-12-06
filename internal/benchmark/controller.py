@@ -218,12 +218,15 @@ def release_task(rev, task, release, destination):
             selected = [e for e in entries if e["path"].startswith(prefix)]
             if not selected:
                 raise ValueError("选中的版本缺少任务文件")
-            if len(selected) > 20 and any(
+            # Any missing blob goes through the single release archive first:
+            # raw.githubusercontent.com is often unreachable and api.github.com
+            # allows only 60 anonymous requests per hour (HTTP 403) per address.
+            if any(
                 not (ROOT / "cache" / "blobs" / e["sha"]).exists() for e in selected
             ):
                 try:
                     cache_archive(rev, repo, entries)
-                except OSError:
+                except (OSError, tarfile.TarError):
                     pass  # Fall back to individually verified files.
             with ThreadPoolExecutor(max_workers=4) as threads:
                 list(threads.map(fetch, selected))

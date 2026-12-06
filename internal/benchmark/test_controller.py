@@ -301,10 +301,48 @@ if agent == 'codex':
         }
         import io
 
-        with patch("urllib.request.urlopen", return_value=io.BytesIO(b"wrong bytes")):
+        # A fresh stream per call: the release archive consumes and closes the first one.
+        with patch("urllib.request.urlopen", side_effect=lambda *_, **__: io.BytesIO(b"wrong bytes")):
             with self.assertRaisesRegex(ValueError, "校验失败"):
                 c.release_task(rev, "fix-git", release, self.root)
         self.assertFalse((self.root / "cache" / rev / "fix-git").exists())
+
+    def test_small_task_prefers_release_archive(self):
+        # Regression: tasks with fewer than 20 files used to skip the release
+        # archive and hit api.github.com per blob, which throttles to HTTP 403.
+        rev = "0" * 40
+        import hashlib
+
+        files = {}
+        for name in ("task.toml", "solution/solve.sh"):
+            data = ("content of " + name).encode()
+            sha = hashlib.sha1(("blob %d" % len(data)).encode() + b"\0" + data).hexdigest()
+            files[name] = sha
+        release = {
+            "repo": "example",
+            "files": [
+                {"mode": "100755" if name.endswith(".sh") else "100644", "path": "fix-git/" + name, "sha": sha, "size": 1}
+                for name, sha in files.items()
+            ],
+        }
+
+        def archive(revision, repo, entries):
+            self.assertEqual((revision, repo), (rev, "example"))
+            blobs = c.ROOT / "cache" / "blobs"
+            blobs.mkdir(parents=True)
+            for entry in entries:
+                data = ("content of " + entry["path"].split("/", 1)[1]).encode()
+                self.assertEqual(hashlib.sha1(("blob %d" % len(data)).encode() + b"\0" + data).hexdigest(), entry["sha"])
+                (blobs / entry["sha"]).write_bytes(data)
+
+        with patch.object(c, "cache_archive", side_effect=archive) as bulk, patch(
+            "urllib.request.urlopen", side_effect=AssertionError("network must not be used")
+        ):
+            c.release_task(rev, "fix-git", release, self.root)
+        bulk.assert_called_once()
+        target = self.root / "fix-git"
+        self.assertEqual((target / "task.toml").read_text(), "content of task.toml")
+        self.assertEqual((target / "solution/solve.sh").stat().st_mode & 0o777, 0o755)
 
 
 if __name__ == "__main__":
