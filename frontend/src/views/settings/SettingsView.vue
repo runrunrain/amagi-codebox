@@ -65,7 +65,7 @@ const META: Record<string, { title: string; description: string }> = {
   general: { title: '常规设置', description: '配置应用启动默认项' },
   'env-vars': { title: '环境变量', description: '管理会话环境变量与 Shell 启动脚本全局同步' },
   shell: { title: 'Shell', description: '自定义终端 Shell 路径' },
-  terminal: { title: '终端设置', description: '终端渲染与滚动缓冲' },
+  terminal: { title: '终端设置', description: '语音听写、网页视图与滚动缓冲' },
   appearance: { title: '外观', description: '皮肤背景、调光与模糊' },
   remote: { title: '远程控制', description: 'HTTP/WebSocket 远程访问与移动端连接' },
   'agent-cli': { title: '命令行访问', description: '本机 AI agent 专用 CLI（codebox-agent）的开关、令牌与本机分发' },

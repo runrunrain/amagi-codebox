@@ -974,6 +974,10 @@ export function ToggleRemoteServer(arg1) {
   return window['go']['main']['App']['ToggleRemoteServer'](arg1);
 }
 
+export function TranscribeDictation(arg1, arg2) {
+  return window['go']['main']['App']['TranscribeDictation'](arg1, arg2);
+}
+
 export function UninstallClaudeCode(arg1) {
   return window['go']['main']['App']['UninstallClaudeCode'](arg1);
 }

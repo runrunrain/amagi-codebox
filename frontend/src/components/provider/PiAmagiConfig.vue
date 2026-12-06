@@ -33,6 +33,7 @@
           <button v-if="codemodeError && mode === 'visual' && activeSection !== 'codemode'" type="button" class="pac-error-link" @click="selectSection('codemode')">CodeMode 待修正</button>
         </template>
         <template #actions>
+          <AppButton v-if="mode === 'visual'" variant="ghost" size="small" :disabled="catalogLoading" @click="refreshCatalog">刷新模型清单</AppButton>
           <Segmented v-model="modeModel" :options="EDITOR_MODE_OPTIONS" variant="pill" />
           <AppButton variant="primary" size="small" :disabled="saving" @click="handleSave">
             {{ saving ? '保存中...' : '保存配置' }}
@@ -46,7 +47,7 @@
         compact
         type="warning"
         class="pac-catalog-warn"
-        :message="`模型目录加载失败，下拉不可用：${catalogError}`"
+        :message="`模型清单刷新失败：${catalogError}`"
       />
 
       <!-- 可视化模式 -->
@@ -373,7 +374,7 @@
 <script setup lang="ts">
 import PiCodemodeConfig from './PiCodemodeConfig.vue';
 import { validateCodemodeConfig } from './piCodemode';
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
 import { getAmagiConfig, saveAmagiConfig, getAmagiConfigPath, getPiModelCatalog } from '../../api/piConfig';
 import { useToast } from '../../composables/useToast';
 import Segmented from '../ui/Segmented.vue';
@@ -514,7 +515,15 @@ function selectSection(id: string) {
 }
 watch(() => props.sectionId, id => { if (id) selectSection(id); });
 
-const { catalog, catalogError, loadCatalog } = useModelCatalog();
+const { catalog, catalogError, catalogLoading, loadCatalog } = useModelCatalog();
+function refreshCatalog() {
+  return loadCatalog(getPiModelCatalog);
+}
+function refreshVisibleCatalog() {
+  if (!document.hidden && !catalogLoading.value) void refreshCatalog();
+}
+let catalogTimer: ReturnType<typeof setInterval>;
+
 
 interface AgentRow { role: string; model: string }
 interface McpAgentRow { role: string; servers: string[] }
@@ -748,7 +757,6 @@ async function initialLoad() {
     // 应用级默认：并发 default 未设置时预填 10（保存落盘；用户可清空保存移除键回落 amagi-pi 内置 4）。
     if (jsonError.value) mode.value = 'json';
     else ensureConcurrencyDefault10();
-    void loadCatalog(getPiModelCatalog);
   } catch (err) {
     error.value = String(err);
   } finally {
@@ -1199,6 +1207,15 @@ const navigationSnapshot = computed<EditorNavigationSnapshot>(() => ({ owner: pr
 watch(navigationSnapshot, snapshot => emit('navigation-change', snapshot), { immediate: true });
 onMounted(() => {
   void initialLoad();
+  refreshVisibleCatalog();
+  window.addEventListener('focus', refreshVisibleCatalog);
+  document.addEventListener('visibilitychange', refreshVisibleCatalog);
+  catalogTimer = setInterval(refreshVisibleCatalog, 15000);
+});
+onBeforeUnmount(() => {
+  clearInterval(catalogTimer);
+  window.removeEventListener('focus', refreshVisibleCatalog);
+  document.removeEventListener('visibilitychange', refreshVisibleCatalog);
 });
 </script>
 

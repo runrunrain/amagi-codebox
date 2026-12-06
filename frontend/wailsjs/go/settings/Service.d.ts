@@ -14,6 +14,8 @@ export function GetCommitSummaryPreset():Promise<string>;
 
 export function GetDashboardDefaults():Promise<settings.DashboardDefaults>;
 
+export function GetDictationSettings():Promise<settings.DictationSettings>;
+
 export function GetGitHubToken():Promise<string>;
 
 export function GetMobileWebRoot():Promise<string>;
@@ -59,6 +61,8 @@ export function SetClaudeWebUIEnabled(arg1:boolean):Promise<void>;
 export function SetCommitSummaryPreset(arg1:string):Promise<void>;
 
 export function SetDashboardDefaults(arg1:settings.DashboardDefaults):Promise<void>;
+
+export function SetDictationSettings(arg1:settings.DictationSettings):Promise<void>;
 
 export function SetGitHubToken(arg1:string):Promise<void>;
 

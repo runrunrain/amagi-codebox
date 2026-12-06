@@ -1,23 +1,14 @@
 package remote
 
-// lanaddr.go — 本机局域网 IPv4 候选地址枚举（P3-B R1）。
-//
-// 供 App.ListLocalLanAddresses 绑定（配对卡 addressRequired 兜底候选列表与
-// 自检卡展示）。与 server_security.go 的 selectPairingAdvertiseIP（通配监听时
-// 自动选一个可通告 IP）同域：这里面向用户展示"全部候选"，那里是自动择一。
-//
-// 枚举与过滤排序分离：selectLanAddresses 为纯函数（消费 ifaceView 投影），
-// 可脱离真实网卡单测；ListLocalLanAddresses 负责真实枚举。
-
 import (
 	"net"
 	"sort"
 	"strings"
 )
 
-// LanAddressInfo 是一个可枚举的本机 IPv4 候选地址。
+// LanAddressInfo 描述一个配对候选地址。手动选择列表仅展示 IPv4。
 type LanAddressInfo struct {
-	// IP 为点分十进制 IPv4（已过滤回环/链路本地/组播/通配与非单播地址）。
+	// IP 为可通告的单播地址。
 	IP string `json:"ip"`
 	// Interface 为操作系统网卡名（en0 / 以太网 / utun3 …）。
 	Interface string `json:"interface"`
@@ -28,7 +19,8 @@ type LanAddressInfo struct {
 	Private bool `json:"private"`
 	// VPNLike 按启发式标注疑似 VPN/虚拟网卡（点对点接口标志或常见隧道/虚拟
 	// 网卡名前缀）；只标注、不硬滤——VPN 内网地址在远程场景可能同样可达。
-	VPNLike bool `json:"vpnLike"`
+	VPNLike     bool `json:"vpnLike"`
+	physicalLAN bool
 }
 
 // ifaceView 是 net.Interface 的可测试投影：ListLocalLanAddresses 负责真实
@@ -38,6 +30,7 @@ type ifaceView struct {
 	Up           bool
 	Loopback     bool
 	PointToPoint bool
+	PhysicalLAN  bool
 	Addrs        []net.Addr
 }
 
@@ -45,6 +38,7 @@ type ifaceView struct {
 // 接口标志已覆盖大多数隧道（utun/ppp/wg 等），前缀仅补充确实以广播多路
 // 访问（非点对点）形式出现的虚拟交换/桥接网卡。
 var vpnNamePrefixes = []string{
+	"amagitun", "tailscale", "utun", "tun", "tap", "wireguard", "wg",
 	"vmnet",     // VMware / Parallels 共享网络
 	"vethernet", // Windows Hyper-V 虚拟交换机
 	"veth",      // Linux veth pair
@@ -58,12 +52,23 @@ var vpnNamePrefixes = []string{
 // 单块网卡地址枚举失败不影响整体（跳过该网卡继续）；net.Interfaces 本身
 // 失败时返回错误，由调用方决定降级路径（前端兜底回手动输入）。
 func ListLocalLanAddresses() ([]LanAddressInfo, error) {
+	views, err := localInterfaceViews()
+	if err != nil {
+		return nil, err
+	}
+	return selectLanAddresses(views, false), nil
+}
+
+func localInterfaceViews() ([]ifaceView, error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return nil, err
 	}
 	views := make([]ifaceView, 0, len(ifaces))
 	for _, ifi := range ifaces {
+		if ifi.Flags&net.FlagUp == 0 || ifi.Flags&net.FlagLoopback != 0 {
+			continue
+		}
 		addrs, aerr := ifi.Addrs()
 		if aerr != nil {
 			continue
@@ -73,16 +78,17 @@ func ListLocalLanAddresses() ([]LanAddressInfo, error) {
 			Up:           ifi.Flags&net.FlagUp != 0,
 			Loopback:     ifi.Flags&net.FlagLoopback != 0,
 			PointToPoint: ifi.Flags&net.FlagPointToPoint != 0,
+			PhysicalLAN:  isPhysicalLAN(ifi),
 			Addrs:        addrs,
 		})
 	}
-	return selectLanAddresses(views), nil
+	return views, nil
 }
 
 // selectLanAddresses 过滤并排序候选地址（纯函数）：
-//   - 过滤：未启用网卡、回环网卡、回环/链路本地/组播/通配/非全局单播 IP、IPv6；
-//   - 排序（稳定确定序）：私网优先 → 非疑似 VPN 优先 → 网卡名 → IP 字符串。
-func selectLanAddresses(views []ifaceView) []LanAddressInfo {
+//   - 仅保留监听地址族内启用的非回环网卡上的全局单播地址。
+//   - 同为私网或公网时，优先物理 LAN，其次普通网卡，最后是疑似隧道。
+func selectLanAddresses(views []ifaceView, ipv6 bool) []LanAddressInfo {
 	out := []LanAddressInfo{}
 	for _, ifv := range views {
 		if !ifv.Up || ifv.Loopback {
@@ -94,21 +100,18 @@ func selectLanAddresses(views []ifaceView) []LanAddressInfo {
 			if !ok {
 				continue
 			}
-			ip4 := ipnet.IP.To4()
-			if ip4 == nil {
-				continue // 仅 IPv4：配对兜底面向 LAN 扫码直连，IPv6 ULA 直连性不可靠
-			}
-			if ip4.IsLoopback() || ip4.IsLinkLocalUnicast() || ip4.IsLinkLocalMulticast() ||
-				ip4.IsMulticast() || ip4.IsUnspecified() || !ip4.IsGlobalUnicast() {
+			ip := ipnet.IP
+			if !ip.IsGlobalUnicast() || (ip.To4() == nil) != ipv6 {
 				continue
 			}
 			prefixLen, _ := ipnet.Mask.Size()
 			out = append(out, LanAddressInfo{
-				IP:        ip4.String(),
-				Interface: ifv.Name,
-				PrefixLen: prefixLen,
-				Private:   ip4.IsPrivate(),
-				VPNLike:   vpn,
+				IP:          ip.String(),
+				Interface:   ifv.Name,
+				PrefixLen:   prefixLen,
+				Private:     ip.IsPrivate(),
+				VPNLike:     vpn,
+				physicalLAN: ifv.PhysicalLAN && !vpn,
 			})
 		}
 	}
@@ -116,6 +119,9 @@ func selectLanAddresses(views []ifaceView) []LanAddressInfo {
 		a, b := out[i], out[j]
 		if a.Private != b.Private {
 			return a.Private // 私网优先
+		}
+		if a.physicalLAN != b.physicalLAN {
+			return a.physicalLAN
 		}
 		if a.VPNLike != b.VPNLike {
 			return !a.VPNLike // 物理网卡优先于疑似 VPN/虚拟网卡

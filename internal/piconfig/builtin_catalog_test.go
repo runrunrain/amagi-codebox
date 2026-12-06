@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
 	"testing"
 )
 
@@ -11,6 +14,7 @@ import (
 func TestBuiltinCatalogMerge(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PI_CODING_AGENT_DIR", dir)
+	t.Setenv("PATH", t.TempDir())
 	s := NewService()
 
 	modelsFixture := `{"providers":{"relay":{"api":"openai-completions","apiKey":"sk-inline","models":[{"id":"m1"}]}}}`
@@ -90,5 +94,62 @@ func TestBuiltinCatalogMerge(t *testing.T) {
 	}
 	if relayCount != 1 {
 		t.Fatalf("relay duplicated: %d entries", relayCount)
+	}
+}
+
+func TestInstalledCatalogAndStoreFreshness(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	agent := t.TempDir()
+	t.Setenv("PI_CODING_AGENT_DIR", agent)
+	write := func(dir, file, contents string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(contents), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := "pi"
+	if runtime.GOOS == "windows" {
+		cmd = "pi.cmd"
+	}
+	write(bin, cmd, "")
+	data := filepath.Join(bin, "node_modules", "@earendil-works", "pi-coding-agent", "node_modules", "@earendil-works", "pi-ai", "dist", "providers", "data")
+	if err := os.MkdirAll(data, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write(data, ".manifest.json", `{"generatedAt":"2026-12-03T00:00:00Z","files":{"openai-codex.json":"a","openrouter.json":"b"}}`)
+	write(data, "openai-codex.json", `{"responses":{"chat:new":{"type":"chat","provider":"openai-codex","id":"new","name":"Installed"},"image:img":{"type":"image","provider":"openai-codex","id":"img"}}}`)
+	write(data, "openrouter.json", `{"completions":{"chat:public":{"provider":"openrouter","id":"public"}}}`)
+	for _, tc := range []struct {
+		modified int64
+		wantName string
+		wantIDs  []string
+	}{
+		{1, "Installed", []string{"new"}},
+		{2000000000000, "Remote", []string{"new", "remote-only"}},
+	} {
+		write(agent, "models-store.json", `{"openai-codex":{"lastModified":`+strconv.FormatInt(tc.modified, 10)+`,"models":[{"id":"new","name":"Remote"},{"id":"remote-only"}]},"openrouter":{"models":[{"id":"personalized"}]}}`)
+		raw, err := NewService().GetPiModelCatalog()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var c ModelCatalog
+		if err := json.Unmarshal([]byte(raw), &c); err != nil {
+			t.Fatal(err)
+		}
+		if len(c.Providers) != 2 || c.Providers[0].Name != "openai-codex" || c.Providers[1].Name != "openrouter" {
+			t.Fatalf("unexpected providers: %+v", c.Providers)
+		}
+		got := c.Providers[0].Models
+		var ids []string
+		for _, model := range got {
+			ids = append(ids, model.ID)
+		}
+		if !slices.Equal(ids, tc.wantIDs) || got[0].Name != tc.wantName {
+			t.Fatalf("timestamp %d: got %+v", tc.modified, got)
+		}
+		if router := c.Providers[1].Models; len(router) != 1 || router[0].ID != "personalized" {
+			t.Fatalf("unexpected OpenRouter catalog: %+v", router)
+		}
 	}
 }

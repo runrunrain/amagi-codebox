@@ -45,10 +45,10 @@ type Server struct {
 	// sandbox iframe 带不上 device cookie，写面控制门需要设备身份；
 	// 零值可用，内部自带锁与懒初始化 map）。
 	webuiGrants webuiPlaneGrantStore
-	// interfaceAddrs is the LAN-address discovery seam used only when the
+	// lanInterfaces is the LAN-address discovery seam used only when the
 	// server listens on a wildcard address and needs to advertise a concrete
 	// address in the desktop pairing QR code.
-	interfaceAddrs func() ([]net.Addr, error)
+	lanInterfaces func() ([]ifaceView, error)
 
 	// M1-A security surface (zero when constructed via the legacy NewServer).
 	secOpts     SecurityOptions
@@ -158,7 +158,7 @@ func NewServer(port int, app AppInterface, log *logging.Service, mobileAssets em
 		log:                log,
 		mobileAssets:       mobileAssets,
 		mobileAssetsPrefix: "mobile/dist",
-		interfaceAddrs:     net.InterfaceAddrs,
+		lanInterfaces:      localInterfaceViews,
 		serverEventScope:   scope,
 		legacySeen:         make(map[legacyAuthTupleKey]bool),
 		lifecycleHook:      noopLifecycleHook{},

@@ -73,7 +73,7 @@ func lanViews(t *testing.T) []ifaceView {
 }
 
 func TestSelectLanAddresses_FiltersLoopbackLinkLocalAndIPv6(t *testing.T) {
-	got := selectLanAddresses(lanViews(t))
+	got := selectLanAddresses(lanViews(t), false)
 	seen := map[string]bool{}
 	for _, info := range got {
 		seen[info.IP] = true
@@ -94,7 +94,7 @@ func TestSelectLanAddresses_FiltersLoopbackLinkLocalAndIPv6(t *testing.T) {
 }
 
 func TestSelectLanAddresses_CarriesInterfacePrefixAndPrivateFlags(t *testing.T) {
-	got := selectLanAddresses(lanViews(t))
+	got := selectLanAddresses(lanViews(t), false)
 	byIP := map[string]LanAddressInfo{}
 	for _, info := range got {
 		byIP[info.IP] = info
@@ -118,7 +118,7 @@ func TestSelectLanAddresses_CarriesInterfacePrefixAndPrivateFlags(t *testing.T) 
 }
 
 func TestSelectLanAddresses_OrdersPrivatePhysicalFirstDeterministically(t *testing.T) {
-	got := selectLanAddresses(lanViews(t))
+	got := selectLanAddresses(lanViews(t), false)
 	if len(got) != 5 {
 		t.Fatalf("candidate count = %d want 5: %+v", len(got), got)
 	}
@@ -130,7 +130,7 @@ func TestSelectLanAddresses_OrdersPrivatePhysicalFirstDeterministically(t *testi
 		}
 	}
 	// 确定序：同一输入二次枚举结果一致。
-	again := selectLanAddresses(lanViews(t))
+	again := selectLanAddresses(lanViews(t), false)
 	if fmt.Sprint(again) != fmt.Sprint(got) {
 		t.Fatalf("ordering not deterministic:\n%+v\nvs\n%+v", again, got)
 	}
@@ -140,7 +140,7 @@ func TestSelectLanAddresses_EmptyWhenOnlyLoopback(t *testing.T) {
 	got := selectLanAddresses([]ifaceView{{
 		Name: "lo0", Up: true, Loopback: true,
 		Addrs: []net.Addr{mustCIDR(t, "127.0.0.1/8")},
-	}})
+	}}, false)
 	if len(got) != 0 {
 		t.Fatalf("loopback-only host must yield no candidates: %+v", got)
 	}
@@ -162,5 +162,25 @@ func TestListLocalLanAddresses_RealInterfacesSmoke(t *testing.T) {
 		if info.Interface == "" || info.PrefixLen < 0 || info.PrefixLen > 32 {
 			t.Fatalf("candidate metadata incomplete: %+v", info)
 		}
+	}
+}
+
+func TestPairingLANPrefersWiFiAndKeepsTunnelFallback(t *testing.T) {
+	views := []ifaceView{
+		{Name: "AmagiTUN", Up: true, Addrs: []net.Addr{mustCIDR(t, "172.30.255.1/30"), mustCIDR(t, "fd00::1/64")}},
+		{Name: "Adapter", Up: true, Addrs: []net.Addr{mustCIDR(t, "10.1.0.1/24")}},
+		{Name: "Wi-Fi", Up: true, PhysicalLAN: true, Addrs: []net.Addr{mustCIDR(t, "192.168.5.22/24"), mustCIDR(t, "fd12::9/64")}},
+	}
+	v4 := selectLanAddresses(views, false)
+	if len(v4) != 3 || v4[0].Interface != "Wi-Fi" || v4[2].Interface != "AmagiTUN" || !v4[2].VPNLike {
+		t.Fatalf("IPv4 candidates: %+v", v4)
+	}
+	v6 := selectLanAddresses(views, true)
+	if len(v6) != 2 || v6[0].IP != "fd12::9" {
+		t.Fatalf("IPv6 candidates: %+v", v6)
+	}
+	tunnelOnly := selectLanAddresses(views[:1], false)
+	if len(tunnelOnly) != 1 || tunnelOnly[0].IP != "172.30.255.1" {
+		t.Fatalf("tunnel-only candidates: %+v", tunnelOnly)
 	}
 }

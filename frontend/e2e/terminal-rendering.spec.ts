@@ -216,6 +216,87 @@ test('large history settles before live output and Darwin uses the compatible re
   await expect(page.locator('.xterm-screen canvas')).toHaveCount(0)
 })
 
+test('web dictation appends to the draft and cancels when leaving the web view', async ({ page }) => {
+  await page.route('**/voice-test-frame', route => route.fulfill({
+    contentType: 'text/html; charset=utf-8',
+    body: `<textarea>原草稿</textarea><script>
+      onmessage = ({data}) => {
+        if (data.type === 'amagi:insert-input' && location.hash === '#/t=' + data.token)
+          document.querySelector('textarea').value += data.text
+      }
+    </script>`,
+  }))
+  await page.goto('/')
+  await page.evaluate(() => {
+    const w = window as unknown as { go: { main: { App: Record<string, unknown> }, webui: { Service: Record<string, unknown> } } }
+    w.go.webui.Service.OpenWebPlane = async () => location.origin + '/voice-test-frame#/t=voice-test-session-0000000001'
+    w.go.main.App.TranscribeDictation = async (audio: string, type: string) => {
+      if (!audio.length || !type.startsWith('audio/')) throw Error('missing recording')
+      return '听写内容'
+    }
+    navigator.mediaDevices.getUserMedia = async () => {
+      const ctx = new AudioContext()
+      const oscillator = ctx.createOscillator()
+      const out = ctx.createMediaStreamDestination()
+      oscillator.connect(out)
+      oscillator.start()
+      return out.stream
+    }
+  })
+  await page.locator('.sess-item', { hasText: 'terminal-render-workspace' }).locator('.sess-info').click()
+  const group = page.getByRole('group', { name: '会话显示平面切换' })
+  await group.getByRole('button', { name: '网页' }).click()
+  const mic = page.getByRole('button', { name: /语音听写/ })
+  const draft = page.frameLocator('.web-frame').locator('textarea')
+  await mic.click()
+  await expect(page.getByRole('status').filter({ hasText: '录音中 0:01' })).toBeVisible()
+  await page.getByRole('button', { name: '完成录音并转录' }).click()
+  await expect(draft).toHaveValue('原草稿听写内容')
+  await mic.click()
+  await page.getByRole('button', { name: '取消录音' }).click()
+  await expect(draft).toHaveValue('原草稿听写内容')
+  await mic.click()
+  await group.getByRole('button', { name: '终端' }).click()
+  await expect(mic).toHaveCount(0)
+  await group.getByRole('button', { name: '网页' }).click()
+  await expect(mic).toBeVisible()
+  await expect(draft).toHaveValue('原草稿听写内容')
+  await mic.hover()
+  await page.mouse.down()
+  await expect(page.getByRole('status').filter({ hasText: '录音中 0:01' })).toBeVisible()
+  await page.mouse.up()
+  await expect(draft).toHaveValue('原草稿听写内容听写内容')
+})
+
+test('dictation settings save a second provider and its active model', async ({ page }) => {
+  await page.goto('/')
+  await page.evaluate(() => {
+    const w = window as unknown as { go: { main: { App: Record<string, unknown> }, settings: unknown } }
+    let saved = { active: 0, presets: [{ provider: 'openai', model: 'gpt-transcribe' }] }
+    w.go.main.App.GetProvidersByType = async () => ({ openai: {}, gateway: {} })
+    w.go.settings = { Service: {
+      GetDictationSettings: async () => structuredClone(saved),
+      SetDictationSettings: async (value: typeof saved) => { saved = JSON.parse(JSON.stringify(value)) },
+      GetTerminalSettings: async () => ({ scrollback: 100000 }),
+      GetClaudeWebUIEnabled: async () => true,
+    } }
+  })
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  const terminal = page.locator('.sb-set-item', { hasText: '终端设置' })
+  await terminal.click()
+  await page.getByRole('button', { name: '添加预设' }).click()
+  await page.getByLabel('语音服务提供商').nth(1).selectOption('gateway')
+  await page.getByLabel('转录模型 ID').nth(1).fill('custom/asr')
+  await page.getByLabel('使用第 2 个预设').check()
+  await page.getByRole('button', { name: '保存听写设置' }).click()
+  await expect(page.getByText('听写预设已保存')).toBeVisible()
+  await page.locator('.sb-set-item', { hasText: '关于' }).click()
+  await terminal.click()
+  await expect(page.getByLabel('使用第 2 个预设')).toBeChecked()
+  await expect(page.getByLabel('语音服务提供商').nth(1)).toHaveValue('gateway')
+  await expect(page.getByLabel('转录模型 ID').nth(1)).toHaveValue('custom/asr')
+})
+
 test('route changes preserve the terminal and repaint output received while hidden', async ({ page }) => {
   await page.goto('/')
   const sessionItem = page.locator('.sess-item', { hasText: 'terminal-render-workspace' })

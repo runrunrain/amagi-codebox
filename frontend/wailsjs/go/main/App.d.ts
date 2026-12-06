@@ -506,6 +506,8 @@ export function TakeOverWSLCliResource(arg1:string,arg2:string,arg3:string):Prom
 
 export function ToggleRemoteServer(arg1:boolean):Promise<void>;
 
+export function TranscribeDictation(arg1:string,arg2:string):Promise<string>;
+
 export function UninstallClaudeCode(arg1:string):Promise<envcheck.InstallResult>;
 
 export function UninstallSharedMarketplacePlugin(arg1:string,arg2:string):Promise<sharedmarket.UninstallReport>;

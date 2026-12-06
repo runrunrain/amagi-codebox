@@ -137,6 +137,7 @@ func normalizeSkinSettings(sk SkinSettings) SkinSettings {
 
 // AppSettings 应用设置
 type AppSettings struct {
+	Dictation              *DictationSettings               `json:"dictation,omitempty"`
 	Dashboard              DashboardDefaults                `json:"dashboard"`
 	ShellPaths             []ShellEntry                     `json:"shellPaths"`
 	SavedWorkDirs          []WorkDirEntry                   `json:"savedWorkDirs"`
@@ -384,6 +385,7 @@ func (s *Service) snapshotSettings() *AppSettings {
 		return nil
 	}
 	cp := *src // shallow copy: all value-type fields (DashboardDefaults, Terminal, strings, ints) copied
+	cp.Dictation = cloneDictation(src.Dictation)
 	// Deep-copy slices so a concurrent append cannot race the marshal.
 	cp.ShellPaths = append([]ShellEntry(nil), src.ShellPaths...)
 	cp.SavedWorkDirs = append([]WorkDirEntry(nil), src.SavedWorkDirs...)
@@ -1016,6 +1018,7 @@ func (s *Service) GetSettings() *AppSettings {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	copy := *s.settings
+	copy.Dictation = cloneDictation(s.settings.Dictation)
 	shellCopy := make([]ShellEntry, len(s.settings.ShellPaths))
 	for i, e := range s.settings.ShellPaths {
 		shellCopy[i] = e
@@ -1029,6 +1032,12 @@ func (s *Service) GetSettings() *AppSettings {
 // ReplaceSettings validates, normalizes and atomically replaces the complete
 // portable settings snapshot.
 func (s *Service) ReplaceSettings(next AppSettings) error {
+	if next.Dictation != nil {
+		next.Dictation = cloneDictation(next.Dictation)
+		if err := next.Dictation.validate(); err != nil {
+			return err
+		}
+	}
 	if strings.TrimSpace(next.RemoteHost) == "" {
 		next.RemoteHost = "127.0.0.1"
 	}

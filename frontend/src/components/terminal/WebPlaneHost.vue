@@ -48,6 +48,11 @@
          TUI 平面的同款条由 TerminalView 直接挂载（v-show 互斥）。
          额度数据是 pi 专属概念：非 pi 会话由父级传 :quota-strip="false"
          整条不渲染，iframe 独占全高（布局不变）。 -->
+    <DictationControl
+      v-if="dictationActive && !ended && phase === 'loaded'"
+      :key="frameSrc"
+      :insert="text => postToFrame({ type: INSERT_INPUT_MESSAGE_TYPE, text })"
+    />
     <SessionQuotaStrip
       v-if="quotaStrip"
       class="plane-quota-strip"
@@ -77,8 +82,10 @@ import { ref, watch, onBeforeUnmount, onMounted } from 'vue';
 import LoadingState from '../ui/LoadingState.vue';
 import ErrorState from '../ui/ErrorState.vue';
 import SessionQuotaStrip from './SessionQuotaStrip.vue';
+import DictationControl from './DictationControl.vue';
 import {
   postToWebFrame,
+  INSERT_INPUT_MESSAGE_TYPE,
   extractCapabilityToken,
   parseOpenUrlMessage,
   type InsertInputPayload,
@@ -86,7 +93,7 @@ import {
 import { openExternalURL } from '../../api/webui';
 
 const props = withDefaults(
-  defineProps<{ url: string; sessionId: string; ended?: boolean; quotaStrip?: boolean }>(),
+  defineProps<{ url: string; sessionId: string; ended?: boolean; quotaStrip?: boolean; dictationActive?: boolean }>(),
   { ended: false, quotaStrip: true },
 );
 

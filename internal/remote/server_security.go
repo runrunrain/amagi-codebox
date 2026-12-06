@@ -7,14 +7,12 @@ package remote
 // unaffected.
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"embed"
 	"fmt"
 	"net"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -410,25 +408,19 @@ func (s *Server) buildPairingAdvertiseBaseURL() (string, bool) {
 		return "", true
 	}
 
-	resolver := s.interfaceAddrs
-	if resolver == nil {
-		resolver = net.InterfaceAddrs
+	resolve := s.lanInterfaces
+	if resolve == nil {
+		resolve = localInterfaceViews
 	}
-	addrs, err := resolver()
+	interfaces, err := resolve()
 	if err != nil {
 		return "", true
 	}
-	family := 0
-	if canonicalListenHost(host) == "::" {
-		family = 6
-	} else {
-		family = 4
-	}
-	ip := selectPairingAdvertiseIP(addrs, family)
-	if ip == nil {
+	candidates := selectLanAddresses(interfaces, canonicalListenHost(host) == "::")
+	if len(candidates) == 0 {
 		return "", true
 	}
-	return "http://" + net.JoinHostPort(ip.String(), strconv.Itoa(port)), false
+	return "http://" + net.JoinHostPort(candidates[0].IP, strconv.Itoa(port)), false
 }
 
 func canonicalListenHost(host string) string {
@@ -443,63 +435,6 @@ func isWildcardListenHost(host string) bool {
 	default:
 		return false
 	}
-}
-
-// selectPairingAdvertiseIP picks a stable, routable LAN address. Private
-// addresses are preferred over public ones and IPv4 is preferred when the
-// listener is IPv4. family is 4 or 6.
-func selectPairingAdvertiseIP(addrs []net.Addr, family int) net.IP {
-	type candidate struct {
-		ip    net.IP
-		score int
-	}
-	var candidates []candidate
-	for _, addr := range addrs {
-		var ip net.IP
-		switch value := addr.(type) {
-		case *net.IPNet:
-			ip = value.IP
-		case *net.IPAddr:
-			ip = value.IP
-		default:
-			raw := addr.String()
-			if host, _, err := net.SplitHostPort(raw); err == nil {
-				raw = host
-			} else if slash := strings.IndexByte(raw, '/'); slash >= 0 {
-				raw = raw[:slash]
-			}
-			ip = net.ParseIP(strings.Trim(raw, "[]"))
-		}
-		if ip == nil || ip.IsUnspecified() || ip.IsLoopback() || ip.IsLinkLocalUnicast() ||
-			ip.IsLinkLocalMulticast() || ip.IsMulticast() || !ip.IsGlobalUnicast() {
-			continue
-		}
-		isV4 := ip.To4() != nil
-		if (family == 4 && !isV4) || (family == 6 && isV4) {
-			continue
-		}
-		canon := ip
-		if isV4 {
-			canon = ip.To4()
-		} else {
-			canon = ip.To16()
-		}
-		score := 1
-		if canon.IsPrivate() {
-			score = 0
-		}
-		candidates = append(candidates, candidate{ip: append(net.IP(nil), canon...), score: score})
-	}
-	if len(candidates) == 0 {
-		return nil
-	}
-	sort.Slice(candidates, func(i, j int) bool {
-		if candidates[i].score != candidates[j].score {
-			return candidates[i].score < candidates[j].score
-		}
-		return bytes.Compare(candidates[i].ip, candidates[j].ip) < 0
-	})
-	return candidates[0].ip
 }
 
 // buildPairingBaseURL returns a strict http://host:port base for a concrete

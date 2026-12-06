@@ -73,16 +73,22 @@ export function useModelCatalog() {
   const catalogLoading = ref(false);
   const catalogError = ref('');
 
+  let lastSnapshot: string | undefined;
+
   async function loadCatalog(loader: () => Promise<string>) {
+    if (catalogLoading.value) return;
     catalogLoading.value = true;
-    catalogError.value = '';
     try {
       const raw = await loader();
-      const parsed = JSON.parse(raw || '{}') as ModelCatalog;
-      catalog.value = parsed && Array.isArray(parsed.providers) ? parsed : { providers: [] };
+      if (raw !== lastSnapshot) {
+        const parsed = JSON.parse(raw) as ModelCatalog;
+        if (!Array.isArray(parsed?.providers)) throw new Error('模型清单格式无效');
+        catalog.value = parsed;
+        lastSnapshot = raw;
+      }
+      catalogError.value = '';
     } catch (err) {
       catalogError.value = String(err);
-      catalog.value = { providers: [] };
     } finally {
       catalogLoading.value = false;
     }

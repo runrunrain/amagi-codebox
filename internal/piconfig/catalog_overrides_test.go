@@ -14,6 +14,7 @@ import (
 func TestCatalogProviderOverridesKeepBuiltinModels(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PI_CODING_AGENT_DIR", dir)
+	t.Setenv("PATH", t.TempDir())
 	fixtures := map[string]string{
 		"auth.json": `{"anthropic":{"type":"oauth","access":"fixture-secret"},"openai-codex":{"type":"oauth","access":"fixture-secret"}}`,
 		"models-store.json": `{
@@ -72,6 +73,7 @@ func TestCatalogModelUpsertsAndProviderOnlyOverrides(t *testing.T) {
 		t.Run(provider, func(t *testing.T) {
 			dir := t.TempDir()
 			t.Setenv("PI_CODING_AGENT_DIR", dir)
+			t.Setenv("PATH", t.TempDir())
 			for name, fixture := range map[string]string{
 				"models-store.json": `{"p":{"models":[{"id":"same","reasoning":true,"contextWindow":999,"thinkingLevelMap":{"max":"max"}},{"id":"keep"}]}}`,
 				"models.json":       `{"providers":{"p":` + provider + `}}`,
@@ -109,6 +111,7 @@ func TestCatalogUnavailableBuiltinCacheDoesNotInventModels(t *testing.T) {
 		t.Run("cache="+cache, func(t *testing.T) {
 			dir := t.TempDir()
 			t.Setenv("PI_CODING_AGENT_DIR", dir)
+			t.Setenv("PATH", t.TempDir())
 			fixtures := map[string]string{
 				"auth.json":   `{"openai-codex":{"type":"oauth"}}`,
 				"models.json": `{"providers":{"openai-codex":{"modelOverrides":{"unknown":{"reasoning":true}}},"relay":{"models":[{"id":"custom"}]}}}`,

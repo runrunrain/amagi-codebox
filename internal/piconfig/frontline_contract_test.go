@@ -14,6 +14,7 @@ import (
 func TestFrontlineContractMerge(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PI_CODING_AGENT_DIR", dir)
+	t.Setenv("PATH", t.TempDir())
 	s := NewService()
 
 	// 内置目录（官方 feed 缓存）：openai-codex 仅 gpt-5.6-sol
@@ -120,6 +121,7 @@ func TestFrontlineContractMerge(t *testing.T) {
 func TestFrontlineContractNegative(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PI_CODING_AGENT_DIR", dir)
+	t.Setenv("PATH", t.TempDir())
 	s := NewService()
 
 	storeFixture := `{"openai-codex":{"models":[{"id":"gpt-5.6-sol","reasoning":true}]}}`

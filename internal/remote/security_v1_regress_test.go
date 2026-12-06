@@ -291,7 +291,7 @@ func TestCreatePairingWindowBaseURL(t *testing.T) {
 	}
 
 	srv.SetHost("0.0.0.0")
-	srv.interfaceAddrs = func() ([]net.Addr, error) { return nil, nil }
+	srv.lanInterfaces = func() ([]ifaceView, error) { return nil, nil }
 	info2, _ := srv.CreatePairingWindow(true)
 	if info2.BaseURL != "" || !info2.AddressRequired {
 		t.Fatalf("wildcard: BaseURL=%q AddressRequired=%v", info2.BaseURL, info2.AddressRequired)
@@ -308,11 +308,10 @@ func TestCreatePairingWindowWildcardAdvertisesReachableLANAddress(t *testing.T) 
 	srv.pairing.Resume()
 	srv.SetHost("0.0.0.0")
 	srv.SetPort(8680)
-	srv.interfaceAddrs = func() ([]net.Addr, error) {
-		return []net.Addr{
-			&net.IPNet{IP: net.ParseIP("127.0.0.1"), Mask: net.CIDRMask(8, 32)},
-			&net.IPNet{IP: net.ParseIP("203.0.113.8"), Mask: net.CIDRMask(24, 32)},
-			&net.IPNet{IP: net.ParseIP("192.168.31.9"), Mask: net.CIDRMask(24, 32)},
+	srv.lanInterfaces = func() ([]ifaceView, error) {
+		return []ifaceView{
+			{Name: "AmagiTUN", Up: true, Addrs: []net.Addr{mustCIDR(t, "172.30.255.1/30")}},
+			{Name: "以太网", Up: true, PhysicalLAN: true, Addrs: []net.Addr{mustCIDR(t, "192.168.5.15/24")}},
 		}, nil
 	}
 
@@ -320,7 +319,7 @@ func TestCreatePairingWindowWildcardAdvertisesReachableLANAddress(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.BaseURL != "http://192.168.31.9:8680" || info.AddressRequired {
+	if info.BaseURL != "http://192.168.5.15:8680" || info.AddressRequired {
 		t.Fatalf("BaseURL=%q AddressRequired=%v", info.BaseURL, info.AddressRequired)
 	}
 	if strings.Contains(info.BaseURL, info.Code) {

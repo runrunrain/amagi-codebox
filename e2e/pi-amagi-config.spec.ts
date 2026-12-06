@@ -59,6 +59,32 @@ test('role model selector recovers provider/ drafts and selects authenticated mo
   await expect(selector.locator('.mss-spec')).toHaveText('openai-codex/codex-fixture:max');
 });
 
+test('role model list refreshes while editing and keeps the last catalog on failure', async ({ page }) => {
+  await open(page, fixture, '', { section: null });
+  const selector = page.locator('.pac-agent-spec');
+  await selector.locator('.dropdown-trigger').nth(2).click();
+  await page.getByRole('option', { name: 'high', exact: true }).click();
+  await page.evaluate(async () => {
+    const app = (window as any).go.main.App;
+    const catalog = JSON.parse(await app.GetPiModelCatalog());
+    catalog.providers[0].models.push({ id: 'new-chat-model', reasoning: true });
+    app.GetPiModelCatalog = async () => JSON.stringify(catalog);
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(selector.locator('.mss-spec')).toHaveText('amagi-glm/glm-5.3:high');
+  await selector.locator('.dropdown-trigger').nth(1).click();
+  await page.getByRole('option', { name: 'new-chat-model', exact: true }).click();
+  await page.evaluate(() => {
+    (window as any).go.main.App.GetPiModelCatalog = async () => { throw new Error('temporarily unavailable'); };
+  });
+  await page.getByRole('button', { name: '刷新模型清单' }).click();
+  await expect(page.locator('.pac-catalog-warn')).toContainText('temporarily unavailable');
+  await expect(selector.locator('.mss-spec')).toContainText('amagi-glm/new-chat-model');
+  await selector.locator('.dropdown-trigger').nth(1).click();
+  await expect(page.getByRole('option', { name: 'glm-5.3', exact: true })).toBeVisible();
+  expect((await saved(page)).agents.luban.model).toBe(fixture.agents.luban.model);
+});
+
 test('empty login catalog stays selectable, supports switching away and explicit manual input', async ({ page }) => {
   await open(page, { agents: { luban: { model: 'amagi-glm/glm-5.3' } } }, '?login-catalog&empty-cache', { section: null });
   const selector = page.locator('.pac-agent-spec');

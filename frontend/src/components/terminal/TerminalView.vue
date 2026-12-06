@@ -70,6 +70,7 @@
         :url="webPlaneSrc"
         :session-id="sessionId"
         :ended="webEnded"
+        :dictation-active="surfaceActive && activePlane === 'web' && session?.status === 'running'"
         :quota-strip="isPiSession"
         @error="onWebPlaneError"
         @retry="handleWebRetry"

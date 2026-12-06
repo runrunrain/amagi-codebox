@@ -26,6 +26,10 @@ export function GetDashboardDefaults() {
   return window['go']['settings']['Service']['GetDashboardDefaults']();
 }
 
+export function GetDictationSettings() {
+  return window['go']['settings']['Service']['GetDictationSettings']();
+}
+
 export function GetGitHubToken() {
   return window['go']['settings']['Service']['GetGitHubToken']();
 }
@@ -116,6 +120,10 @@ export function SetCommitSummaryPreset(arg1) {
 
 export function SetDashboardDefaults(arg1) {
   return window['go']['settings']['Service']['SetDashboardDefaults'](arg1);
+}
+
+export function SetDictationSettings(arg1) {
+  return window['go']['settings']['Service']['SetDictationSettings'](arg1);
 }
 
 export function SetGitHubToken(arg1) {

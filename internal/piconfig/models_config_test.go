@@ -11,6 +11,7 @@ import (
 func TestModelsConfigRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PI_CODING_AGENT_DIR", dir)
+	t.Setenv("PATH", t.TempDir())
 	s := NewService()
 
 	// 文件缺失：返回默认骨架

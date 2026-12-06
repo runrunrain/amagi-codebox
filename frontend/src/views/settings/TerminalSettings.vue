@@ -1,4 +1,5 @@
 <template>
+  <DictationSettings />
   <div class="set-card">
     <h2>滚动缓冲</h2>
     <p class="set-sub">终端输出保留的最大行数，影响内存占用（1000 ~ 10,000,000）</p>
@@ -50,6 +51,7 @@ import { useToast } from '../../composables/useToast'
 import { settings } from '../../../wailsjs/go/models'
 import AppButton from '../../components/ui/AppButton.vue'
 import Switch from '../../components/ui/Switch.vue'
+import DictationSettings from './DictationSettings.vue'
 import { errorMessage } from '../../utils/format'
 
 const { showSuccess, showError } = useToast()

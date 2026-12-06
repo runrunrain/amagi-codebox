@@ -298,7 +298,7 @@ func (s *Service) GetPiModelCatalog() (string, error) {
 
 	// models.json 是内置目录的覆盖层，不是整组 provider 的替换。
 	// 缓存缺失/损坏时仍展示自定义模型；绝不从认证条目猜测模型 ID。
-	builtin, _ := loadBuiltinProviders()
+	builtin := loadBuiltinProviders(filepath.Join(agentDir(), "models-store.json"), piCatalogDataDir())
 	names := make([]string, 0, len(providersRaw))
 	for name := range providersRaw {
 		names = append(names, name)
@@ -393,21 +393,6 @@ func extractModelEntry(model map[string]any) (ModelCatalogEntry, bool) {
 	return me, true
 }
 
-// loadBuiltinProviders 读取 models-store.json（根层为 provider 映射）。
-// 保留原始模型元数据，等 models.json 合并完后再抽取下拉所需字段。
-func loadBuiltinProviders() (map[string]any, error) {
-	storePath := filepath.Join(agentDir(), "models-store.json")
-	data, err := os.ReadFile(storePath)
-	if err != nil {
-		return nil, err
-	}
-	var store map[string]any
-	if err := json.Unmarshal(data, &store); err != nil {
-		return nil, err
-	}
-	return store, nil
-}
-
 // mergeCatalogModels 复刻 Pi models.json 语义：models 按 id 添加/替换，
 // 最后应用 modelOverrides（未知 id 忽略；thinkingLevelMap 逐键合并，含 null）。
 func mergeCatalogModels(base, custom map[string]any) []ModelCatalogEntry {
@@ -417,7 +402,7 @@ func mergeCatalogModels(base, custom map[string]any) []ModelCatalogEntry {
 		rawModels, _ := provider["models"].([]any)
 		for _, raw := range rawModels {
 			model, ok := raw.(map[string]any)
-			if !ok {
+			if !ok || !chatCatalogModel(model) {
 				continue
 			}
 			id, _ := model["id"].(string)
