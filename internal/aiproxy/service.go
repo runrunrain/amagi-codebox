@@ -88,6 +88,7 @@ type Service struct {
 	dir            string
 	data           storedState
 	manager        *router.Manager
+	wslBridges     *wslBridgeManager
 	active         Settings
 	source         SourceStatus
 	loadErr        string
@@ -96,7 +97,11 @@ type Service struct {
 }
 
 func New(dir string) *Service {
-	return &Service{dir: dir, data: storedState{Version: 3, Revision: 1, Settings: Settings{Routing: router.Defaults()}, Groups: []storedGroup{}}}
+	return &Service{
+		dir:        dir,
+		data:       storedState{Version: 3, Revision: 1, Settings: Settings{Routing: router.Defaults()}, Groups: []storedGroup{}},
+		wslBridges: newWSLBridgeManager(nil),
+	}
 }
 
 func (s *Service) Load(ctx context.Context) error {
@@ -259,18 +264,26 @@ func (s *Service) nodesLocked() map[string]subscription.Node {
 	return nodes
 }
 func (s *Service) Start(ctx context.Context) error {
+	targetAddr, err := s.startLocked(ctx)
+	if err == nil && s.wslBridges != nil && targetAddr != "" {
+		s.wslBridges.UpdateTarget(targetAddr)
+	}
+	return err
+}
+
+func (s *Service) startLocked(ctx context.Context) (string, error) {
 	providers := s.providers()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
-		return errors.New("AI 代理分流已关闭")
+		return "", errors.New("AI 代理分流已关闭")
 	}
 	if s.loadErr != "" {
-		return errors.New(s.loadErr)
+		return "", errors.New(s.loadErr)
 	}
 	resolved, issues := resolveProviders(s.data.Settings, providers)
 	if len(issues) > 0 {
-		return errors.New(strings.Join(issues, "；"))
+		return "", errors.New(strings.Join(issues, "；"))
 	}
 	before, _ := json.Marshal(s.data.Settings)
 	after, _ := json.Marshal(resolved)
@@ -280,21 +293,21 @@ func (s *Service) Start(ctx context.Context) error {
 		s.data.Revision++
 		if err := s.saveLocked(); err != nil {
 			s.data = old
-			return err
+			return "", err
 		}
 	}
 	if err := validateSessionRules(s.data.Settings.Routing.Rules); err != nil {
-		return err
+		return "", err
 	}
 	config, err := router.Build(s.data.Settings.Routing, s.nodesLocked())
 	if err != nil {
-		return err
+		return "", err
 	}
 	core := router.FindCore(s.data.Settings.CorePath)
 	if s.manager == nil || s.manager.Status().Core != core {
 		if s.manager != nil {
 			if err := s.manager.Close(); err != nil {
-				return err
+				return "", err
 			}
 		}
 		s.manager = router.NewManager(core, filepath.Join(s.dir, "runtime"))
@@ -306,7 +319,7 @@ func (s *Service) Start(ctx context.Context) error {
 		s.data.Enabled = true
 		if err = s.saveLocked(); err != nil {
 			s.data.Enabled = false
-			return fmt.Errorf("保存 AI 代理启用状态失败：%w", err)
+			return "", fmt.Errorf("保存 AI 代理启用状态失败：%w", err)
 		}
 	}
 	providerDomains := map[string][]string{}
@@ -317,38 +330,49 @@ func (s *Service) Start(ctx context.Context) error {
 		if !wasEnabled {
 			s.data.Enabled = false
 			if saveErr := s.saveLocked(); saveErr != nil {
-				return fmt.Errorf("%w；恢复停用状态失败：%v", err, saveErr)
+				return "", fmt.Errorf("%w；恢复停用状态失败：%v", err, saveErr)
 			}
 		}
-		return err
+		return "", err
 	}
 	s.active = s.data.Settings.clone()
-	return nil
+	return fmt.Sprintf("127.0.0.1:%d", s.active.Routing.ProxyPort), nil
 }
 func (s *Service) Stop() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	old := s.data.Enabled
 	s.data.Enabled = false
 	if err := s.saveLocked(); err != nil {
 		s.data.Enabled = old
+		s.mu.Unlock()
 		return err
 	}
+	var err error
 	if s.manager != nil {
-		return s.manager.Stop()
+		err = s.manager.Stop()
 	}
-	return nil
+	bridges := s.wslBridges
+	s.mu.Unlock()
+	if bridges != nil {
+		bridges.CloseAll()
+	}
+	return err
 }
 
 // Close stops the owned core but retains the user's enabled preference.
 func (s *Service) Close() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.closed = true
+	var err error
 	if s.manager != nil {
-		return s.manager.Close()
+		err = s.manager.Close()
 	}
-	return nil
+	bridges := s.wslBridges
+	s.mu.Unlock()
+	if bridges != nil {
+		bridges.CloseAll()
+	}
+	return err
 }
 
 func (s *Service) SyncV2rayN(ctx context.Context) (SourceStatus, error) {

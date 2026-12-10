@@ -47,13 +47,13 @@ func (s *Service) appendWSLNetworkingModeInfo(status *CheckStatus) {
 	switch mode := wslNetworkingMode(); mode {
 	case "mirrored":
 		message = "WSL 网络模式：mirrored"
-		detail = "localhost 与 Windows 宿主双向互通，AI 代理分流对 WSL 会话可用。"
+		detail = "localhost 与 Windows 宿主双向互通，AI 代理分流可直接接入 WSL 会话。"
 	case "nat":
 		message = "WSL 网络模式：NAT"
-		detail = "发行版内访问不到宿主回环（127.0.0.1），AI 代理分流对 WSL 会话不可用。" + wslNetworkingModeSwitchGuide + "。"
+		detail = "发行版内默认访问不到宿主回环（127.0.0.1），CodeBox 会在启动 WSL 会话时自动建立本地代理桥接（需发行版内已安装 python3 或 node）。如需免桥接直连，" + wslNetworkingModeSwitchGuide + "。"
 	default:
 		message = "WSL 网络模式：未知（按 NAT 处理）"
-		detail = "未检测到 %USERPROFILE%\\.wslconfig 的 networkingMode 配置，按默认 NAT 对待：AI 代理分流对 WSL 会话不可用。" + wslNetworkingModeSwitchGuide + "。"
+		detail = "未检测到 %USERPROFILE%\\.wslconfig 的 networkingMode 配置，按默认 NAT 对待：CodeBox 会在启动 WSL 会话时自动建立本地代理桥接（需发行版内已安装 python3 或 node）。如需免桥接直连，" + wslNetworkingModeSwitchGuide + "。"
 	}
 	status.Issues = append(status.Issues, CheckIssue{
 		Severity: SeverityInfo,

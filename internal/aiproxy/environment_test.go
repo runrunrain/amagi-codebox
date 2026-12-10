@@ -2,8 +2,11 @@ package aiproxy
 
 import (
 	"context"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -53,28 +56,25 @@ func TestPinProxyEnvironmentWSLMirroredPasses(t *testing.T) {
 	}
 }
 
-// Explicit NAT keeps failing closed, and the rejection text must carry the
-// actionable switch guidance (C5): .wslconfig path, [wsl2] key, wsl --shutdown.
-func TestPinProxyEnvironmentWSLNATRejected(t *testing.T) {
+// Explicit NAT passes through the pure planning phase; PTY start time bridges
+// host loopback into the distro via (*Service).PrepareWSLLaunchSpec.
+func TestPinProxyEnvironmentWSLNATAdmittedInPlanPhase(t *testing.T) {
 	env := wslGatedEnv(t, "[wsl2]\nnetworkingMode=nat\n")
-	_, err := PinProxyEnvironment(wslLaunchSpec(env))
-	if err == nil {
-		t.Fatal("NAT WSL session must be rejected")
+	spec, err := PinProxyEnvironment(wslLaunchSpec(env))
+	if err != nil {
+		t.Fatalf("NAT WSL session must pass pure plan phase: %v", err)
 	}
-	msg := err.Error()
-	for _, want := range []string{"NAT", "networkingMode=mirrored", "wsl --shutdown", ".wslconfig"} {
-		if !strings.Contains(msg, want) {
-			t.Errorf("rejection text missing %q: %s", want, msg)
-		}
+	if spec.StartupCommand != "claude" {
+		t.Fatalf("NAT spec must pass through unchanged in plan phase, got %q", spec.StartupCommand)
 	}
 }
 
-// No .wslconfig at all: mode unknown, treated as NAT (fail-safe, unchanged
-// from the pre-mirrored behavior).
-func TestPinProxyEnvironmentWSLNoConfigRejected(t *testing.T) {
+// No .wslconfig at all: mode unknown (treated as NAT at PTY start time),
+// admitted in the pure plan phase.
+func TestPinProxyEnvironmentWSLNoConfigAdmittedInPlanPhase(t *testing.T) {
 	env := wslGatedEnv(t, "")
-	if _, err := PinProxyEnvironment(wslLaunchSpec(env)); err == nil {
-		t.Fatal("WSL session without .wslconfig (unknown mode -> NAT) must be rejected")
+	if _, err := PinProxyEnvironment(wslLaunchSpec(env)); err != nil {
+		t.Fatalf("WSL session without .wslconfig must pass pure plan phase: %v", err)
 	}
 }
 
@@ -145,6 +145,134 @@ func containsEntry(env []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func TestPrepareWSLLaunchSpec(t *testing.T) {
+	stubBridgeSpawner := func(_ context.Context, _ string) (*bridgeProcess, error) {
+		stdinR, stdinW := io.Pipe()
+		stdoutR, stdoutW := io.Pipe()
+		go func() {
+			_, _ = stdoutW.Write([]byte("CBXB1:43210\n"))
+			_, _ = io.Copy(io.Discard, stdinR)
+			_ = stdoutW.Close()
+		}()
+		return &bridgeProcess{
+			stdin:  stdinW,
+			stdout: stdoutR,
+			stderr: newCappedBuffer(512),
+			wait:   func() error { return nil },
+			kill:   func() { _ = stdinR.Close(); _ = stdoutW.Close() },
+		}, nil
+	}
+
+	t.Run("inactive session is a no-op", func(t *testing.T) {
+		s := New(t.TempDir())
+		defer s.Close()
+		in := wslLaunchSpec([]string{"USERPROFILE=" + t.TempDir(), "HTTPS_PROXY=http://user:8080"})
+		got, err := s.PrepareWSLLaunchSpec(in, "Ubuntu")
+		if err != nil || !reflect.DeepEqual(got, in) {
+			t.Fatalf("inactive session altered: %v (%v)", got, err)
+		}
+	})
+
+	t.Run("mirrored mode passes through unchanged", func(t *testing.T) {
+		s := New(t.TempDir())
+		defer s.Close()
+		env := wslGatedEnv(t, "[wsl2]\nnetworkingMode=mirrored\n")
+		in := wslLaunchSpec(env)
+		got, err := s.PrepareWSLLaunchSpec(in, "Ubuntu")
+		if err != nil || !reflect.DeepEqual(got, in) {
+			t.Fatalf("mirrored session altered: %v (%v)", got, err)
+		}
+	})
+
+	t.Run("stopped proxy service fails closed in NAT mode", func(t *testing.T) {
+		s := New(t.TempDir())
+		defer s.Close()
+		if err := s.Load(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		in := wslLaunchSpec(wslGatedEnv(t, "[wsl2]\nnetworkingMode=nat\n"))
+		if _, err := s.PrepareWSLLaunchSpec(in, "Ubuntu"); err == nil {
+			t.Fatal("expected stopped proxy service to fail closed")
+		}
+	})
+
+	t.Run("NAT mode bridges and rewrites all proxy URL vars", func(t *testing.T) {
+		orig := resolveWSLBridgeTargetURL
+		resolveWSLBridgeTargetURL = func(*Service, []Provider) (string, error) {
+			return "http://127.0.0.1:18890", nil
+		}
+		t.Cleanup(func() { resolveWSLBridgeTargetURL = orig })
+
+		s := New(t.TempDir())
+		s.wslBridges = newWSLBridgeManager(stubBridgeSpawner)
+		defer s.Close()
+
+		home := t.TempDir()
+		if err := os.WriteFile(filepath.Join(home, ".wslconfig"), []byte("[wsl2]\nnetworkingMode=nat\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		in := wslLaunchSpec([]string{
+			"USERPROFILE=" + home,
+			"HTTP_PROXY=http://127.0.0.1:18890",
+			"HTTPS_PROXY=http://127.0.0.1:18890",
+			"ALL_PROXY=http://127.0.0.1:18890",
+			"http_proxy=http://127.0.0.1:18890",
+			"https_proxy=http://127.0.0.1:18890",
+			"all_proxy=http://127.0.0.1:18890",
+			"NO_PROXY=localhost,127.0.0.1,::1",
+			"no_proxy=localhost,127.0.0.1,::1",
+			"WSLENV=HTTP_PROXY:HTTPS_PROXY:ALL_PROXY:NO_PROXY",
+			"AMAGI_CODEBOX_AI_PROXY=1",
+		})
+		got, err := s.PrepareWSLLaunchSpec(in, "Ubuntu")
+		if err != nil {
+			t.Fatalf("PrepareWSLLaunchSpec failed: %v", err)
+		}
+		wantURL := "http://127.0.0.1:43210"
+		for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"} {
+			if !containsEntry(got.Env.Variables, k+"="+wantURL) {
+				t.Errorf("missing rewritten %s=%s in %v", k, wantURL, got.Env.Variables)
+			}
+		}
+		for _, keep := range []string{
+			"NO_PROXY=localhost,127.0.0.1,::1",
+			"no_proxy=localhost,127.0.0.1,::1",
+			"WSLENV=HTTP_PROXY:HTTPS_PROXY:ALL_PROXY:NO_PROXY",
+			"AMAGI_CODEBOX_AI_PROXY=1",
+		} {
+			if !containsEntry(got.Env.Variables, keep) {
+				t.Errorf("lost preserved entry %q in %v", keep, got.Env.Variables)
+			}
+		}
+	})
+
+	t.Run("NAT bridge failure fails closed with actionable guidance", func(t *testing.T) {
+		orig := resolveWSLBridgeTargetURL
+		resolveWSLBridgeTargetURL = func(*Service, []Provider) (string, error) {
+			return "http://127.0.0.1:18890", nil
+		}
+		t.Cleanup(func() { resolveWSLBridgeTargetURL = orig })
+
+		s := New(t.TempDir())
+		s.wslBridges = newWSLBridgeManager(func(context.Context, string) (*bridgeProcess, error) {
+			return nil, errors.New("missing python3 and node in WSL distro")
+		})
+		defer s.Close()
+
+		in := wslLaunchSpec(wslGatedEnv(t, ""))
+		_, err := s.PrepareWSLLaunchSpec(in, "Ubuntu")
+		if err == nil {
+			t.Fatal("expected bridge failure to reject launch")
+		}
+		msg := err.Error()
+		for _, want := range []string{"python3", "node", "networkingMode=mirrored", "wsl --shutdown", ".wslconfig"} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("error missing %q: %s", want, msg)
+			}
+		}
+	})
 }
 
 func TestSessionRoutingRejectsConflictingExits(t *testing.T) {

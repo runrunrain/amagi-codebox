@@ -66,6 +66,7 @@ type Service struct {
 	bindingGeneration uint64
 	log               *logging.Service
 	runSink           RunEventSink // sole output/exit sink; replaces direct EventsEmit (design §8.6 M-01)
+	wslProxyPreparer  func(platform.ResolvedLaunchSpec, string) (platform.ResolvedLaunchSpec, error)
 	outputCBsMu       sync.RWMutex
 	outputCBs         map[string]map[string]outputCallback // sessionID → {connID → cb}
 	exitCBsMu         sync.RWMutex
@@ -240,6 +241,14 @@ func (s *Service) SetRunEventSink(sink RunEventSink) {
 	s.runSink = sink
 }
 
+// SetWSLProxyPreparer injects a hook invoked before launching a WSL PTY session
+// (e.g. to bridge AI proxy traffic under WSL2 NAT mode and rewrite proxy URLs).
+func (s *Service) SetWSLProxyPreparer(fn func(platform.ResolvedLaunchSpec, string) (platform.ResolvedLaunchSpec, error)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.wslProxyPreparer = fn
+}
+
 // Start 创建一个 ConPTY 会话。
 // shellPath: shell 可执行文件路径（如 "C:\\Program Files\\PowerShell\\7\\pwsh.exe"），空则使用 autoCommand（如 "claude" 或 "opencode"）
 // autoCommand: 启动 shell 后自动发送的命令（如 "claude" 或 "opencode"），空则不发送；如果 shellPath 为空，则直接作为启动命令
@@ -310,6 +319,15 @@ func (s *Service) StartResolvedWithRunEvidence(sessionID string, spec platform.R
 		spec, err = prepareWSLStartupSpec(spec, wslDistro)
 		if err != nil {
 			return processcap.StartEvidence{}, err
+		}
+		s.mu.Lock()
+		preparer := s.wslProxyPreparer
+		s.mu.Unlock()
+		if preparer != nil {
+			spec, err = preparer(spec, wslDistro)
+			if err != nil {
+				return processcap.StartEvidence{}, err
+			}
 		}
 	}
 	s.mu.Lock()
@@ -1055,6 +1073,9 @@ func buildWSLCommandLineForDistro(spec platform.ResolvedLaunchSpec, log *logging
 	// 当前只有登录重锚一个生产写入方。
 	if strings.TrimSpace(spec.StartupCommand) != "" {
 		payload := spec.StartupCommand
+		if prefix := wslAIProxyExportPrefix(spec.Env.Variables); prefix != "" {
+			payload = prefix + payload
+		}
 		if strings.EqualFold(spec.AppType, "pi") {
 			payload = platform.WSLPiRuntimePrelude() + "\n" + payload
 		}
@@ -1063,11 +1084,42 @@ func buildWSLCommandLineForDistro(spec platform.ResolvedLaunchSpec, log *logging
 	}
 
 	payload := buildWSLInnerCommand(spec.CLI.Path, spec.CLI.Args)
+	if prefix := wslAIProxyExportPrefix(spec.Env.Variables); prefix != "" {
+		payload = prefix + payload
+	}
 	if strings.EqualFold(spec.AppType, "pi") {
 		payload = platform.WSLPiRuntimePrelude() + "\n" + payload
 	}
 	parts = append(parts, windowsQuoteArg(payload))
 	return strings.Join(parts, " ")
+}
+
+func wslAIProxyExportPrefix(env []string) string {
+	active := false
+	for _, entry := range env {
+		if entry == "AMAGI_CODEBOX_AI_PROXY=1" {
+			active = true
+			break
+		}
+	}
+	if !active {
+		return ""
+	}
+	var exports []string
+	for _, entry := range env {
+		key, _, ok := strings.Cut(entry, "=")
+		if !ok {
+			continue
+		}
+		switch strings.ToUpper(key) {
+		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY":
+			exports = append(exports, bashSingleQuote(entry))
+		}
+	}
+	if len(exports) == 0 {
+		return ""
+	}
+	return "export " + strings.Join(exports, " ") + "; "
 }
 
 // buildWSLInnerCommand builds the bash -lic payload: run the CLI (if any) with

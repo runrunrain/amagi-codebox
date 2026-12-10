@@ -1,6 +1,7 @@
 package aiproxy
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -31,6 +32,31 @@ func stripAIProxyEnvMarker(env []string) []string {
 		key, _, _ := strings.Cut(entry, "=")
 		if key == aiProxyEnvMarker {
 			continue
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+func hasAIProxyEnvMarker(env []string) bool {
+	for _, entry := range env {
+		if entry == aiProxyEnvMarker+"=1" {
+			return true
+		}
+	}
+	return false
+}
+
+func rewriteProxyEnvURL(env []string, proxyURL string) []string {
+	out := make([]string, 0, len(env))
+	for _, entry := range env {
+		key, _, ok := strings.Cut(entry, "=")
+		if ok {
+			upper := strings.ToUpper(key)
+			if upper != "NO_PROXY" && proxyKeys[upper] {
+				out = append(out, key+"="+proxyURL)
+				continue
+			}
 		}
 		out = append(out, entry)
 	}
@@ -111,28 +137,15 @@ func (s *Service) ApplyEnv(base []string) ([]string, error) {
 }
 
 // PinProxyEnvironment re-anchors proxy variables after login-shell profiles.
-// WSL sessions are only admitted under WSL2 mirrored networking: NAT (the
-// default) leaves the host loopback unreachable from the distro, so the
-// injected 127.0.0.1 entry would point at the distro itself. Under mirrored
-// mode localhost is bidirectional and the WSLENV-forwarded proxy vars reach
-// the Windows-side entry as-is.
+// WSL sessions pass through unchanged in the pure planning phase: mirrored mode
+// reaches Windows 127.0.0.1 directly, while NAT/unknown mode is bridged to a
+// distro-local loopback listener inside (*Service).PrepareWSLLaunchSpec at PTY
+// start time.
 func PinProxyEnvironment(spec platform.ResolvedLaunchSpec) (platform.ResolvedLaunchSpec, error) {
-	active := false
-	for _, entry := range spec.Env.Variables {
-		if entry == aiProxyEnvMarker+"=1" {
-			active = true
-			break
-		}
-	}
-	if !active {
+	if !hasAIProxyEnvMarker(spec.Env.Variables) {
 		return spec, nil
 	}
 	if spec.BootstrapMode == platform.BootstrapWSL {
-		// mirrored 下回环入口对 distro 可达，spec 照常携带统一分流入口（代理键
-		// 经 WSLENV 转发跨界）；NAT/未知模式维持拒绝（空串按 NAT 对待，fail-safe）。
-		if platform.WSLNetworkingMode(spec.Env.Variables) != "mirrored" {
-			return spec, errors.New(`AI 代理分流的统一入口监听宿主回环（127.0.0.1），当前 WSL 为 NAT 网络模式，发行版内不可达。可在 %USERPROFILE%\.wslconfig 的 [wsl2] 段设置 networkingMode=mirrored，执行 wsl --shutdown 重启 WSL 后重试；或停用 AI 代理分流后启动 WSL 会话`)
-		}
 		return spec, nil
 	}
 	if spec.Shell == nil || (spec.BootstrapMode != platform.BootstrapShellInline && spec.BootstrapMode != platform.BootstrapShellAttach) {
@@ -151,6 +164,62 @@ func PinProxyEnvironment(spec platform.ResolvedLaunchSpec) (platform.ResolvedLau
 		}
 	}
 	spec.StartupCommand = strings.Join(parts, " ") + " " + spec.StartupCommand
+	return spec, nil
+}
+
+var resolveWSLBridgeTargetURL = func(s *Service, providers []Provider) (string, error) {
+	return s.proxyURLLocked(providers)
+}
+
+// PrepareWSLLaunchSpec prepares a WSL launch spec for AI proxy routing at PTY
+// start time. Under WSL2 mirrored mode, Windows loopback is directly reachable
+// and the spec passes through unchanged. Under NAT or unknown mode, CodeBox
+// starts or reuses an on-demand per-distro loopback bridge and rewrites the
+// proxy URL variables to point at the distro-local listener. Fails closed if
+// the proxy service is unavailable or the bridge cannot start.
+func (s *Service) PrepareWSLLaunchSpec(spec platform.ResolvedLaunchSpec, distro string) (platform.ResolvedLaunchSpec, error) {
+	if spec.BootstrapMode != platform.BootstrapWSL || !hasAIProxyEnvMarker(spec.Env.Variables) {
+		return spec, nil
+	}
+	if platform.WSLNetworkingMode(spec.Env.Variables) == "mirrored" {
+		return spec, nil
+	}
+	providers := s.providers()
+	s.mu.Lock()
+	address, err := resolveWSLBridgeTargetURL(s, providers)
+	bridges := s.wslBridges
+	s.mu.Unlock()
+	if err != nil {
+		return spec, err
+	}
+	if address == "" {
+		return spec, errors.New("AI 代理分流已停用，无法建立 WSL NAT 代理桥接")
+	}
+	u, err := url.Parse(address)
+	if err != nil || u.Host == "" {
+		return spec, errors.New("AI 代理入口地址无效")
+	}
+	if bridges == nil {
+		bridges = newWSLBridgeManager(nil)
+		s.mu.Lock()
+		if s.wslBridges == nil {
+			s.wslBridges = bridges
+		} else {
+			bridges = s.wslBridges
+		}
+		s.mu.Unlock()
+	}
+	distro = strings.TrimSpace(distro)
+	if distro == "" {
+		return spec, errors.New("未检测到可用的 WSL 发行版，无法建立 AI 代理分流桥接")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), bridgeStartupTimeout)
+	defer cancel()
+	bridgeURL, err := bridges.Ensure(ctx, distro, u.Host)
+	if err != nil {
+		return spec, fmt.Errorf(`无法建立 WSL NAT 代理桥接（%s）。请确认发行版内已安装 python3 或 node；或在 %%USERPROFILE%%\.wslconfig 的 [wsl2] 段设置 networkingMode=mirrored 后执行 wsl --shutdown 重启 WSL；或停用 AI 代理分流后启动 WSL 会话`, err.Error())
+	}
+	spec.Env.Variables = rewriteProxyEnvURL(spec.Env.Variables, bridgeURL)
 	return spec, nil
 }
 

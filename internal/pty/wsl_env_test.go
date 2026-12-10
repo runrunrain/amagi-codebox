@@ -3,8 +3,11 @@
 package pty
 
 import (
+	"errors"
 	"strings"
 	"testing"
+
+	"amagi-codebox/internal/platform"
 )
 
 // TestEnsureWSLUTF8LocaleEnvAddsLangAndWslenv pins the T13 injection: with no
@@ -62,5 +65,68 @@ func TestEnsureWSLUTF8LocaleEnvNeverOverridesExistingLocale(t *testing.T) {
 		if wslenv := envEntryValue(out, "WSLENV"); strings.Contains(wslenv, "LANG") {
 			t.Errorf("WSLENV must stay untouched when %q present, got %q", kv, wslenv)
 		}
+	}
+}
+
+func TestBuildWSLCommandLinePinsAIProxyEnvInLoginShell(t *testing.T) {
+	spec := platform.ResolvedLaunchSpec{
+		AppType:       "claude",
+		BootstrapMode: platform.BootstrapWSL,
+		WorkDir:       "/home/u/proj",
+		CLI:           platform.ResolvedCLI{Path: "claude"},
+		Env: platform.ResolvedEnv{Variables: []string{
+			"AMAGI_CODEBOX_AI_PROXY=1",
+			"HTTP_PROXY=http://127.0.0.1:43210",
+			"HTTPS_PROXY=http://127.0.0.1:43210",
+			"ALL_PROXY=http://127.0.0.1:43210",
+			"NO_PROXY=localhost,127.0.0.1,::1",
+		}},
+	}
+	cmd := buildWSLCommandLineForDistro(spec, nil, "Ubuntu")
+	for _, want := range []string{
+		"export ",
+		"'HTTP_PROXY=http://127.0.0.1:43210'",
+		"'HTTPS_PROXY=http://127.0.0.1:43210'",
+		"'ALL_PROXY=http://127.0.0.1:43210'",
+		"'NO_PROXY=localhost,127.0.0.1,::1'",
+	} {
+		if !strings.Contains(cmd, want) {
+			t.Errorf("WSL command missing %q: %s", want, cmd)
+		}
+	}
+
+	// Without AMAGI_CODEBOX_AI_PROXY=1, command line must not inject export prefix.
+	inactive := spec
+	inactive.Env.Variables = []string{"HTTPS_PROXY=http://user-proxy:8080"}
+	cmdInactive := buildWSLCommandLineForDistro(inactive, nil, "Ubuntu")
+	if strings.Contains(cmdInactive, "export ") {
+		t.Errorf("inactive proxy must not inject export prefix: %s", cmdInactive)
+	}
+}
+
+func TestStartResolvedWithRunEvidenceInvokesWSLProxyPreparerFailClosed(t *testing.T) {
+	svc := NewService(nil)
+	wantErr := errors.New("bridge unavailable")
+	called := false
+	svc.SetWSLProxyPreparer(func(spec platform.ResolvedLaunchSpec, distro string) (platform.ResolvedLaunchSpec, error) {
+		called = true
+		return spec, wantErr
+	})
+	spec := platform.ResolvedLaunchSpec{
+		AppType:                     "claude",
+		BootstrapMode:               platform.BootstrapWSL,
+		WorkDir:                     "/home/u/proj",
+		WSLWorkDirPreflightResolved: true,
+		Env: platform.ResolvedEnv{Variables: []string{
+			"AMAGI_CODEBOX_AI_PROXY=1",
+			"HTTPS_PROXY=http://127.0.0.1:18890",
+		}},
+	}
+	_, err := svc.StartResolvedWithRunEvidence("test-wsl-fail-closed", spec, nil)
+	if !called {
+		t.Fatal("expected wslProxyPreparer to be invoked")
+	}
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("err = %v, want %v", err, wantErr)
 	}
 }

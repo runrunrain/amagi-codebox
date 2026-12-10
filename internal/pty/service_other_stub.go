@@ -42,6 +42,9 @@ func (s *Service) AttachSessionObserver(sessionID string, id string, outputCB fu
 }
 func (s *Service) DetachSessionObserver(sessionID string, id string) { _, _, _ = s, sessionID, id }
 func (s *Service) SetRunEventSink(sink RunEventSink)                 { _ = sink }
+func (s *Service) SetWSLProxyPreparer(fn func(platform.ResolvedLaunchSpec, string) (platform.ResolvedLaunchSpec, error)) {
+	_ = fn
+}
 func (s *Service) Start(sessionID, shellPath, autoCommand, workDir string, env []string, cols, rows int) (int, error) {
 	_, _, _, _, _, _, _ = shellPath, autoCommand, workDir, env, cols, rows, s
 	return 0, fmt.Errorf("pty backend is not implemented on this platform yet for session %s", sessionID)

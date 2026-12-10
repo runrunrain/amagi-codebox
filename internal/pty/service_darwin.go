@@ -220,6 +220,10 @@ func (s *Service) snapshotResizeCallbacks(sessionID string) []resizeCallback {
 
 func (s *Service) SetRunEventSink(sink RunEventSink) { s.runSink = sink }
 
+func (s *Service) SetWSLProxyPreparer(fn func(platform.ResolvedLaunchSpec, string) (platform.ResolvedLaunchSpec, error)) {
+	_ = fn
+}
+
 func (s *Service) Start(sessionID, shellPath, autoCommand, workDir string, env []string, cols, rows int) (int, error) {
 	spec := platform.ResolvedLaunchSpec{
 		WorkDir: workDir,

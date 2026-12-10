@@ -23,17 +23,17 @@ func TestAppendWSLNetworkingModeInfo_ThreeModes(t *testing.T) {
 		{
 			mode:           "mirrored",
 			wantMessage:    "WSL 网络模式：mirrored",
-			wantDetailSubs: []string{"AI 代理分流对 WSL 会话可用"},
+			wantDetailSubs: []string{"AI 代理分流可直接接入 WSL 会话"},
 		},
 		{
 			mode:           "nat",
 			wantMessage:    "WSL 网络模式：NAT",
-			wantDetailSubs: []string{"不可用", "networkingMode=mirrored", "wsl --shutdown"},
+			wantDetailSubs: []string{"自动建立本地代理桥接", "python3", "networkingMode=mirrored", "wsl --shutdown"},
 		},
 		{
 			mode:           "",
 			wantMessage:    "WSL 网络模式：未知（按 NAT 处理）",
-			wantDetailSubs: []string{"未检测到", "networkingMode=mirrored", "wsl --shutdown"},
+			wantDetailSubs: []string{"未检测到", "自动建立本地代理桥接", "python3", "networkingMode=mirrored", "wsl --shutdown"},
 		},
 	}
 	for _, tc := range cases {

@@ -533,6 +533,7 @@ func NewApp(mobileAssets embed.FS) *App {
 		return aiproxy.ProvidersFromConfig(app.Config.GetProviders())
 	})
 	app.Launcher.SetNetworkEnv(app.aiProxy.ApplyEnv)
+	app.Pty.SetWSLProxyPreparer(app.aiProxy.PrepareWSLLaunchSpec)
 	app.GitAssist = gitassist.NewWithHTTPClient(app.Config, app.Settings, func(provider string) string {
 		key, err := app.Secrets.GetAPIKey(provider)
 		if err != nil || key == "" {
