@@ -4,6 +4,16 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，版本章节沿用仓库现有 Git 标签。
 
+## [1.3.162] - 2026-12-10
+
+### Added
+
+- WSL2 NAT 或未知网络模式下，启动 WSL 会话时自动建立经 `wsl.exe` 管道转发的发行版本地回环桥接，AI 代理分流不再要求 `networkingMode=mirrored`（需发行版内已安装 python3 或 node；桥接失败时拒绝启动并提示切换网络模式或停用分流）。mirrored 模式仍直连宿主回环入口。
+
+### Fixed
+
+- 保存提供商配置不再静默清空 `wire_api` 等未列入重建清单的字段：API Key 清理改为「拷贝后仅清空」，格式结构未来新增字段也不会在保存时丢失；同步移除 agent CLI 侧为此临时加的 wire_api 保全逻辑。
+
 ## [1.3.161] - 2026-12-06
 
 ### Fixed
