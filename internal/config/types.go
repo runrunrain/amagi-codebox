@@ -464,28 +464,40 @@ const (
 	QuotaStatusError = "error"
 )
 
-// 额度家族常量（ProviderQuotaEntry.Family 值域，由 baseURL 域特征判别）。
+// 额度家族常量（ProviderQuotaEntry.Family 值域，由 baseURL 域特征或本地订阅源判别）。
 const (
-	QuotaFamilyGLMBigmodel = "glm-bigmodel" // *.bigmodel.cn
-	QuotaFamilyGLMZai      = "glm-zai"      // api.z.ai
-	QuotaFamilyDeepSeek    = "deepseek"     // api.deepseek.com
-	QuotaFamilyCodexSub    = "codex-sub"    // 本地 codex 订阅会话（独立条目）
-	QuotaFamilyOpenCodeZen = "opencode-zen" // opencode.ai/zen（Go 等订阅档）
-	QuotaFamilyOpenRouter  = "openrouter"   // openrouter.ai
+	QuotaFamilyGLMBigmodel   = "glm-bigmodel"    // *.bigmodel.cn
+	QuotaFamilyGLMZai        = "glm-zai"         // api.z.ai
+	QuotaFamilyDeepSeek      = "deepseek"        // api.deepseek.com
+	QuotaFamilyCodexSub      = "codex-sub"       // 本地 codex 订阅会话（独立条目）
+	QuotaFamilyOpenCodeZen   = "opencode-zen"    // opencode.ai/zen（Go 等订阅档）
+	QuotaFamilyOpenRouter    = "openrouter"      // openrouter.ai
+	QuotaFamilyGoogleAIUltra = "google-ai-ultra" // Pi google-ai-ultra 第三方订阅月度共享池
 )
 
 // ProviderQuotaEntry 单 provider 额度快照（不含任何凭据：值域只有状态、
-// 档位、窗口/余额数字与时间戳，落盘前无需 scrub）。
+// 档位、窗口/余额/周期用量数字与时间戳，落盘前无需 scrub）。
 type ProviderQuotaEntry struct {
-	Provider string        `json:"provider"`          // provider 名（codex 订阅固定 "codex"）
-	Family   string        `json:"family"`            // glm-bigmodel | glm-zai | deepseek | codex-sub | opencode-zen | openrouter
-	Status   string        `json:"status"`            // ok | no_plan | no_key | unsupported | error
-	Message  string        `json:"message,omitempty"` // 状态说明（无敏感信息）
-	Level    string        `json:"level,omitempty"`   // GLM level / Codex plan_type
-	Windows  []QuotaWindow `json:"windows,omitempty"` // 窗口型（GLM/Codex 1–2 条 / Zen 3 条）
-	Balance  *QuotaBalance `json:"balance,omitempty"` // 余额型（DeepSeek / OpenRouter）
-	Source   string        `json:"source"`            // glm-api | deepseek-api | codex-session-file | opencode-zen-api | openrouter-api
-	ProbedAt string        `json:"probed_at"`         // RFC3339；codex 为事件时间戳
+	Provider   string           `json:"provider"`              // provider 名（codex 订阅固定 "codex"，Google AI Ultra 固定 "google-ai-ultra"）
+	Family     string           `json:"family"`                // glm-bigmodel | glm-zai | deepseek | codex-sub | opencode-zen | openrouter | google-ai-ultra
+	Status     string           `json:"status"`                // ok | no_plan | no_key | unsupported | error
+	Message    string           `json:"message,omitempty"`     // 状态说明（无敏感信息）
+	Level      string           `json:"level,omitempty"`       // GLM level / Codex plan_type / Ultra
+	Windows    []QuotaWindow    `json:"windows,omitempty"`     // 窗口型（GLM/Codex 1–2 条 / Zen 3 条 / Ultra 耗尽态 1 条）
+	Balance    *QuotaBalance    `json:"balance,omitempty"`     // 余额型（DeepSeek / OpenRouter）
+	TokenUsage *QuotaTokenUsage `json:"token_usage,omitempty"` // 周期 Token 用量（Google AI Ultra 等无官方分母订阅）
+	Source     string           `json:"source"`                // glm-api | deepseek-api | codex-session-file | opencode-zen-api | openrouter-api | pi-session-file
+	ProbedAt   string           `json:"probed_at"`             // RFC3339；codex 为事件时间戳
+}
+
+// QuotaTokenUsage 周期累计 Token 用量（用于官方未开放总额度/余量百分比端点的订阅池）。
+type QuotaTokenUsage struct {
+	PeriodLabel     string `json:"period_label"`                // 周期标签（如 "本月"）
+	TotalTokens     int64  `json:"total_tokens"`                // 周期累计总 tokens
+	InputTokens     int64  `json:"input_tokens,omitempty"`      // 输入 tokens
+	OutputTokens    int64  `json:"output_tokens,omitempty"`     // 输出 tokens
+	CacheReadTokens int64  `json:"cache_read_tokens,omitempty"` // 缓存命中 tokens
+	Requests        int    `json:"requests"`                    // 周期累计有效请求轮次
 }
 
 // QuotaWindow 窗口型额度条目（GLM prompts 窗口 / Codex 5h+周窗口）。

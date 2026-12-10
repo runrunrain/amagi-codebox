@@ -21,6 +21,8 @@ import type { ProviderQuotaEntry } from '../api/quota';
 
 /** Codex 订阅条目的固定 provider 键（与后端 codexQuotaProviderName 一致） */
 export const CODEX_QUOTA_KEY = 'codex';
+/** Google AI Ultra（Pi 订阅）条目的固定 provider 键（与后端 GoogleAIUltraQuotaProviderName 一致） */
+export const GOOGLE_AI_ULTRA_QUOTA_KEY = 'google-ai-ultra';
 
 /** ensure 冷却：距上次探测 <10min 不重复后台探测（设计 §3 刷新策略） */
 const ENSURE_COOLDOWN_MS = 10 * 60 * 1000;
@@ -68,7 +70,10 @@ export const useQuotaStore = defineStore('quota', () => {
       probing.value = { ...probing.value, [name]: true };
       try {
         const entry = await quotaApi.probeProviderQuota(name);
-        if (entry) entries.value = { ...entries.value, [name]: entry };
+        if (entry) {
+          const key = entry.provider || name;
+          entries.value = { ...entries.value, [key]: entry };
+        }
         return entry;
       } finally {
         probing.value = { ...probing.value, [name]: false };
@@ -123,7 +128,7 @@ export const useQuotaStore = defineStore('quota', () => {
     const direct = entries.value[providerName];
     if (direct) return direct;
     if (probing.value[providerName] === true || probingAll.value) return null;
-    if (providerName === CODEX_QUOTA_KEY) return null;
+    if (providerName === CODEX_QUOTA_KEY || providerName === GOOGLE_AI_ULTRA_QUOTA_KEY) return null;
     // wailsjs 生成的类带 convertValues 方法，占位条目须经 createFrom 构造
     return config.ProviderQuotaEntry.createFrom({
       provider: providerName,

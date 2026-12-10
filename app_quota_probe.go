@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"amagi-codebox/internal/config"
+	"amagi-codebox/internal/piconfig"
 )
 
 // 额度探测的 app 组装层（《额度查询与常显设计方案》§3/§4 P1 后端）。
@@ -86,33 +87,66 @@ func (a *App) GetProviderQuotas() map[string]config.ProviderQuotaEntry {
 	return a.Config.GetProviderQuotaCache()
 }
 
+// normalizeQuotaProbeTarget 将外部传入的 provider/preset 名归一为额度探测键：
+//   - "google-ai-ultra" 或 "pi-login/<b64(google-ai-ultra)>" → ("google-ai-ultra", false)
+//   - 其余合法 "pi-login/<b64(other)>" → (原名, true)（未接入额度的 Pi 登录来源，
+//     直接返回 unsupported 且不落缓存，避免打 GetProvider 误报红色「额度获取失败」）
+//   - 普通 provider（含字面量 "pi-login" 与公共 "pi-login/Daily"）→ (原名, false)
+func normalizeQuotaProbeTarget(name string) (target string, unsupportedPiLogin bool) {
+	name = strings.TrimSpace(name)
+	if name == config.GoogleAIUltraQuotaProviderName {
+		return config.GoogleAIUltraQuotaProviderName, false
+	}
+	if loginProvider, ok := config.ParsePiLoginProviderID(name); ok {
+		if loginProvider == config.GoogleAIUltraQuotaProviderName {
+			return config.GoogleAIUltraQuotaProviderName, false
+		}
+		return name, true
+	}
+	return name, false
+}
+
 // ProbeProviderQuota 手动路径（Wails 绑定）：单个 provider 立即探测并落盘。
-// name=="codex" 走本地会话文件路径（订阅额度与 API key 无关）。探测中的
-// 重复调用等待首个在飞探测的结果复用（单飞）。
+// name=="codex" 或 "google-ai-ultra"（含 pi-login/<b64(google-ai-ultra)>）走本地
+// 会话文件路径（订阅额度与 API key 无关）。探测中的重复调用等待首个在飞探测的结果
+// 复用（单飞）。
 func (a *App) ProbeProviderQuota(name string) config.ProviderQuotaEntry {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return config.ProviderQuotaEntry{Status: config.QuotaStatusError, Message: "未指定 provider"}
 	}
-	flight, first := a.beginQuotaFlight(name)
+	target, unsupportedPiLogin := normalizeQuotaProbeTarget(name)
+	if unsupportedPiLogin {
+		return config.ProviderQuotaEntry{
+			Provider: name,
+			Status:   config.QuotaStatusUnsupported,
+			Message:  "该 Pi 登录订阅暂不支持额度查询",
+			ProbedAt: time.Now().Format(time.RFC3339),
+		}
+	}
+	flight, first := a.beginQuotaFlight(target)
 	if !first {
 		<-flight.done
 		return flight.entry
 	}
 	var entry config.ProviderQuotaEntry
 	var cacheable bool
-	if name == codexQuotaProviderName {
+	switch target {
+	case codexQuotaProviderName:
 		entry = a.probeCodexSubscription()
 		cacheable = true
-	} else {
-		entry, cacheable = a.executeQuotaProbe(name)
+	case config.GoogleAIUltraQuotaProviderName:
+		entry = a.probeGoogleAIUltraSubscription()
+		cacheable = true
+	default:
+		entry, cacheable = a.executeQuotaProbe(target)
 	}
 	// provider 不存在的手滑名不落缓存（防污染缓存表）；其余结论（含
 	// unsupported、no_key、首探 error）按契约落盘。
 	if cacheable {
 		a.commitQuotaProbe(entry)
 	}
-	a.finishQuotaFlight(name, flight, entry)
+	a.finishQuotaFlight(target, flight, entry)
 	return entry
 }
 
@@ -208,6 +242,54 @@ func (a *App) probeCodexSubscription() config.ProviderQuotaEntry {
 	return config.ProbeCodexSubscriptionQuota(root)
 }
 
+// piQuotaAgentDir 返回 Pi 订阅探测使用的 agent 根目录（单测注入优先，
+// 否则复用 piconfig.StandardAgentDir 解析 canonical ~/.pi/agent）。
+func (a *App) piQuotaAgentDir() (string, error) {
+	if strings.TrimSpace(a.quotaPiAgentRoot) != "" {
+		return a.quotaPiAgentRoot, nil
+	}
+	return piconfig.StandardAgentDir()
+}
+
+// probeGoogleAIUltraSubscription Google AI Ultra（Pi 订阅）路径：纯本地读取
+// canonical ~/.pi/agent/auth.json 与 sessions/**/*.jsonl。
+func (a *App) probeGoogleAIUltraSubscription() config.ProviderQuotaEntry {
+	root, err := a.piQuotaAgentDir()
+	if err != nil {
+		return config.ProviderQuotaEntry{
+			Provider: config.GoogleAIUltraQuotaProviderName,
+			Family:   config.QuotaFamilyGoogleAIUltra,
+			Status:   config.QuotaStatusError,
+			Message:  "无法定位 Pi 目录: " + err.Error(),
+			Source:   config.QuotaSourcePiSessionFile,
+			ProbedAt: time.Now().Format(time.RFC3339),
+		}
+	}
+	return config.ProbeGoogleAIUltraQuota(root, time.Now())
+}
+
+// shouldProbeGoogleAIUltra 判断全量探测是否应纳入 google-ai-ultra：
+// 仅当缓存已有旧条目（如登出后需刷新为 no_key）、本地已登录 OAuth、或已配置
+// google-ai-ultra 登录预设时返回 true，避免未登录用户额度页出现多余灰卡。
+func (a *App) shouldProbeGoogleAIUltra(cache map[string]config.ProviderQuotaEntry) bool {
+	if _, ok := cache[config.GoogleAIUltraQuotaProviderName]; ok {
+		return true
+	}
+	if root, err := a.piQuotaAgentDir(); err == nil && config.HasGoogleAIUltraOAuth(root) {
+		return true
+	}
+	if a.Config != nil {
+		if presets, err := a.Config.GetPiLoginPresets(); err == nil {
+			for _, p := range presets {
+				if strings.TrimSpace(p.Provider) == config.GoogleAIUltraQuotaProviderName {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // commitQuotaProbe 探测收尾：落 provider_quota 缓存（error 不覆盖已有 ok，
 // 由 RecordProviderQuota 兜底）。日志只记 provider/家族/状态，不含请求头。
 func (a *App) commitQuotaProbe(entry config.ProviderQuotaEntry) {
@@ -265,6 +347,9 @@ func (a *App) probeAllQuotas(skipFresh bool) map[string]config.ProviderQuotaEntr
 		}
 	}
 	probe(codexQuotaProviderName, cache[codexQuotaProviderName])
+	if a.shouldProbeGoogleAIUltra(cache) {
+		probe(config.GoogleAIUltraQuotaProviderName, cache[config.GoogleAIUltraQuotaProviderName])
+	}
 	wg.Wait()
 	return results
 }

@@ -112,14 +112,15 @@ func newTestAppWithConfigDir(t *testing.T) (*App, string) {
 	pathsSvc := paths.NewPathsService(configDir)
 
 	return &App{
-		Log:      logSvc,
-		Config:   cfgSvc,
-		Secrets:  secretsSvc,
-		Sessions: session.NewManager(),
-		Launcher: launcher.NewLauncherService(logSvc, envVarsSvc),
-		Pty:      pty.NewService(logSvc),
-		EnvVars:  envVarsSvc,
-		Paths:    pathsSvc,
+		Log:              logSvc,
+		Config:           cfgSvc,
+		Secrets:          secretsSvc,
+		Sessions:         session.NewManager(),
+		Launcher:         launcher.NewLauncherService(logSvc, envVarsSvc),
+		Pty:              pty.NewService(logSvc),
+		EnvVars:          envVarsSvc,
+		Paths:            pathsSvc,
+		quotaPiAgentRoot: t.TempDir(),
 	}, configDir
 }
 

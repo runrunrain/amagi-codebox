@@ -1,18 +1,24 @@
 package config
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/tidwall/gjson"
 )
 
 // 额度实弹探测（契约《额度查询与常显设计方案》§2/§4，端点形态已逆向实证）。
@@ -40,7 +46,11 @@ const (
 	QuotaSourceCodexSessionFile = "codex-session-file"
 	QuotaSourceOpenCodeZenAPI   = "opencode-zen-api"
 	QuotaSourceOpenRouterAPI    = "openrouter-api"
+	QuotaSourcePiSessionFile    = "pi-session-file"
 )
+
+// GoogleAIUltraQuotaProviderName Google AI Ultra（Pi 订阅）条目的固定 provider 名。
+const GoogleAIUltraQuotaProviderName = "google-ai-ultra"
 
 // 窗口 Kind 常量（QuotaWindow.Kind 值域）。
 const (
@@ -916,6 +926,455 @@ func codexEntryFromLine(rec codexQuotaLine) ProviderQuotaEntry {
 	return entry
 }
 
+// ---- Google AI Ultra（Pi 第三方订阅月度共享池）----
+//
+// Google 对 google-ai-ultra 第三方月度共享池未开放主动查询余量百分比或总额度
+// 分母的 GET 端点；仅在触达月度配额返回 HTTP 429 时下发耗尽消息及可选重置时长。
+// 因此沿用 Codex 订阅同样的纯本地探测路径：
+//   - 读 canonical ~/.pi/agent/auth.json 仅校验 google-ai-ultra 是否为有效 oauth
+//     条目及文件 mtime（严禁留存、返回或打印任何 token/dpopKey/email 原文）；
+//   - 流式扫描 ~/.pi/agent/sessions/**/*.jsonl 汇总当前自然月已用 Token 与调用轮次，
+//     并识别 429 月度耗尽 / 402-403 无资格 / 401 7 天重连过期事件。
+
+var (
+	googleAIUltraNeedle  = []byte(GoogleAIUltraQuotaProviderName)
+	reUltraZeroLimit     = regexp.MustCompile(`(?i)\blimit\s*:\s*0\b`)
+	reUltraResetPrimary  = regexp.MustCompile(`(?i)\b(?:resets|refreshes)\s+in\s+((?:\d+\s*(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|[dhms])\b[\s,]*(?:and\s+)?)+)`)
+	reUltraRetryFallback = regexp.MustCompile(`(?i)\bretry\s+in\s+((?:\d+\s*(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|[dhms])\b[\s,]*(?:and\s+)?)+)`)
+	reUltraDurationPart  = regexp.MustCompile(`(?i)(\d+)\s*(days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|[dhms])\b`)
+	reUltraRetryAfter    = regexp.MustCompile(`(?i)\bretry-after\s*[:=]\s*(\d+)(?:\s*(?:seconds?|secs?|s))?\b`)
+)
+
+const (
+	googleAIUltraNoKeyMsg       = "未在 Pi 中登录 Google AI Ultra（运行 pi 执行 /login google-ai-ultra）"
+	googleAIUltraReadAuthErrMsg = "无法读取 Pi 登录状态"
+	googleAIUltraAuthExpiredMsg = "Google AI Ultra 登录已过期（7 天重连周期），请在 Pi 中执行 /login google-ai-ultra"
+	googleAIUltraNoPlanMsg      = "当前 Google 账号未开通合资格的 Google AI Ultra 套餐"
+	googleAIUltraExhaustedMsg   = "月度共享额度已用尽"
+	googleAIUltraSharedPoolMsg  = "四模型共享月度池 · 官方未开放余量百分比"
+)
+
+// hasNonEmptyJSONString 检查 JSON 对象指定字段是否为非空字符串（绝不返回字段值）。
+func hasNonEmptyJSONString(obj gjson.Result, key string) bool {
+	r := obj.Get(key)
+	return r.Type == gjson.String && strings.TrimSpace(r.String()) != ""
+}
+
+// parseGoogleAIUltraOAuthMeta 判别 auth.json 字节中是否存在有效的 google-ai-ultra
+// oauth 条目，并提取非敏感的该条目最近签发时刻估算（expires - 1h；缺省时返回零值由调用方
+// 回退文件 mtime，避免同文件其他 OAuth provider 刷新误清 google-ai-ultra 错误态）。
+// 严禁抽取或回传任何凭据原文。
+func parseGoogleAIUltraOAuthMeta(data []byte) (validJSON bool, loggedIn bool, issuedAt time.Time) {
+	if !gjson.ValidBytes(data) {
+		return false, false, time.Time{}
+	}
+	root := gjson.ParseBytes(data)
+	if !root.IsObject() {
+		return false, false, time.Time{}
+	}
+	entry := root.Get(GoogleAIUltraQuotaProviderName)
+	if !entry.IsObject() {
+		return true, false, time.Time{}
+	}
+	t := entry.Get("type")
+	if t.Type != gjson.String || t.String() != "oauth" {
+		return true, false, time.Time{}
+	}
+	if !hasNonEmptyJSONString(entry, "access") || !hasNonEmptyJSONString(entry, "refresh") {
+		return true, false, time.Time{}
+	}
+	if exp := entry.Get("expires"); exp.Type == gjson.Number && exp.Int() > 0 {
+		// Pi accessExpiry = Date.now() + (expires_in ?? 3599)*1000（默认约 1h）。
+		issuedAt = time.UnixMilli(exp.Int()).Add(-time.Hour)
+	}
+	return true, true, issuedAt
+}
+
+// HasGoogleAIUltraOAuth 检查 agentDir/auth.json 中是否存在有效的 google-ai-ultra
+// OAuth 登录条目（仅做类型与非空判定，绝不留存或泄露任何凭据内容）。
+func HasGoogleAIUltraOAuth(agentDir string) bool {
+	if strings.TrimSpace(agentDir) == "" {
+		return false
+	}
+	data, err := os.ReadFile(filepath.Join(agentDir, "auth.json"))
+	if err != nil {
+		return false
+	}
+	_, loggedIn, _ := parseGoogleAIUltraOAuthMeta(data)
+	return loggedIn
+}
+
+type piUltraDedupKey struct {
+	id          string
+	tsMilli     int64
+	model       string
+	totalTokens int64
+	stopReason  string
+}
+
+type piUltraScanState struct {
+	totalTokens             int64
+	inputTokens             int64
+	outputTokens            int64
+	cacheReadTokens         int64
+	requests                int
+	latestSuccessAt         time.Time
+	latestExhaustedAt       time.Time
+	latestExhaustedResetsAt int64
+	latestNoPlanAt          time.Time
+	latestAuthExpiredAt     time.Time
+	seen                    map[piUltraDedupKey]struct{}
+}
+
+// ProbeGoogleAIUltraQuota 纯本地探测 Pi Google AI Ultra 订阅状态与当前自然月用量。
+// 不外发任何网络请求、不回传任何凭据原文。
+func ProbeGoogleAIUltraQuota(agentDir string, now time.Time) ProviderQuotaEntry {
+	if now.IsZero() {
+		now = time.Now()
+	}
+	probedAt := now.Format(time.RFC3339)
+	base := ProviderQuotaEntry{
+		Provider: GoogleAIUltraQuotaProviderName,
+		Family:   QuotaFamilyGoogleAIUltra,
+		Source:   QuotaSourcePiSessionFile,
+		ProbedAt: probedAt,
+	}
+
+	if strings.TrimSpace(agentDir) == "" {
+		base.Status = QuotaStatusNoKey
+		base.Message = googleAIUltraNoKeyMsg
+		return base
+	}
+
+	authPath := filepath.Join(agentDir, "auth.json")
+	st, statErr := os.Stat(authPath)
+	if statErr != nil {
+		if errors.Is(statErr, os.ErrNotExist) {
+			base.Status = QuotaStatusNoKey
+			base.Message = googleAIUltraNoKeyMsg
+			return base
+		}
+		base.Status = QuotaStatusError
+		base.Message = googleAIUltraReadAuthErrMsg
+		return base
+	}
+	authModTime := st.ModTime()
+
+	authData, readErr := os.ReadFile(authPath)
+	if readErr != nil {
+		if errors.Is(readErr, os.ErrNotExist) {
+			base.Status = QuotaStatusNoKey
+			base.Message = googleAIUltraNoKeyMsg
+			return base
+		}
+		base.Status = QuotaStatusError
+		base.Message = googleAIUltraReadAuthErrMsg
+		return base
+	}
+	validJSON, loggedIn, tokenIssuedAt := parseGoogleAIUltraOAuthMeta(authData)
+	if !validJSON {
+		base.Status = QuotaStatusError
+		base.Message = googleAIUltraReadAuthErrMsg
+		return base
+	}
+	if !loggedIn {
+		base.Status = QuotaStatusNoKey
+		base.Message = googleAIUltraNoKeyMsg
+		return base
+	}
+	authActiveAt := authModTime
+	if !tokenIssuedAt.IsZero() {
+		authActiveAt = tokenIssuedAt
+	}
+
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	// 覆盖 35 天滚动回看窗口，确保上月下旬触发的跨月 429 冷却期及近期 401/403
+	// 在月初不被 WalkDir 静默跳过（Token 统计仍由 inMonth 严格限定在本自然月）。
+	modCutoff := monthStart.Add(-24 * time.Hour)
+	if rollingCutoff := now.AddDate(0, 0, -35); rollingCutoff.Before(modCutoff) {
+		modCutoff = rollingCutoff
+	}
+	state := &piUltraScanState{seen: make(map[piUltraDedupKey]struct{})}
+
+	sessionsDir := filepath.Join(agentDir, "sessions")
+	_ = filepath.WalkDir(sessionsDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d == nil || d.IsDir() {
+			return nil
+		}
+		if !strings.HasSuffix(d.Name(), ".jsonl") {
+			return nil
+		}
+		info, infoErr := d.Info()
+		if infoErr != nil || info.ModTime().Before(modCutoff) {
+			return nil
+		}
+		scanGoogleAIUltraSessionFile(path, info.ModTime(), monthStart, state)
+		return nil
+	})
+
+	usage := &QuotaTokenUsage{
+		PeriodLabel:     "本月",
+		TotalTokens:     state.totalTokens,
+		InputTokens:     state.inputTokens,
+		OutputTokens:    state.outputTokens,
+		CacheReadTokens: state.cacheReadTokens,
+		Requests:        state.requests,
+	}
+
+	// 仅当错误晚于最新成功请求且晚于该条目最近签发/重登时刻时生效。
+	if !state.latestAuthExpiredAt.IsZero() &&
+		state.latestAuthExpiredAt.After(state.latestSuccessAt) &&
+		state.latestAuthExpiredAt.After(authActiveAt) {
+		base.Status = QuotaStatusNoKey
+		base.Message = googleAIUltraAuthExpiredMsg
+		return base
+	}
+	if !state.latestNoPlanAt.IsZero() &&
+		state.latestNoPlanAt.After(state.latestSuccessAt) &&
+		state.latestNoPlanAt.After(authActiveAt) {
+		base.Status = QuotaStatusNoPlan
+		base.Message = googleAIUltraNoPlanMsg
+		return base
+	}
+
+	exhausted := !state.latestExhaustedAt.IsZero() &&
+		state.latestExhaustedAt.After(state.latestSuccessAt) &&
+		((state.latestExhaustedResetsAt > 0 && now.Unix() < state.latestExhaustedResetsAt) ||
+			(state.latestExhaustedResetsAt == 0 && !state.latestExhaustedAt.Before(monthStart)))
+	if exhausted {
+		base.Status = QuotaStatusOK
+		base.Level = "Ultra"
+		base.Windows = []QuotaWindow{{
+			Kind:        QuotaWindowPrimary,
+			Label:       "月",
+			UsedPercent: 100,
+			ResetsAt:    state.latestExhaustedResetsAt,
+		}}
+		base.TokenUsage = usage
+		base.Message = googleAIUltraExhaustedMsg
+		return base
+	}
+
+	base.Status = QuotaStatusOK
+	base.Level = "Ultra"
+	base.TokenUsage = usage
+	base.Message = googleAIUltraSharedPoolMsg
+	return base
+}
+
+// scanGoogleAIUltraSessionFile 流式扫描单个 Pi 会话 JSONL（耐受数 MB 超长单行）。
+func scanGoogleAIUltraSessionFile(path string, fileModTime, monthStart time.Time, state *piUltraScanState) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+
+	reader := bufio.NewReaderSize(f, 64*1024)
+	for {
+		line, readErr := reader.ReadBytes('\n')
+		if len(line) > 0 && bytes.Contains(line, googleAIUltraNeedle) {
+			processGoogleAIUltraSessionLine(line, fileModTime, monthStart, state)
+		}
+		if readErr != nil {
+			break
+		}
+	}
+}
+
+func processGoogleAIUltraSessionLine(line []byte, fileModTime, monthStart time.Time, state *piUltraScanState) {
+	trimmed := bytes.TrimSpace(line)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return
+	}
+	root := gjson.ParseBytes(trimmed)
+	if root.Get("type").String() != "message" {
+		return
+	}
+	msg := root.Get("message")
+	if !msg.IsObject() || msg.Get("provider").String() != GoogleAIUltraQuotaProviderName {
+		return
+	}
+	role := msg.Get("role").String()
+	if role != "" && role != "assistant" {
+		return
+	}
+
+	occurredAt := parsePiSessionTimestamp(root.Get("timestamp").String(), msg.Get("timestamp").Int(), fileModTime)
+	entryID := root.Get("id").String()
+	model := msg.Get("model").String()
+	stopReason := strings.ToLower(strings.TrimSpace(msg.Get("stopReason").String()))
+
+	u := msg.Get("usage")
+	inTok := nonNegInt64(u.Get("input").Int())
+	outTok := nonNegInt64(u.Get("output").Int())
+	cacheRead := nonNegInt64(u.Get("cacheRead").Int())
+	cacheWrite := nonNegInt64(u.Get("cacheWrite").Int())
+	totalTok := nonNegInt64(u.Get("totalTokens").Int())
+	if totalTok <= 0 {
+		totalTok = inTok + outTok + cacheRead + cacheWrite
+	}
+
+	dedup := piUltraDedupKey{
+		id:          entryID,
+		tsMilli:     occurredAt.UnixMilli(),
+		model:       model,
+		totalTokens: totalTok,
+		stopReason:  stopReason,
+	}
+	if _, dup := state.seen[dedup]; dup {
+		return
+	}
+	state.seen[dedup] = struct{}{}
+
+	inMonth := !occurredAt.Before(monthStart)
+	if stopReason != "error" {
+		if totalTok > 0 || stopReason != "aborted" {
+			if occurredAt.After(state.latestSuccessAt) {
+				state.latestSuccessAt = occurredAt
+			}
+			if inMonth {
+				state.totalTokens += totalTok
+				state.inputTokens += inTok
+				state.outputTokens += outTok
+				state.cacheReadTokens += cacheRead
+				state.requests++
+			}
+		}
+		return
+	}
+
+	// stopReason == "error"：若该条实际消耗了正数 token，如实计入但不刷新 latestSuccessAt。
+	if inMonth && totalTok > 0 {
+		state.totalTokens += totalTok
+		state.inputTokens += inTok
+		state.outputTokens += outTok
+		state.cacheReadTokens += cacheRead
+	}
+
+	errMsg := strings.TrimSpace(msg.Get("errorMessage").String())
+	if errMsg == "" {
+		return
+	}
+	switch {
+	case isGoogleAIUltraMonthlyExhausted(errMsg):
+		var resetsAt int64
+		if dur := parseGoogleAIUltraResetDuration(errMsg); dur > 0 {
+			resetsAt = occurredAt.Add(dur).Unix()
+		}
+		if occurredAt.After(state.latestExhaustedAt) ||
+			(occurredAt.Equal(state.latestExhaustedAt) && resetsAt > state.latestExhaustedResetsAt) {
+			state.latestExhaustedAt = occurredAt
+			state.latestExhaustedResetsAt = resetsAt
+		}
+	case isGoogleAIUltraNoPlan(errMsg):
+		if occurredAt.After(state.latestNoPlanAt) {
+			state.latestNoPlanAt = occurredAt
+		}
+	case isGoogleAIUltraAuthExpired(errMsg):
+		if occurredAt.After(state.latestAuthExpiredAt) {
+			state.latestAuthExpiredAt = occurredAt
+		}
+	}
+}
+
+func parsePiSessionTimestamp(entryISO string, msgUnixMS int64, fallback time.Time) time.Time {
+	if s := strings.TrimSpace(entryISO); s != "" {
+		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+			return t
+		}
+	}
+	if msgUnixMS > 0 {
+		return time.UnixMilli(msgUnixMS)
+	}
+	return fallback
+}
+
+func nonNegInt64(v int64) int64 {
+	if v < 0 {
+		return 0
+	}
+	return v
+}
+
+func isGoogleAIUltraMonthlyExhausted(errMsg string) bool {
+	lower := strings.ToLower(errMsg)
+	// 对齐 Pi classifyRateLimit：零配额 429（limit: 0 / 模型或功能不在套餐内）
+	// 属于 not-on-plan，绝不可误判为月度共享池 100% 耗尽。
+	if reUltraZeroLimit.MatchString(lower) ||
+		strings.Contains(lower, "is not available on the google ai ultra plan") ||
+		(strings.Contains(lower, "please upgrade your tier") && !strings.Contains(lower, "please retry in")) {
+		return false
+	}
+	if strings.Contains(lower, "monthly google ai ultra allowance reached") {
+		return true
+	}
+	if strings.Contains(lower, "reached") && strings.Contains(lower, "monthly") &&
+		(strings.Contains(lower, "allowance") || strings.Contains(lower, "limit")) {
+		return true
+	}
+	if strings.Contains(lower, "rate limit exceeded") && strings.Contains(lower, "per month") {
+		return true
+	}
+	return false
+}
+
+func isGoogleAIUltraNoPlan(errMsg string) bool {
+	lower := strings.ToLower(errMsg)
+	return strings.Contains(lower, "does not have an eligible google ai ultra plan") ||
+		strings.Contains(lower, "no eligible google ai ultra plan")
+}
+
+func isGoogleAIUltraAuthExpired(errMsg string) bool {
+	lower := strings.ToLower(errMsg)
+	return strings.Contains(lower, "sign-in is no longer valid") ||
+		strings.Contains(lower, "run /login to sign in again")
+}
+
+// parseGoogleAIUltraResetDuration 解析月度配额耗尽消息中的可选重置倒计时。
+// 优先匹配明确的 "resets/refreshes in ..."，其次匹配 "Retry-After >= 300s"，
+// 最后回退匹配长周期 "retry in ..."（>= 5m，排除 30s 短时重试提示干扰）。
+func parseGoogleAIUltraResetDuration(errMsg string) time.Duration {
+	if dur := parseUltraPhraseDuration(reUltraResetPrimary, errMsg); dur >= 5*time.Minute {
+		return dur
+	}
+	if m := reUltraRetryAfter.FindStringSubmatch(errMsg); len(m) > 1 {
+		if sec, err := strconv.ParseInt(m[1], 10, 64); err == nil && sec >= 300 {
+			return time.Duration(sec) * time.Second
+		}
+	}
+	if dur := parseUltraPhraseDuration(reUltraRetryFallback, errMsg); dur >= 5*time.Minute {
+		return dur
+	}
+	return 0
+}
+
+func parseUltraPhraseDuration(re *regexp.Regexp, errMsg string) time.Duration {
+	m := re.FindStringSubmatch(errMsg)
+	if len(m) <= 1 {
+		return 0
+	}
+	var total time.Duration
+	for _, p := range reUltraDurationPart.FindAllStringSubmatch(m[1], -1) {
+		n, err := strconv.ParseInt(p[1], 10, 64)
+		if err != nil || n <= 0 {
+			continue
+		}
+		unit := strings.ToLower(p[2])
+		switch {
+		case strings.HasPrefix(unit, "d"):
+			total += time.Duration(n) * 24 * time.Hour
+		case strings.HasPrefix(unit, "h"):
+			total += time.Duration(n) * time.Hour
+		case strings.HasPrefix(unit, "m"):
+			total += time.Duration(n) * time.Minute
+		case strings.HasPrefix(unit, "s"):
+			total += time.Duration(n) * time.Second
+		}
+	}
+	return total
+}
+
 // RecordProviderQuota 记录一次额度探测结论并持久化（models.json 的
 // provider_quota 缓存，模式同 RecordModalityProbe）。未决语义的额度版：
 // Status==error 不覆盖已有 ok 缓存（环境故障不抹掉最后一次成功快照），
@@ -958,7 +1417,7 @@ func (s *ConfigService) GetProviderQuotaCache() map[string]ProviderQuotaEntry {
 	return out
 }
 
-// cloneProviderQuotaEntry 深拷贝单条 Entry（Windows 切片与 Balance 指针）。
+// cloneProviderQuotaEntry 深拷贝单条 Entry（Windows 切片、Balance 与 TokenUsage 指针）。
 func cloneProviderQuotaEntry(e ProviderQuotaEntry) ProviderQuotaEntry {
 	if e.Windows != nil {
 		e.Windows = append([]QuotaWindow(nil), e.Windows...)
@@ -975,6 +1434,10 @@ func cloneProviderQuotaEntry(e ProviderQuotaEntry) ProviderQuotaEntry {
 			b.Remaining = &r
 		}
 		e.Balance = &b
+	}
+	if e.TokenUsage != nil {
+		u := *e.TokenUsage
+		e.TokenUsage = &u
 	}
 	return e
 }

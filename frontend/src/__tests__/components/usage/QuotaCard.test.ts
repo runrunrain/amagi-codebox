@@ -5,9 +5,12 @@ import { describe, expect, it } from 'vitest'
 // 夹具经 wailsjs createFrom 构造，与真实绑定返回的类实例同构。
 import { config } from '../../../../wailsjs/go/models'
 import {
+  QUOTA_FAMILY_GOOGLE_AI_ULTRA,
   codexCreditsBadge,
   formatBalanceAmount,
   formatResetCountdown,
+  formatTokenUsageDetail,
+  formatTokenUsageHeadline,
   grayCardText,
   isStaleOk,
   primaryWindowOf,
@@ -170,5 +173,46 @@ describe('Web 平面 strip 摘要映射（quotaStripSummary）', () => {
     expect(muted.title).toBe('该服务暂不支持额度查询');
 
     expect(quotaStripSummary(null).disabled).toBe(true);
+  });
+});
+
+describe('QuotaCard 周期 Token 用量型（Google AI Ultra）', () => {
+  it('正常态：无 primary 窗口（不伪造进度条），走 token_usage 大数字与明细', () => {
+    const e = entry({
+      provider: 'google-ai-ultra',
+      family: QUOTA_FAMILY_GOOGLE_AI_ULTRA,
+      source: 'pi-session-file',
+      level: 'Ultra',
+      message: '四模型共享月度池 · 官方未开放余量百分比',
+      token_usage: config.QuotaTokenUsage.createFrom({
+        period_label: '本月',
+        total_tokens: 1_250_000,
+        cache_read_tokens: 300_000,
+        requests: 24,
+      }),
+    });
+    expect(primaryWindowOf(e)).toBeNull();
+    expect(formatTokenUsageHeadline(e.token_usage)).toBe('1.25M tokens');
+    expect(formatTokenUsageDetail(e.token_usage)).toBe('本月已用 · 24 次调用 · 缓存读 300K');
+  });
+
+  it('429 耗尽态：primary 100% 月窗与 token_usage 共存', () => {
+    const e = entry({
+      provider: 'google-ai-ultra',
+      family: QUOTA_FAMILY_GOOGLE_AI_ULTRA,
+      source: 'pi-session-file',
+      level: 'Ultra',
+      message: '月度共享额度已用尽',
+      windows: [win({ kind: 'primary', label: '月', used_percent: 100 })],
+      token_usage: config.QuotaTokenUsage.createFrom({
+        period_label: '本月',
+        total_tokens: 5_000_000,
+        requests: 90,
+      }),
+    });
+    const p = primaryWindowOf(e);
+    expect(p?.used_percent).toBe(100);
+    expect(windowLabel(p)).toBe('月 窗口');
+    expect(formatTokenUsageHeadline(e.token_usage)).toBe('5M tokens');
   });
 });

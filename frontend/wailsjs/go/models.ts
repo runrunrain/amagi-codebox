@@ -685,6 +685,28 @@ export namespace config {
 	        this.auth_header = source["auth_header"];
 	    }
 	}
+	export class QuotaTokenUsage {
+	    period_label: string;
+	    total_tokens: number;
+	    input_tokens?: number;
+	    output_tokens?: number;
+	    cache_read_tokens?: number;
+	    requests: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new QuotaTokenUsage(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.period_label = source["period_label"];
+	        this.total_tokens = source["total_tokens"];
+	        this.input_tokens = source["input_tokens"];
+	        this.output_tokens = source["output_tokens"];
+	        this.cache_read_tokens = source["cache_read_tokens"];
+	        this.requests = source["requests"];
+	    }
+	}
 	export class QuotaBalance {
 	    currency: string;
 	    total: number;
@@ -737,6 +759,7 @@ export namespace config {
 	    level?: string;
 	    windows?: QuotaWindow[];
 	    balance?: QuotaBalance;
+	    token_usage?: QuotaTokenUsage;
 	    source: string;
 	    probed_at: string;
 	
@@ -753,6 +776,7 @@ export namespace config {
 	        this.level = source["level"];
 	        this.windows = this.convertValues(source["windows"], QuotaWindow);
 	        this.balance = this.convertValues(source["balance"], QuotaBalance);
+	        this.token_usage = this.convertValues(source["token_usage"], QuotaTokenUsage);
 	        this.source = source["source"];
 	        this.probed_at = source["probed_at"];
 	    }
@@ -1293,6 +1317,7 @@ export namespace config {
 	        this.Video = source["Video"];
 	    }
 	}
+	
 	
 	
 	

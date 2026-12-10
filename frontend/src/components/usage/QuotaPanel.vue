@@ -11,7 +11,7 @@
     <EmptyState
       v-else-if="familyCards.length === 0 && otherProviders.length === 0"
       title="暂无额度数据"
-      description="GLM Coding Plan / DeepSeek / Codex 订阅 / OpenCode Zen / OpenRouter 的额度尚未探测；点击下方按钮立即刷新"
+      description="GLM Coding Plan / DeepSeek / Codex 订阅 / OpenCode Zen / OpenRouter / Google AI Ultra 的额度尚未探测；点击下方按钮立即刷新"
     >
       <template #action>
         <AppButton variant="primary" :disabled="quotaStore.probingAll" @click="handleProbeAll">
@@ -68,8 +68,7 @@ import EmptyState from '../ui/EmptyState.vue';
 import LoadingState from '../ui/LoadingState.vue';
 import ErrorState from '../ui/ErrorState.vue';
 import QuotaCard from './QuotaCard.vue';
-import { useQuotaStore } from '../../stores/quota';
-import { CODEX_QUOTA_KEY } from '../../stores/quota';
+import { useQuotaStore, CODEX_QUOTA_KEY, GOOGLE_AI_ULTRA_QUOTA_KEY } from '../../stores/quota';
 import { useProviderStore } from '../../stores/provider';
 import {
   QUOTA_FAMILY_GLM_BIGMODEL,
@@ -78,6 +77,7 @@ import {
   QUOTA_FAMILY_CODEX_SUB,
   QUOTA_FAMILY_OPENCODE_ZEN,
   QUOTA_FAMILY_OPENROUTER,
+  QUOTA_FAMILY_GOOGLE_AI_ULTRA,
   SUPPORTED_QUOTA_FAMILIES,
   familyDisplayName,
 } from './quotaModel';
@@ -120,6 +120,15 @@ const familyCards = computed<FamilyCard[]>(() => {
   const codex = quotaStore.entries[CODEX_QUOTA_KEY];
   if (codex && codex.family === QUOTA_FAMILY_CODEX_SUB) {
     cards.push({ key: CODEX_QUOTA_KEY, title: familyDisplayName(QUOTA_FAMILY_CODEX_SUB), entry: codex });
+  }
+  // Google AI Ultra（Pi 订阅）：固定键 google-ai-ultra（family=google-ai-ultra）
+  const googleAIUltra = quotaStore.entries[GOOGLE_AI_ULTRA_QUOTA_KEY];
+  if (googleAIUltra && googleAIUltra.family === QUOTA_FAMILY_GOOGLE_AI_ULTRA) {
+    cards.push({
+      key: GOOGLE_AI_ULTRA_QUOTA_KEY,
+      title: familyDisplayName(QUOTA_FAMILY_GOOGLE_AI_ULTRA),
+      entry: googleAIUltra,
+    });
   }
   return cards;
 });

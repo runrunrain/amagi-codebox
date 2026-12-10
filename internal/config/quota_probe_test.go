@@ -832,3 +832,415 @@ func TestProbeGLMQuota_UnitNumberForm(t *testing.T) {
 		t.Errorf("primary = %+v, want percentage=62", w)
 	}
 }
+
+// ---- Google AI Ultra（Pi 第三方订阅）测试 ----
+
+func writePiUltraAuthJSON(t *testing.T, agentDir, content string, modTime time.Time) string {
+	t.Helper()
+	if err := os.MkdirAll(agentDir, 0o755); err != nil {
+		t.Fatalf("mkdir agentDir: %v", err)
+	}
+	authPath := filepath.Join(agentDir, "auth.json")
+	if err := os.WriteFile(authPath, []byte(content), 0o600); err != nil {
+		t.Fatalf("write auth.json: %v", err)
+	}
+	if !modTime.IsZero() {
+		if err := os.Chtimes(authPath, modTime, modTime); err != nil {
+			t.Fatalf("chtimes auth.json: %v", err)
+		}
+	}
+	return authPath
+}
+
+func writePiUltraSessionFile(t *testing.T, agentDir, relPath string, lines []string, modTime time.Time) string {
+	t.Helper()
+	full := filepath.Join(agentDir, "sessions", relPath)
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		t.Fatalf("mkdir sessions: %v", err)
+	}
+	body := strings.Join(lines, "\n") + "\n"
+	if err := os.WriteFile(full, []byte(body), 0o600); err != nil {
+		t.Fatalf("write session jsonl: %v", err)
+	}
+	if !modTime.IsZero() {
+		if err := os.Chtimes(full, modTime, modTime); err != nil {
+			t.Fatalf("chtimes session jsonl: %v", err)
+		}
+	}
+	return full
+}
+
+func TestHasGoogleAIUltraOAuth(t *testing.T) {
+	if HasGoogleAIUltraOAuth("") {
+		t.Error("empty agentDir must return false")
+	}
+	dir := t.TempDir()
+	if HasGoogleAIUltraOAuth(dir) {
+		t.Error("missing auth.json must return false")
+	}
+	writePiUltraAuthJSON(t, dir, `not-json`, time.Time{})
+	if HasGoogleAIUltraOAuth(dir) {
+		t.Error("malformed auth.json must return false")
+	}
+	writePiUltraAuthJSON(t, dir, `{"google-ai-ultra":{"type":"api_key","key":"k"}}`, time.Time{})
+	if HasGoogleAIUltraOAuth(dir) {
+		t.Error("non-oauth type must return false")
+	}
+	writePiUltraAuthJSON(t, dir, `{"google-ai-ultra":{"type":"oauth","access":"tok","refresh":""}}`, time.Time{})
+	if HasGoogleAIUltraOAuth(dir) {
+		t.Error("empty refresh must return false")
+	}
+	writePiUltraAuthJSON(t, dir, `{"google-ai-ultra":{"type":"oauth","access":"","refresh":"ref"}}`, time.Time{})
+	if HasGoogleAIUltraOAuth(dir) {
+		t.Error("empty access must return false")
+	}
+	writePiUltraAuthJSON(t, dir, `{"google-ai-ultra":{"type":"oauth","access":"tok","refresh":"ref"}}`, time.Time{})
+	if !HasGoogleAIUltraOAuth(dir) {
+		t.Error("valid oauth entry must return true")
+	}
+}
+
+func TestProbeGoogleAIUltraQuota_AuthStates(t *testing.T) {
+	now := time.Date(2026, 12, 10, 15, 0, 0, 0, time.UTC)
+
+	t.Run("missing auth.json -> no_key", func(t *testing.T) {
+		entry := ProbeGoogleAIUltraQuota(t.TempDir(), now)
+		if entry.Status != QuotaStatusNoKey {
+			t.Fatalf("status = %q, want no_key", entry.Status)
+		}
+		if entry.Provider != GoogleAIUltraQuotaProviderName || entry.Family != QuotaFamilyGoogleAIUltra || entry.Source != QuotaSourcePiSessionFile {
+			t.Errorf("meta = %+v", entry)
+		}
+		if !strings.Contains(entry.Message, "/login google-ai-ultra") {
+			t.Errorf("message = %q, want login guidance", entry.Message)
+		}
+	})
+
+	t.Run("invalid JSON -> error", func(t *testing.T) {
+		dir := t.TempDir()
+		writePiUltraAuthJSON(t, dir, `{bad json`, now.Add(-time.Hour))
+		entry := ProbeGoogleAIUltraQuota(dir, now)
+		if entry.Status != QuotaStatusError || entry.Message != googleAIUltraReadAuthErrMsg {
+			t.Fatalf("entry = %+v, want error", entry)
+		}
+	})
+
+	t.Run("non-oauth -> no_key", func(t *testing.T) {
+		dir := t.TempDir()
+		writePiUltraAuthJSON(t, dir, `{"google-ai-ultra":{"type":"api_key","access":"a","refresh":"b"}}`, now.Add(-time.Hour))
+		entry := ProbeGoogleAIUltraQuota(dir, now)
+		if entry.Status != QuotaStatusNoKey {
+			t.Fatalf("status = %q, want no_key", entry.Status)
+		}
+	})
+
+	t.Run("logged in with no sessions -> ok zero usage and no fake windows", func(t *testing.T) {
+		dir := t.TempDir()
+		writePiUltraAuthJSON(t, dir, `{"google-ai-ultra":{"type":"oauth","access":"secret-access-token","refresh":"secret-refresh-token","dpopKey":{"d":"secret-dpop"}}}`, now.Add(-time.Hour))
+		entry := ProbeGoogleAIUltraQuota(dir, now)
+		if entry.Status != QuotaStatusOK || entry.Level != "Ultra" {
+			t.Fatalf("entry = %+v, want ok/Ultra", entry)
+		}
+		if len(entry.Windows) != 0 {
+			t.Fatalf("windows = %+v, must not fabricate percentage windows", entry.Windows)
+		}
+		if entry.TokenUsage == nil || entry.TokenUsage.TotalTokens != 0 || entry.TokenUsage.Requests != 0 || entry.TokenUsage.PeriodLabel != "本月" {
+			t.Fatalf("token_usage = %+v, want zero monthly usage", entry.TokenUsage)
+		}
+		raw, _ := json.Marshal(entry)
+		for _, secret := range []string{"secret-access-token", "secret-refresh-token", "secret-dpop"} {
+			if strings.Contains(string(raw), secret) {
+				t.Fatalf("entry leaked credential %q", secret)
+			}
+		}
+	})
+}
+
+func TestProbeGoogleAIUltraQuota_MonthlyAggregationDedupAndLongLines(t *testing.T) {
+	now := time.Date(2026, 12, 10, 15, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	writePiUltraAuthJSON(t, dir, `{"google-ai-ultra":{"type":"oauth","access":"tok","refresh":"ref"}}`, now.Add(-48*time.Hour))
+
+	// 构造 >128KB 的超长 toolResult 行（含/不含关键字），验证流式 ReadBytes 不断行。
+	hugePayload := strings.Repeat("x", 150*1024)
+	hugeLine := fmt.Sprintf(`{"type":"message","id":"big1","timestamp":"2026-12-05T10:00:00Z","message":{"role":"toolResult","content":"%s"}}`, hugePayload)
+	hugeMentionLine := fmt.Sprintf(`{"type":"message","id":"big2","timestamp":"2026-12-05T10:01:00Z","message":{"role":"user","content":"google-ai-ultra %s"}}`, hugePayload)
+
+	// 上月记录（11 月末）：即使落在新修改文件中也应按月起点过滤。
+	prevMonthLine := `{"type":"message","id":"prev1","timestamp":"2026-11-30T23:59:59Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-hydrogen","stopReason":"stop","usage":{"input":900,"output":100,"totalTokens":1000}}}`
+	// 本月跨模型记录：Hydrogen（有 totalTokens）+ Neon（无 totalTokens 由分量兜底）+ Carbon（其他 provider 应忽略）
+	turn1 := `{"type":"message","id":"t1","timestamp":"2026-12-02T08:00:00Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-hydrogen","stopReason":"stop","usage":{"input":1000,"output":250,"cacheRead":400,"totalTokens":1650}}}`
+	turn2 := `{"type":"message","id":"t2","timestamp":"2026-12-03T09:00:00Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-neon","stopReason":"toolUse","usage":{"input":500,"output":200,"cacheRead":100,"cacheWrite":50}}}`
+	otherProvider := `{"type":"message","id":"o1","timestamp":"2026-12-04T09:00:00Z","message":{"role":"assistant","provider":"openai-codex","model":"gpt-5","stopReason":"stop","usage":{"input":9999,"output":9999,"totalTokens":19998}}}`
+	// error 行带部分消耗 token：计入 token 但不增 requests
+	errorWithTokens := `{"type":"message","id":"e1","timestamp":"2026-12-04T10:00:00Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-carbon","stopReason":"error","errorMessage":"ECONNRESET","usage":{"input":100,"output":20,"totalTokens":120}}}`
+
+	writePiUltraSessionFile(t, dir, "proj-a/s1.jsonl", []string{
+		`{"type":"session","id":"s1"}`,
+		hugeLine,
+		hugeMentionLine,
+		prevMonthLine,
+		turn1,
+		turn2,
+		otherProvider,
+		errorWithTokens,
+	}, now.Add(-time.Hour))
+
+	// Fork 会话：原样复制 turn1 + 新增 turn3（Carbon）
+	turn3 := `{"type":"message","id":"t3","timestamp":"2026-12-09T12:00:00Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-carbon","stopReason":"stop","usage":{"input":300,"output":100,"cacheRead":50,"totalTokens":450}}}`
+	writePiUltraSessionFile(t, dir, "proj-a/s1-fork.jsonl", []string{
+		`{"type":"session","id":"s1-fork","parentSession":"s1.jsonl"}`,
+		turn1, // 重复条目，必须去重
+		turn3,
+	}, now.Add(-30*time.Minute))
+
+	// 陈旧文件（mtime 早于 35 天滚动回看窗口）：按性能裁剪直接跳过。
+	staleLine := `{"type":"message","id":"old1","timestamp":"2026-12-05T00:00:00Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-hydrogen","stopReason":"stop","usage":{"totalTokens":99999}}}`
+	writePiUltraSessionFile(t, dir, "proj-old/old.jsonl", []string{staleLine}, time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC))
+
+	entry := ProbeGoogleAIUltraQuota(dir, now)
+	if entry.Status != QuotaStatusOK || entry.Level != "Ultra" {
+		t.Fatalf("entry = %+v, want ok/Ultra", entry)
+	}
+	if len(entry.Windows) != 0 {
+		t.Fatalf("windows = %+v, want empty in normal state", entry.Windows)
+	}
+	u := entry.TokenUsage
+	if u == nil {
+		t.Fatal("TokenUsage must not be nil")
+	}
+	// total: 1650 (t1) + 850 (t2) + 120 (e1) + 450 (t3) = 3070
+	// input: 1000 + 500 + 100 + 300 = 1900
+	// output: 250 + 200 + 20 + 100 = 570
+	// cacheRead: 400 + 100 + 0 + 50 = 550
+	// requests: 3 (t1, t2, t3; e1 不计入 requests)
+	if u.TotalTokens != 3070 || u.InputTokens != 1900 || u.OutputTokens != 570 || u.CacheReadTokens != 550 || u.Requests != 3 {
+		t.Fatalf("TokenUsage = %+v, want total=3070 in=1900 out=570 cacheRead=550 req=3", u)
+	}
+}
+
+func TestProbeGoogleAIUltraQuota_ExhaustedRecoveryAndFalsePositives(t *testing.T) {
+	errAt := time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC)
+	now := errAt.Add(time.Hour)
+
+	t.Run("429 monthly exhausted with Resets in 12d 4h", func(t *testing.T) {
+		dir := t.TempDir()
+		writePiUltraAuthJSON(t, dir, `{"google-ai-ultra":{"type":"oauth","access":"tok","refresh":"ref"}}`, errAt.Add(-24*time.Hour))
+		writePiUltraSessionFile(t, dir, "s/s1.jsonl", []string{
+			`{"type":"message","id":"ok1","timestamp":"2026-12-10T09:00:00Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-hydrogen","stopReason":"stop","usage":{"input":500,"output":100,"totalTokens":600}}}`,
+			`{"type":"message","id":"ex1","timestamp":"2026-12-10T10:00:00Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-hydrogen","stopReason":"error","errorMessage":"Monthly Google AI Ultra allowance reached. Resets in 12d 4h."}}`,
+		}, now)
+
+		entry := ProbeGoogleAIUltraQuota(dir, now)
+		if entry.Status != QuotaStatusOK || entry.Level != "Ultra" || entry.Message != googleAIUltraExhaustedMsg {
+			t.Fatalf("entry = %+v, want exhausted ok/Ultra", entry)
+		}
+		if len(entry.Windows) != 1 {
+			t.Fatalf("windows = %+v, want 1", entry.Windows)
+		}
+		wantReset := errAt.Add(12*24*time.Hour + 4*time.Hour).Unix()
+		w := entry.Windows[0]
+		if w.Kind != QuotaWindowPrimary || w.Label != "月" || w.UsedPercent != 100 || w.ResetsAt != wantReset {
+			t.Errorf("window = %+v, want primary/月/100%%/resetsAt=%d", w, wantReset)
+		}
+		if entry.TokenUsage == nil || entry.TokenUsage.TotalTokens != 600 || entry.TokenUsage.Requests != 1 {
+			t.Errorf("token_usage = %+v, want total=600 req=1", entry.TokenUsage)
+		}
+
+		// 重置时刻已过 → 自动恢复正常态
+		afterReset := time.Unix(wantReset+60, 0).UTC()
+		recovered := ProbeGoogleAIUltraQuota(dir, afterReset)
+		if len(recovered.Windows) != 0 || recovered.Message != googleAIUltraSharedPoolMsg {
+			t.Errorf("after reset = %+v, want recovered normal state", recovered)
+		}
+	})
+
+	t.Run("later success after exhaustion recovers normal state", func(t *testing.T) {
+		dir := t.TempDir()
+		writePiUltraAuthJSON(t, dir, `{"google-ai-ultra":{"type":"oauth","access":"tok","refresh":"ref"}}`, errAt.Add(-24*time.Hour))
+		writePiUltraSessionFile(t, dir, "s/s1.jsonl", []string{
+			`{"type":"message","id":"ex1","timestamp":"2026-12-10T10:00:00Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-hydrogen","stopReason":"error","errorMessage":"Monthly Google AI Ultra allowance reached. Resets in 12d 4h."}}`,
+			`{"type":"message","id":"ok2","timestamp":"2026-12-10T10:30:00Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-hydrogen","stopReason":"stop","usage":{"totalTokens":200}}}`,
+		}, now)
+
+		entry := ProbeGoogleAIUltraQuota(dir, now)
+		if len(entry.Windows) != 0 || entry.Message != googleAIUltraSharedPoolMsg {
+			t.Fatalf("entry = %+v, want normal state after subsequent success", entry)
+		}
+	})
+
+	t.Run("transient 429 / zero-limit 429 / ECONNRESET / 400 region must NOT be misclassified", func(t *testing.T) {
+		dir := t.TempDir()
+		writePiUltraAuthJSON(t, dir, `{"google-ai-ultra":{"type":"oauth","access":"tok","refresh":"ref"}}`, errAt.Add(-24*time.Hour))
+		writePiUltraSessionFile(t, dir, "s/s1.jsonl", []string{
+			`{"type":"message","id":"b1","timestamp":"2026-12-10T10:00:00Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-hydrogen","stopReason":"error","errorMessage":"429 Too Many Requests: short-term burst rate limit, retry in 30 seconds"}}`,
+			`{"type":"message","id":"b2","timestamp":"2026-12-10T10:01:00Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-hydrogen","stopReason":"error","errorMessage":"read tcp: ECONNRESET"}}`,
+			`{"type":"message","id":"b3","timestamp":"2026-12-10T10:02:00Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-hydrogen","stopReason":"error","errorMessage":"400 This API is not available in your current location"}}`,
+			`{"type":"message","id":"b4","timestamp":"2026-12-10T10:03:00Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-carbon","stopReason":"error","errorMessage":"429 rate limit exceeded for model gemini-4-carbon (limit: 0 tokens per month) gemini-4-carbon is not available on the Google AI Ultra plan. Choose another model."}}`,
+			`{"type":"message","id":"b5","timestamp":"2026-12-10T10:04:00Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-carbon","stopReason":"error","errorMessage":"429 Please upgrade your tier"}}`,
+		}, now)
+
+		entry := ProbeGoogleAIUltraQuota(dir, now)
+		if entry.Status != QuotaStatusOK || len(entry.Windows) != 0 {
+			t.Fatalf("transient or zero-limit errors misclassified: %+v", entry)
+		}
+	})
+
+	t.Run("cross-month active 429 cooldown is preserved while previous-month tokens are excluded", func(t *testing.T) {
+		// 11 月 20 日触发 429（Resets in 20d -> 12 月 10 日重置），文件 mtime 停留在 11 月 20 日；
+		// 12 月 2 日打开 CodeBox 时仍应识别到跨月冷却期，且本月 Token 统计为 0（不混入 11 月用量）。
+		novErrAt := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+		decNow := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+		dir := t.TempDir()
+		writePiUltraAuthJSON(t, dir, `{"google-ai-ultra":{"type":"oauth","access":"tok","refresh":"ref"}}`, novErrAt.Add(-time.Hour))
+		writePiUltraSessionFile(t, dir, "s/nov.jsonl", []string{
+			`{"type":"message","id":"nov1","timestamp":"2026-11-20T09:00:00Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-hydrogen","stopReason":"stop","usage":{"totalTokens":9000}}}`,
+			`{"type":"message","id":"nov2","timestamp":"2026-11-20T10:00:00Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-hydrogen","stopReason":"error","errorMessage":"429 Monthly Google AI Ultra allowance reached (resets in 20d 0h)."}}`,
+		}, novErrAt)
+
+		entry := ProbeGoogleAIUltraQuota(dir, decNow)
+		if entry.Status != QuotaStatusOK || len(entry.Windows) != 1 || entry.Windows[0].UsedPercent != 100 {
+			t.Fatalf("cross-month cooldown lost: %+v", entry)
+		}
+		if entry.Windows[0].ResetsAt != novErrAt.Add(20*24*time.Hour).Unix() {
+			t.Errorf("resetsAt = %d, want %d", entry.Windows[0].ResetsAt, novErrAt.Add(20*24*time.Hour).Unix())
+		}
+		if entry.TokenUsage == nil || entry.TokenUsage.TotalTokens != 0 || entry.TokenUsage.Requests != 0 {
+			t.Errorf("december token_usage included november tokens: %+v", entry.TokenUsage)
+		}
+	})
+}
+
+func TestParseGoogleAIUltraResetDuration(t *testing.T) {
+	cases := []struct {
+		msg  string
+		want time.Duration
+	}{
+		{"Monthly Google AI Ultra allowance reached. Resets in 12d 4h.", 12*24*time.Hour + 4*time.Hour},
+		{"Resets in 5h 18m", 5*time.Hour + 18*time.Minute},
+		{"Resets in 7m", 7 * time.Minute},
+		{"Allowance refreshes in 12 days, 4 hours.", 12*24*time.Hour + 4*time.Hour},
+		{"Please retry in 2 hours and 30 minutes", 2*time.Hour + 30*time.Minute},
+		{"Quota reached. Retry-After: 3600 seconds", 3600 * time.Second},
+		{"Short burst Retry-After: 60 seconds", 0},
+		{"429 Please retry in 30 seconds. Monthly Google AI Ultra allowance reached. Resets in 12d 4h.", 12*24*time.Hour + 4*time.Hour},
+		{"429 Too Many Requests, retry in 30 seconds", 0},
+	}
+	for _, tc := range cases {
+		if got := parseGoogleAIUltraResetDuration(tc.msg); got != tc.want {
+			t.Errorf("parseGoogleAIUltraResetDuration(%q) = %v, want %v", tc.msg, got, tc.want)
+		}
+	}
+}
+
+func TestProbeGoogleAIUltraQuota_NoPlanAndAuthExpired(t *testing.T) {
+	errAt := time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC)
+	now := errAt.Add(time.Hour)
+
+	t.Run("402/403 no eligible plan -> no_plan, cleared by re-login or success", func(t *testing.T) {
+		dir := t.TempDir()
+		authPath := writePiUltraAuthJSON(t, dir, `{"google-ai-ultra":{"type":"oauth","access":"tok","refresh":"ref"}}`, errAt.Add(-time.Hour))
+		writePiUltraSessionFile(t, dir, "s/s1.jsonl", []string{
+			`{"type":"message","id":"np1","timestamp":"2026-12-10T10:00:00Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-hydrogen","stopReason":"error","errorMessage":"Your Google account does not have an eligible Google AI Ultra plan."}}`,
+		}, now)
+
+		entry := ProbeGoogleAIUltraQuota(dir, now)
+		if entry.Status != QuotaStatusNoPlan || entry.Message != googleAIUltraNoPlanMsg {
+			t.Fatalf("entry = %+v, want no_plan", entry)
+		}
+
+		// 重登更新 auth.json mtime（晚于错误时间）→ 解除 no_plan
+		reloginAt := errAt.Add(30 * time.Minute)
+		if err := os.Chtimes(authPath, reloginAt, reloginAt); err != nil {
+			t.Fatal(err)
+		}
+		cleared := ProbeGoogleAIUltraQuota(dir, now)
+		if cleared.Status != QuotaStatusOK {
+			t.Fatalf("after relogin status = %q, want ok", cleared.Status)
+		}
+
+		// 回退 auth.json mtime，但追加更晚的成功请求 → 同样解除 no_plan
+		if err := os.Chtimes(authPath, errAt.Add(-time.Hour), errAt.Add(-time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		writePiUltraSessionFile(t, dir, "s/s2.jsonl", []string{
+			`{"type":"message","id":"ok1","timestamp":"2026-12-10T10:15:00Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-hydrogen","stopReason":"stop","usage":{"totalTokens":100}}}`,
+		}, now)
+		clearedBySuccess := ProbeGoogleAIUltraQuota(dir, now)
+		if clearedBySuccess.Status != QuotaStatusOK {
+			t.Fatalf("after later success status = %q, want ok", clearedBySuccess.Status)
+		}
+	})
+
+	t.Run("401 / 7-day auth expired -> no_key, cleared by re-login", func(t *testing.T) {
+		dir := t.TempDir()
+		authPath := writePiUltraAuthJSON(t, dir, `{"google-ai-ultra":{"type":"oauth","access":"tok","refresh":"ref"}}`, errAt.Add(-time.Hour))
+		writePiUltraSessionFile(t, dir, "s/s1.jsonl", []string{
+			`{"type":"message","id":"ae1","timestamp":"2026-12-10T10:00:00Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-hydrogen","stopReason":"error","errorMessage":"Your Google AI Ultra plan sign-in is no longer valid. Run /login to sign in again."}}`,
+		}, now)
+
+		entry := ProbeGoogleAIUltraQuota(dir, now)
+		if entry.Status != QuotaStatusNoKey || entry.Message != googleAIUltraAuthExpiredMsg {
+			t.Fatalf("entry = %+v, want no_key auth expired", entry)
+		}
+
+		reloginAt := errAt.Add(15 * time.Minute)
+		if err := os.Chtimes(authPath, reloginAt, reloginAt); err != nil {
+			t.Fatal(err)
+		}
+		cleared := ProbeGoogleAIUltraQuota(dir, now)
+		if cleared.Status != QuotaStatusOK {
+			t.Fatalf("after relogin status = %q, want ok", cleared.Status)
+		}
+	})
+
+	t.Run("other provider refreshing shared auth.json mtime does not clear google-ai-ultra expired state when expires is stale", func(t *testing.T) {
+		dir := t.TempDir()
+		// google-ai-ultra token 签发于 errAt - 2h（expires = errAt - 1h），但其他 provider 在 errAt + 20m 刷新了 auth.json 的文件 mtime。
+		staleExpiresMS := errAt.Add(-time.Hour).UnixMilli()
+		authJSON := fmt.Sprintf(`{"google-ai-ultra":{"type":"oauth","access":"tok","refresh":"ref","expires":%d},"openai-codex":{"type":"oauth","access":"c","refresh":"r"}}`, staleExpiresMS)
+		writePiUltraAuthJSON(t, dir, authJSON, errAt.Add(20*time.Minute))
+		writePiUltraSessionFile(t, dir, "s/s1.jsonl", []string{
+			`{"type":"message","id":"ae2","timestamp":"2026-12-10T10:00:00Z","message":{"role":"assistant","provider":"google-ai-ultra","model":"gemini-4-hydrogen","stopReason":"error","errorMessage":"Your Google AI Ultra plan sign-in is no longer valid. Run /login to sign in again."}}`,
+		}, now)
+
+		entry := ProbeGoogleAIUltraQuota(dir, now)
+		if entry.Status != QuotaStatusNoKey || entry.Message != googleAIUltraAuthExpiredMsg {
+			t.Fatalf("shared auth.json mtime falsely cleared expired state: %+v", entry)
+		}
+
+		// google-ai-ultra 自身重新签发（expires = errAt + 90m -> issuedAt = errAt + 30m > errAt）→ 正常清除
+		freshExpiresMS := errAt.Add(90 * time.Minute).UnixMilli()
+		freshJSON := fmt.Sprintf(`{"google-ai-ultra":{"type":"oauth","access":"tok2","refresh":"ref2","expires":%d}}`, freshExpiresMS)
+		writePiUltraAuthJSON(t, dir, freshJSON, errAt.Add(30*time.Minute))
+		recovered := ProbeGoogleAIUltraQuota(dir, now)
+		if recovered.Status != QuotaStatusOK {
+			t.Fatalf("fresh google-ai-ultra expires should clear expired state, got %+v", recovered)
+		}
+	})
+}
+
+func TestCloneProviderQuotaEntry_TokenUsageDeepCopy(t *testing.T) {
+	orig := ProviderQuotaEntry{
+		Provider: GoogleAIUltraQuotaProviderName,
+		Family:   QuotaFamilyGoogleAIUltra,
+		Status:   QuotaStatusOK,
+		TokenUsage: &QuotaTokenUsage{
+			PeriodLabel:     "本月",
+			TotalTokens:     12345,
+			InputTokens:     10000,
+			OutputTokens:    2345,
+			CacheReadTokens: 5000,
+			Requests:        7,
+		},
+	}
+	cloned := cloneProviderQuotaEntry(orig)
+	if cloned.TokenUsage == nil || cloned.TokenUsage == orig.TokenUsage {
+		t.Fatal("TokenUsage must be deep-copied to a distinct pointer")
+	}
+	cloned.TokenUsage.TotalTokens = 999
+	cloned.TokenUsage.Requests = 99
+	if orig.TokenUsage.TotalTokens != 12345 || orig.TokenUsage.Requests != 7 {
+		t.Fatalf("mutating clone affected original: %+v", orig.TokenUsage)
+	}
+}

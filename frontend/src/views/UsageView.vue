@@ -74,7 +74,7 @@ const pageTitle = computed(() => (isStatsPage.value ? '使用统计' : '额度�
 const pageDescription = computed(() =>
   isStatsPage.value
     ? '模型用量、缓存经济性与成本趋势；默认只统计会话日志'
-    : 'GLM Coding Plan / DeepSeek / Codex 订阅额度快照与刷新',
+    : 'GLM Coding Plan / DeepSeek / Codex 订阅 / OpenCode Zen / OpenRouter / Google AI Ultra 额度快照与刷新',
 );
 
 function onPageSelect(page: string): void {

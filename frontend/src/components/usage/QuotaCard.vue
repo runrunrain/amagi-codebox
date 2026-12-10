@@ -24,6 +24,10 @@
         <div v-if="hasGlmRemaining" class="q-remaining mono">
           剩余 {{ Math.round(primary.remaining ?? 0) }} prompts
         </div>
+        <!-- 429 耗尽态同时携带 token_usage 时，条下展示周期已用明细 -->
+        <div v-if="entry.token_usage" class="q-remaining mono">
+          {{ entry.token_usage.period_label || '本月' }}已用 {{ tokenUsageHeadline }} · {{ entry.token_usage.requests }} 次调用
+        </div>
       </div>
       <div v-if="secondary" class="q-window">
         <div class="q-window-head">
@@ -47,6 +51,13 @@
       <span v-if="balanceDetail" class="q-balance-line mono">{{ balanceDetail }}</span>
       <span v-if="entry.balance.topped_up" class="q-balance-line mono">充值 {{ balanceToppedUp }}</span>
       <span v-if="entry.balance.granted" class="q-balance-line mono">赠送 {{ balanceGranted }}</span>
+    </div>
+
+    <!-- ok · 周期 Token 用量型（Google AI Ultra 等无官方分母订阅：不伪造进度条） -->
+    <div v-else-if="isOk && entry.token_usage" class="q-balance">
+      <span class="q-balance-total mono accent">{{ tokenUsageHeadline }}</span>
+      <span class="q-balance-line mono">{{ tokenUsageDetail }}</span>
+      <span v-if="entry.message" class="q-balance-line">{{ entry.message }}</span>
     </div>
 
     <!-- 灰卡态：no_plan / no_key / unsupported / error（保留 provider 名与刷新入口） -->
@@ -93,6 +104,8 @@ import {
   formatBalanceHeadline,
   formatClock,
   formatResetCountdown,
+  formatTokenUsageDetail,
+  formatTokenUsageHeadline,
   grayCardText,
   isStaleOk,
   primaryWindowOf,
@@ -154,6 +167,8 @@ const balanceToppedUp = computed(() =>
 const balanceGranted = computed(() =>
   props.entry.balance ? formatBalanceAmount({ ...props.entry.balance, total: props.entry.balance.granted ?? 0 }) : '',
 );
+const tokenUsageHeadline = computed(() => formatTokenUsageHeadline(props.entry.token_usage));
+const tokenUsageDetail = computed(() => formatTokenUsageDetail(props.entry.token_usage));
 
 function percentText(w: QuotaWindow | null): string {
   if (!w) return '';

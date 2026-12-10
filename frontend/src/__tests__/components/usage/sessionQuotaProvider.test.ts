@@ -13,6 +13,18 @@ describe('sessionQuotaProvider', () => {
     expect(sessionQuotaProvider({ appType: 'pi', provider: 'pi', preset: 'glm' })).toBe('glm')
   })
 
+  it('pi 登录会话：google-ai-ultra 归一为固定键，其余登录来源保持原值', () => {
+    // base64url("google-ai-ultra") = "Z29vZ2xlLWFpLXVsdHJh"
+    expect(sessionQuotaProvider({ appType: 'pi', provider: 'pi', preset: 'pi-login/Z29vZ2xlLWFpLXVsdHJh' })).toBe('google-ai-ultra')
+    // base64url("openai-codex") = "b3BlbmFpLWNvZGV4"
+    expect(sessionQuotaProvider({ appType: 'pi', provider: 'pi', preset: 'pi-login/b3BlbmFpLWNvZGV4' })).toBe('pi-login/b3BlbmFpLWNvZGV4')
+  })
+
+  it('R1 回归：字面 "pi-login" 与公共 "pi-login/Daily" 不被误判为登录来源', () => {
+    expect(sessionQuotaProvider({ appType: 'pi', provider: 'pi', preset: 'pi-login' })).toBe('pi-login')
+    expect(sessionQuotaProvider({ appType: 'pi', provider: 'pi', preset: 'pi-login/Daily' })).toBe('pi-login/Daily')
+  })
+
   it('pi 会话未选 provider（preset 空）→ 空串（额度不可查）', () => {
     expect(sessionQuotaProvider({ appType: 'pi', provider: 'pi', preset: '' })).toBe('')
     expect(sessionQuotaProvider({ appType: 'pi', provider: 'pi' })).toBe('')

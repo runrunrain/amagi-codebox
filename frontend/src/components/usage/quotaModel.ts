@@ -12,6 +12,7 @@ import { config } from '../../../wailsjs/go/models';
 export type ProviderQuotaEntry = config.ProviderQuotaEntry;
 export type QuotaWindow = config.QuotaWindow;
 export type QuotaBalance = config.QuotaBalance;
+export type QuotaTokenUsage = config.QuotaTokenUsage;
 
 // === 家族常量 / Family constants ===
 export const QUOTA_FAMILY_GLM_BIGMODEL = 'glm-bigmodel';
@@ -20,8 +21,9 @@ export const QUOTA_FAMILY_DEEPSEEK = 'deepseek';
 export const QUOTA_FAMILY_CODEX_SUB = 'codex-sub';
 export const QUOTA_FAMILY_OPENCODE_ZEN = 'opencode-zen';
 export const QUOTA_FAMILY_OPENROUTER = 'openrouter';
+export const QUOTA_FAMILY_GOOGLE_AI_ULTRA = 'google-ai-ultra';
 
-/** 支持额度查询的三家家族（「其他提供商」聚合卡排除判定用） */
+/** 支持额度查询的家族（「其他提供商」聚合卡排除判定用） */
 export const SUPPORTED_QUOTA_FAMILIES = new Set([
   QUOTA_FAMILY_GLM_BIGMODEL,
   QUOTA_FAMILY_GLM_ZAI,
@@ -29,6 +31,7 @@ export const SUPPORTED_QUOTA_FAMILIES = new Set([
   QUOTA_FAMILY_CODEX_SUB,
   QUOTA_FAMILY_OPENCODE_ZEN,
   QUOTA_FAMILY_OPENROUTER,
+  QUOTA_FAMILY_GOOGLE_AI_ULTRA,
 ]);
 
 /** 额度页卡片头家族显示名（设计 §6 线框） */
@@ -46,15 +49,18 @@ export function familyDisplayName(family: string): string {
       return 'OpenCode Zen';
     case QUOTA_FAMILY_OPENROUTER:
       return 'OpenRouter';
+    case QUOTA_FAMILY_GOOGLE_AI_ULTRA:
+      return 'Google AI Ultra';
     default:
       return '额度';
   }
 }
 
-/** GLM 双通道副标（bigmodel / z.ai，区分同族两卡） */
+/** 家族副标（区分 GLM 双通道及订阅渠道） */
 export function familySubLabel(family: string): string {
   if (family === QUOTA_FAMILY_GLM_BIGMODEL) return 'bigmodel';
   if (family === QUOTA_FAMILY_GLM_ZAI) return 'z.ai';
+  if (family === QUOTA_FAMILY_GOOGLE_AI_ULTRA) return 'Pi 订阅';
   return '';
 }
 
@@ -65,17 +71,48 @@ export function familyShortName(family: string): string {
   if (family === QUOTA_FAMILY_CODEX_SUB) return 'Codex';
   if (family === QUOTA_FAMILY_OPENCODE_ZEN) return 'Zen';
   if (family === QUOTA_FAMILY_OPENROUTER) return 'OpenRouter';
+  if (family === QUOTA_FAMILY_GOOGLE_AI_ULTRA) return 'AI Ultra';
   return family || '—';
 }
 
-/** 来源文案 map：glm-api→API、deepseek-api→API、codex-session-file→最近会话 */
+/** 来源文案 map */
 const SOURCE_LABELS: Record<string, string> = {
   'glm-api': 'API',
   'deepseek-api': 'API',
   'codex-session-file': '最近会话',
   'opencode-zen-api': 'API',
   'openrouter-api': 'API',
+  'pi-session-file': 'Pi 本地会话',
 };
+
+const PI_LOGIN_SEGMENT = 'pi-login';
+const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * 严格解析两段式 Pi 登录来源 id：pi-login/<base64url(provider)>。
+ * 校验规则与 piLaunchSelection.ts 的 isPiLoginProviderId 及后端
+ * ParsePiLoginProviderID 严格一致，避免裸 "pi-login" 或公共 "pi-login/Daily" 被误判。
+ */
+function parsePiLoginProviderId(id: string): string | null {
+  const parts = id.split('/');
+  if (parts.length !== 2 || parts[0] !== PI_LOGIN_SEGMENT) return null;
+  const seg = parts[1];
+  if (!seg || !BASE64URL_RE.test(seg) || seg.length % 4 === 1) return null;
+  const std = seg.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = std + '='.repeat((4 - (std.length % 4)) % 4);
+  try {
+    const binary = atob(padded);
+    if (!binary) return null;
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const decoded = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    return decoded || null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * 会话 → 额度查询的 provider 名解析（v1.3.80 修复：pi 会话额度获取失败）。
@@ -85,6 +122,9 @@ const SOURCE_LABELS: Record<string, string> = {
  * 真实 CodeBox provider 名落在 Preset 字段；claudecode/opencode 会话
  * Provider 字段即 provider 名。用错字段拿 "pi" 去探测会命中后端
  * 「provider 不存在」 error（不落盘不留日志），条上常显「额度获取失败」。
+ *
+ * Pi 登录会话（pi-login/<base64url(provider)>）：若解码为 google-ai-ultra
+ * 则归一为固定键 'google-ai-ultra'；其余原样返回交由后端判别。
  *
  * codex 会话未选 provider（preset 空）时回落 "codex" 固定键——
  * 订阅额度与具体 provider 无关，语义正交。
@@ -96,7 +136,12 @@ export function sessionQuotaProvider(s: {
 }): string {
   const appType = (s.appType ?? '').toLowerCase();
   if (appType === 'pi' || appType === 'agy') {
-    return (s.preset ?? '').trim();
+    const preset = (s.preset ?? '').trim();
+    const loginProvider = parsePiLoginProviderId(preset);
+    if (loginProvider === QUOTA_FAMILY_GOOGLE_AI_ULTRA) {
+      return QUOTA_FAMILY_GOOGLE_AI_ULTRA;
+    }
+    return preset;
   }
   if (appType === 'codex') {
     const name = (s.preset ?? '').trim();
@@ -282,14 +327,49 @@ export function formatBalanceDetail(balance: QuotaBalance | null | undefined): s
   return `已用 ${used}`;
 }
 
+// === 周期 Token 用量排版 / Token usage formatting（Google AI Ultra 等无官方分母订阅）===
+
+/** 紧凑格式化 token 数：负数/NaN 归 '0'；<1K 整数；<1M K；<1B M；更大 B */
+export function formatCompactTokens(tokens: number): string {
+  if (!Number.isFinite(tokens) || tokens <= 0) return '0';
+  if (tokens < 1_000) return String(Math.round(tokens));
+  if (tokens < 1_000_000) {
+    return `${(tokens / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+  }
+  if (tokens < 1_000_000_000) {
+    return `${(tokens / 1_000_000).toFixed(2).replace(/\.?0+$/, '')}M`;
+  }
+  return `${(tokens / 1_000_000_000).toFixed(2).replace(/\.?0+$/, '')}B`;
+}
+
+/** 周期 Token 用量主数字（控制在 15 字符内，确保 30px/24px 大字号在 320px/340px 容器不溢出） */
+export function formatTokenUsageHeadline(usage: QuotaTokenUsage | null | undefined): string {
+  return `${formatCompactTokens(usage?.total_tokens ?? 0)} tokens`;
+}
+
+/** 周期 Token 用量明细行（调用轮次 + 缓存读） */
+export function formatTokenUsageDetail(usage: QuotaTokenUsage | null | undefined): string {
+  const period = usage?.period_label || '本月';
+  if (!usage || (!(usage.requests > 0) && !(usage.total_tokens > 0))) {
+    return `${period}尚无调用记录`;
+  }
+  const cacheRead = usage.cache_read_tokens ?? 0;
+  if (cacheRead > 0) {
+    return `${period}已用 · ${usage.requests} 次调用 · 缓存读 ${formatCompactTokens(cacheRead)}`;
+  }
+  return `${period}已用 · ${usage.requests} 次调用`;
+}
+
 // === 灰卡文案矩阵 / Gray-state matrix（设计 §6 状态矩阵）===
 
 export function grayCardText(entry: ProviderQuotaEntry | null | undefined): string {
   if (!entry) return '暂无额度数据';
   switch (entry.status) {
     case 'no_plan':
+      if (entry.family === QUOTA_FAMILY_GOOGLE_AI_ULTRA && entry.message) return entry.message;
       return '该 Key 未开通对应套餐';
     case 'no_key':
+      if (entry.family === QUOTA_FAMILY_GOOGLE_AI_ULTRA && entry.message) return entry.message;
       return '未配置 API Key';
     case 'unsupported':
       return '该服务暂不支持额度查询';
@@ -369,6 +449,15 @@ export function quotaStripSummary(entry: ProviderQuotaEntry | null | undefined):
         tone: 'data',
         disabled: false,
         title: '',
+      };
+    }
+    if (entry.token_usage) {
+      const period = entry.token_usage.period_label || '本月';
+      return {
+        text: `${familyShortName(entry.family)} · ${period}已用 ${formatCompactTokens(entry.token_usage.total_tokens)} tokens`,
+        tone: 'data',
+        disabled: false,
+        title: entry.message || '',
       };
     }
     return { text: familyShortName(entry.family), tone: 'data', disabled: false, title: '' };

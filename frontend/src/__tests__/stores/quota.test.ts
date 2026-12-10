@@ -162,10 +162,19 @@ describe('stores/quota（额度缓存 + 单飞 + ensure 冷却 + quotaFor 映射
       expect(placeholder?.provider).toBe('some-openai')
     })
 
-    it('无条目且名为 codex → null（待探测，非「不可查」）', () => {
+    it('无条目且名为 codex / google-ai-ultra → null（待探测，非「不可查」）', () => {
       const store = useQuotaStore()
       expect(store.quotaFor('codex')).toBeNull()
+      expect(store.quotaFor('google-ai-ultra')).toBeNull()
       expect(store.quotaFor('')).toBeNull()
+    })
+
+    it('后端返回归一 provider 键（如 pi-login/<b64> → google-ai-ultra）时按 entry.provider 写入缓存', async () => {
+      const store = useQuotaStore()
+      probeOne.mockResolvedValueOnce(entry('google-ai-ultra', { family: 'google-ai-ultra' }))
+      await store.probe('pi-login/Z29vZ2xlLWFpLXVsdHJh')
+      expect(store.entries['google-ai-ultra']?.provider).toBe('google-ai-ultra')
+      expect(store.entries['pi-login/Z29vZ2xlLWFpLXVsdHJh']).toBeUndefined()
     })
   })
 })

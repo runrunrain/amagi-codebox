@@ -221,6 +221,9 @@ type App struct {
 	// quotaCodexSessionsRoot codex 订阅会话根目录覆盖（空 = 运行时用
 	// os.UserHomeDir 解析 ~/.codex/sessions）；单测注入隔离真实家目录用。
 	quotaCodexSessionsRoot string
+	// quotaPiAgentRoot Pi 订阅探测 agent 根目录覆盖（空 = 运行时用
+	// piconfig.StandardAgentDir 解析 canonical ~/.pi/agent）；单测注入隔离真实家目录用。
+	quotaPiAgentRoot string
 
 	// RemoteClient 域（桌面端互联蓝图 §7）：作为 v1 契约客户端连接另一台
 	// amagi-codebox 宿主。登记簿在 NewApp 构造时从 configDir/remote-hosts.json

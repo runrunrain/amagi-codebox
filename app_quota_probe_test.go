@@ -9,6 +9,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -184,5 +186,101 @@ func TestProbeQuotaByFamily_Dispatch(t *testing.T) {
 	}
 	if e := probeQuotaByFamily(ctx, srv.Client(), "ghost-family", srv.URL, "sk", "p"); e.Status != config.QuotaStatusUnsupported {
 		t.Errorf("unknown family = %q, want unsupported", e.Status)
+	}
+}
+
+// Google AI Ultra：直传 "google-ai-ultra" 与传入 "pi-login/<b64(google-ai-ultra)>"
+// 归一到同一缓存键 "google-ai-ultra"；其余 Pi 登录来源返回 unsupported（非 error）
+// 且不污染缓存；字面普通 provider "pi-login" 不被误判。
+func TestProbeProviderQuota_GoogleAIUltraAndPiLoginNormalization(t *testing.T) {
+	app := newTestApp(t)
+	piRoot := app.quotaPiAgentRoot
+	if err := os.WriteFile(filepath.Join(piRoot, "auth.json"),
+		[]byte(`{"google-ai-ultra":{"type":"oauth","access":"tok","refresh":"ref"}}`), 0o600); err != nil {
+		t.Fatalf("write auth.json: %v", err)
+	}
+
+	// 1. 传入 pi-login/<b64(google-ai-ultra)> → 归一到 google-ai-ultra 缓存键
+	piLoginUltraID := config.PiLoginProviderID(config.GoogleAIUltraQuotaProviderName)
+	e1 := app.ProbeProviderQuota(piLoginUltraID)
+	if e1.Status != config.QuotaStatusOK || e1.Provider != config.GoogleAIUltraQuotaProviderName || e1.Family != config.QuotaFamilyGoogleAIUltra {
+		t.Fatalf("pi-login ultra entry = %+v, want ok/google-ai-ultra", e1)
+	}
+	cache := app.GetProviderQuotas()
+	if _, ok := cache[config.GoogleAIUltraQuotaProviderName]; !ok {
+		t.Fatalf("cache must store under %q, got keys %v", config.GoogleAIUltraQuotaProviderName, cache)
+	}
+	if _, leaked := cache[piLoginUltraID]; leaked {
+		t.Fatalf("cache must not store raw pi-login id %q", piLoginUltraID)
+	}
+
+	// 2. 直传 "google-ai-ultra" 同样命中同一键
+	e2 := app.ProbeProviderQuota(config.GoogleAIUltraQuotaProviderName)
+	if e2.Status != config.QuotaStatusOK || e2.Provider != config.GoogleAIUltraQuotaProviderName {
+		t.Fatalf("direct ultra entry = %+v, want ok/google-ai-ultra", e2)
+	}
+
+	// 3. 其他未支持额度的 Pi 登录来源 → unsupported（非 error）且不污染缓存
+	kimiLoginID := config.PiLoginProviderID("kimi-coding")
+	eKimi := app.ProbeProviderQuota(kimiLoginID)
+	if eKimi.Status != config.QuotaStatusUnsupported {
+		t.Fatalf("kimi pi-login status = %q, want unsupported", eKimi.Status)
+	}
+	if _, cached := app.GetProviderQuotas()[kimiLoginID]; cached {
+		t.Error("unsupported pi-login probe must not pollute quota cache")
+	}
+
+	// 4. R1 字面普通 provider "pi-login" 不被当作 Pi 登录来源误判
+	if err := app.Config.SaveProvider("pi-login", config.Provider{
+		OpenAI: &config.OpenAIFormat{Enabled: true, BaseURL: "https://example.internal/v1"},
+	}); err != nil {
+		t.Fatalf("SaveProvider pi-login: %v", err)
+	}
+	eLiteral := app.ProbeProviderQuota("pi-login")
+	if eLiteral.Status != config.QuotaStatusUnsupported || eLiteral.Message == "该 Pi 登录订阅暂不支持额度查询" {
+		t.Fatalf("literal provider 'pi-login' must go through normal provider path, got %+v", eLiteral)
+	}
+	if _, cached := app.GetProviderQuotas()["pi-login"]; !cached {
+		t.Error("normal provider 'pi-login' unsupported result must be cached as usual")
+	}
+}
+
+// ProbeAllProviderQuotas：未登录且无预设时不包含 google-ai-ultra；登录后自动包含；
+// 存在 google-ai-ultra 登录预设时也自动包含（便于展示未登录提示）。
+func TestProbeAllProviderQuotas_GoogleAIUltraInclusion(t *testing.T) {
+	app := newTestApp(t)
+	app.quotaCodexSessionsRoot = t.TempDir()
+
+	// 未登录且无预设 → 不应包含 google-ai-ultra
+	allEmpty := app.ProbeAllProviderQuotas()
+	if _, ok := allEmpty[config.GoogleAIUltraQuotaProviderName]; ok {
+		t.Fatalf("unconfigured/logged-out app must not probe google-ai-ultra, got %+v", allEmpty[config.GoogleAIUltraQuotaProviderName])
+	}
+
+	// 登录后 → 自动包含 google-ai-ultra
+	authPath := filepath.Join(app.quotaPiAgentRoot, "auth.json")
+	if err := os.WriteFile(authPath, []byte(`{"google-ai-ultra":{"type":"oauth","access":"tok","refresh":"ref"}}`), 0o600); err != nil {
+		t.Fatalf("write auth.json: %v", err)
+	}
+	allLoggedIn := app.ProbeAllProviderQuotas()
+	entry, ok := allLoggedIn[config.GoogleAIUltraQuotaProviderName]
+	if !ok || entry.Status != config.QuotaStatusOK || entry.Family != config.QuotaFamilyGoogleAIUltra {
+		t.Fatalf("logged-in ProbeAll google-ai-ultra = %+v (ok=%v), want ok", entry, ok)
+	}
+
+	// 新建未登录但已配登录预设的 app → 自动包含（返回 no_key）
+	appWithPreset := newTestApp(t)
+	appWithPreset.quotaCodexSessionsRoot = t.TempDir()
+	if err := appWithPreset.Config.SavePiLoginPreset(config.PiLoginPreset{
+		Name:     "Ultra",
+		Provider: config.GoogleAIUltraQuotaProviderName,
+		Model:    "gemini-4-hydrogen",
+	}); err != nil {
+		t.Fatalf("SavePiLoginPreset: %v", err)
+	}
+	allPreset := appWithPreset.ProbeAllProviderQuotas()
+	presetEntry, ok := allPreset[config.GoogleAIUltraQuotaProviderName]
+	if !ok || presetEntry.Status != config.QuotaStatusNoKey {
+		t.Fatalf("preset-only ProbeAll google-ai-ultra = %+v (ok=%v), want no_key", presetEntry, ok)
 	}
 }
