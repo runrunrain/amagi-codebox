@@ -74,6 +74,43 @@ func TestUpdateProvider_NoRenameFallsBackToSaveProviderFromJSON(t *testing.T) {
 }
 
 // ============================================================================
+// 桌面保存路径 -- wire_api 持久化
+// ============================================================================
+
+// TestProviderSaveFromDesktopKeepsWireAPIAcrossSaves 回归：桌面端的添加/编辑
+// （SaveProviderFromJSON / UpdateProvider）与 CLI 一样经 SaveProvider 写盘。旧实现的
+// scrubProviderAPIKeys 逐字段重建 OpenAIFormat 时漏拷 WireAPI，保存任意一个提供商
+// 都会把全部提供商的 wire_api 清空——表单里选的「Chat Completions」在点下保存的
+// 那一刻即丢失，Codex 对不支持 Responses 的端点（如 Gemini OpenAI 兼容层）随即 404。
+func TestProviderSaveFromDesktopKeepsWireAPIAcrossSaves(t *testing.T) {
+	app, _ := newTestAppWithConfigDir(t)
+
+	chatJSON, err := json.Marshal(config.ExportProvider{
+		OpenAI:  &config.OpenAIFormat{Enabled: true, BaseURL: "https://generativelanguage.example/v1beta/openai", WireAPI: config.WireAPIChat},
+		Presets: map[string]config.Preset{},
+	})
+	if err != nil {
+		t.Fatalf("marshal ExportProvider: %v", err)
+	}
+	if err := app.SaveProviderFromJSON("chat-only", string(chatJSON)); err != nil {
+		t.Fatalf("SaveProviderFromJSON(chat-only): %v", err)
+	}
+
+	// 之后在桌面端保存另一个提供商（未改名分支）。
+	if err := app.UpdateProvider("other", "other", buildExportProviderJSON(t, "glm-5", "https://new.base", "new-secret")); err != nil {
+		t.Fatalf("UpdateProvider(other): %v", err)
+	}
+
+	p, err := app.Config.GetProvider("chat-only")
+	if err != nil {
+		t.Fatalf("GetProvider(chat-only): %v", err)
+	}
+	if p.OpenAI == nil || p.OpenAI.WireAPI != config.WireAPIChat {
+		t.Fatalf("保存其他提供商后 chat-only 的 wire_api = %+v, want %q", p.OpenAI, config.WireAPIChat)
+	}
+}
+
+// ============================================================================
 // App.UpdateProvider -- 改名分支 secrets 迁移三分支
 // ============================================================================
 

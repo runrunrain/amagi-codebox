@@ -1934,6 +1934,7 @@ func TestSave_ScrubsAllProviders(t *testing.T) {
 // behavior of scrubProviderAPIKeys: only APIKey is cleared, everything
 // else is preserved.
 func TestScrubProviderAPIKeys_PreservesOtherFields(t *testing.T) {
+	authHeader := true
 	p := Provider{
 		DefaultModel: "model-x",
 		Anthropic: &AnthropicFormat{
@@ -1941,6 +1942,9 @@ func TestScrubProviderAPIKeys_PreservesOtherFields(t *testing.T) {
 			APIKey:  "should-be-gone",
 			BaseURL: "https://keep-this.com",
 			AuthKey: "KEEP_THIS_AUTH",
+
+			Headers:    map[string]string{"X-Trace": "keep-trace"},
+			AuthHeader: &authHeader,
 		},
 		OpenAI: &OpenAIFormat{
 			Enabled:      true,
@@ -1948,6 +1952,7 @@ func TestScrubProviderAPIKeys_PreservesOtherFields(t *testing.T) {
 			BaseURL:      "https://keep-this-openai.com",
 			Organization: "keep-org",
 			AuthKey:      "KEEP_OPENAI_AUTH",
+			WireAPI:      WireAPIChat,
 		},
 	}
 
@@ -1983,8 +1988,28 @@ func TestScrubProviderAPIKeys_PreservesOtherFields(t *testing.T) {
 	if scrubbed.OpenAI.AuthKey != "KEEP_OPENAI_AUTH" {
 		t.Fatalf("OpenAI.AuthKey = %q, want %q", scrubbed.OpenAI.AuthKey, "KEEP_OPENAI_AUTH")
 	}
+	if scrubbed.OpenAI.WireAPI != WireAPIChat {
+		t.Fatalf("OpenAI.WireAPI = %q, want %q", scrubbed.OpenAI.WireAPI, WireAPIChat)
+	}
 	if scrubbed.DefaultModel != "model-x" {
 		t.Fatalf("DefaultModel = %q, want %q", scrubbed.DefaultModel, "model-x")
+	}
+
+	// 契约兜底：除 APIKey 外逐字段一致。wire_api 曾因 scrub 逐字段重建漏拷而被
+	// 每次保存清空；今后格式结构再新增字段时，这里直接失败而不是静默丢数据。
+	wantAnthropic := *p.Anthropic
+	wantAnthropic.APIKey = ""
+	if !reflect.DeepEqual(*scrubbed.Anthropic, wantAnthropic) {
+		t.Fatalf("Anthropic 除 APIKey 外应逐字段一致：\n got %+v\nwant %+v", *scrubbed.Anthropic, wantAnthropic)
+	}
+	wantOpenAI := *p.OpenAI
+	wantOpenAI.APIKey = ""
+	if !reflect.DeepEqual(*scrubbed.OpenAI, wantOpenAI) {
+		t.Fatalf("OpenAI 除 APIKey 外应逐字段一致：\n got %+v\nwant %+v", *scrubbed.OpenAI, wantOpenAI)
+	}
+	// 清理作用于副本，入参的指针字段所指向对象不被修改。
+	if p.Anthropic.APIKey == "" || p.OpenAI.APIKey == "" {
+		t.Fatal("scrub 不得修改入参")
 	}
 }
 
@@ -2006,6 +2031,58 @@ func TestScrubProviderAPIKeys_NilFormats(t *testing.T) {
 	if scrubbed.DefaultModel != "plain" {
 		t.Fatalf("DefaultModel = %q, want %q", scrubbed.DefaultModel, "plain")
 	}
+}
+
+// TestSaveProvider_KeepsWireAPIAcrossLaterSaves 回归：saveLockedConfig 在每次写盘前
+// 对全部 provider 执行 scrubProviderAPIKeys。旧实现逐字段重建 OpenAIFormat 时漏拷
+// WireAPI，保存任意 provider 或预设都会把其他 provider 的 wire_api 从内存与磁盘
+// 一并清空——Codex 随即回落 responses 协议，对不支持 Responses 的端点（如 Gemini
+// OpenAI 兼容层）首个请求即 404。
+func TestSaveProvider_KeepsWireAPIAcrossLaterSaves(t *testing.T) {
+	dir := t.TempDir()
+	svc := NewConfigService(dir)
+	if err := svc.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if err := svc.SaveProvider("chat-only", Provider{
+		DefaultModel: "gemini-x",
+		OpenAI:       &OpenAIFormat{Enabled: true, BaseURL: "https://generativelanguage.example/v1beta/openai", WireAPI: WireAPIChat},
+	}); err != nil {
+		t.Fatalf("save chat-only: %v", err)
+	}
+	// 另存一个 provider 与一个终端预设：两条路径都会触发全量写盘。
+	if err := svc.SaveProvider("relay", Provider{
+		Anthropic: &AnthropicFormat{Enabled: true, BaseURL: "https://relay.example.com"},
+	}); err != nil {
+		t.Fatalf("save relay: %v", err)
+	}
+	if err := svc.SaveTerminalPreset("openai", "chat-only/gemini-x", TerminalPreset{
+		Name: "chat-only/gemini-x", Provider: "chat-only", Model: "gemini-x",
+	}); err != nil {
+		t.Fatalf("save preset: %v", err)
+	}
+
+	assertChat := func(label string, p Provider) {
+		t.Helper()
+		if p.OpenAI == nil || p.OpenAI.WireAPI != WireAPIChat {
+			t.Fatalf("%s: chat-only wire_api = %+v, want %q", label, p.OpenAI, WireAPIChat)
+		}
+	}
+	inMemory, err := svc.GetProvider("chat-only")
+	if err != nil {
+		t.Fatalf("GetProvider: %v", err)
+	}
+	assertChat("保存其他对象后的内存状态", *inMemory)
+
+	reopened := NewConfigService(dir)
+	if err := reopened.Load(); err != nil {
+		t.Fatalf("reopen Load: %v", err)
+	}
+	onDisk, err := reopened.GetProvider("chat-only")
+	if err != nil {
+		t.Fatalf("reopen GetProvider: %v", err)
+	}
+	assertChat("重新加载后的磁盘状态", *onDisk)
 }
 
 // ============================================================================

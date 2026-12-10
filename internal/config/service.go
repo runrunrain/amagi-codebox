@@ -20,30 +20,21 @@ import (
 // 这是持久化层硬性保障：无论调用路径如何，只要 Provider 即将被写盘，
 // Anthropic.APIKey 和 OpenAI.APIKey 都会被清空。
 // 返回清理后的 Provider（值类型，不影响原始数据的指针字段所指向的对象）。
+//
+// 只清 APIKey，其余字段整体保留：Headers/AuthHeader 是 pi models.json 透传配置
+// （丢失会让自定义头静默失效），WireAPI 决定 Codex/pi 走哪种接口协议。实现必须是
+// 「拷贝后清空」而非逐字段重建——重建会在格式结构新增字段时静默丢数据，wire_api
+// 曾因此被每一次保存清空。
 func scrubProviderAPIKeys(p Provider) Provider {
 	if p.Anthropic != nil {
-		p.Anthropic = &AnthropicFormat{
-			Enabled: p.Anthropic.Enabled,
-			BaseURL: p.Anthropic.BaseURL,
-			AuthKey: p.Anthropic.AuthKey,
-			// APIKey 刻意不复制
-			// Headers/AuthHeader 必须保留：二者是 pi models.json 透传配置，
-			// 丢失会导致正常 SaveProvider 后自定义头静默失效（审核 Major-2）。
-			Headers:    p.Anthropic.Headers,
-			AuthHeader: p.Anthropic.AuthHeader,
-		}
+		anthropic := *p.Anthropic
+		anthropic.APIKey = ""
+		p.Anthropic = &anthropic
 	}
 	if p.OpenAI != nil {
-		p.OpenAI = &OpenAIFormat{
-			Enabled:      p.OpenAI.Enabled,
-			BaseURL:      p.OpenAI.BaseURL,
-			Organization: p.OpenAI.Organization,
-			AuthKey:      p.OpenAI.AuthKey,
-			// APIKey 刻意不复制
-			// Headers/AuthHeader 必须保留，原因同上。
-			Headers:    p.OpenAI.Headers,
-			AuthHeader: p.OpenAI.AuthHeader,
-		}
+		openai := *p.OpenAI
+		openai.APIKey = ""
+		p.OpenAI = &openai
 	}
 	return p
 }

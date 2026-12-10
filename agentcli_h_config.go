@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -15,9 +13,6 @@ import (
 	"amagi-codebox/internal/config"
 	"amagi-codebox/internal/envvars"
 	"amagi-codebox/internal/settings"
-
-	"github.com/tidwall/gjson"
-	"github.com/tidwall/sjson"
 )
 
 // 本文件实现 config 域 Handler（provider / preset / key / settings / envvars / workdir）。
@@ -614,15 +609,8 @@ func (h *agentCLIHost) handleProviderSave(ctx context.Context, args spec.Args) (
 	if merr != nil {
 		return nil, merr
 	}
-	// 保存链路上游缺陷保全值：internal/config scrubProviderAPIKeys 在任何
-	// SaveProvider 时都会清空 wire_api（已上报 Leader，上游修复后本调用点与
-	// restoreProviderWireAPI 可整体移除）。
-	wireWant := merged.OpenAI.EffectiveWireAPI()
 	if err := a.Config.SaveProvider(name, merged); err != nil {
 		return nil, agentCLIServiceErr(err)
-	}
-	if werr := h.restoreProviderWireAPI(name, wireWant); werr != nil {
-		return nil, werr
 	}
 	if err := a.syncProvidersToHarnesses(); err != nil {
 		return nil, spec.Errorf(spec.ErrInternal, "提供商配置已保存，但同步 OpenCode/Pi 配置失败: %s", err.Error())
@@ -633,62 +621,6 @@ func (h *agentCLIHost) handleProviderSave(ctx context.Context, args spec.Args) (
 		return nil, err
 	}
 	return map[string]any{"saved": true, "provider": saved}, nil
-}
-
-// restoreProviderWireAPI 规避 internal/config scrubProviderAPIKeys 丢 WireAPI
-// 的上游缺陷（该缺陷比 CLI 路径更宽：任何 saveLocked 都会把内存与磁盘上全部
-// provider 的 wire_api 清空；已上报，上游修复后本函数与调用点可整体移除）：
-// 保存后若 wire_api 被清而期望值非空，用 sjson 把 models.json 内该 provider
-// 的 wire_api 精确写回（tmp+rename 原子写、0600）并重载配置。
-func (h *agentCLIHost) restoreProviderWireAPI(name, want string) error {
-	if want == "" {
-		return nil
-	}
-	a := h.app
-	p, err := a.Config.GetProvider(name)
-	if err != nil {
-		return agentCLIServiceErr(err)
-	}
-	if p.OpenAI != nil && p.OpenAI.WireAPI == want {
-		return nil // 未被丢弃（上游已修复时短路）
-	}
-	path := filepath.Join(agentCLIHomeDir(a), "models.json")
-	raw, rerr := os.ReadFile(path)
-	if rerr != nil {
-		return spec.Errorf(spec.ErrInternal, "wire_api 保全：读取 models.json 失败: %v", rerr)
-	}
-	field := "models." + agentCLIGJSONPathKey(name) + ".openai.wire_api"
-	if gjson.GetBytes(raw, field).String() == want {
-		// 内存被清但磁盘未丢（别的写入路径已回写）：只补内存状态。
-		if lerr := a.Config.Load(); lerr != nil {
-			return spec.Errorf(spec.ErrInternal, "wire_api 已在 models.json，但重载配置失败: %v", lerr)
-		}
-		return nil
-	}
-	out, serr := sjson.SetBytes(raw, field, want)
-	if serr != nil {
-		return spec.Errorf(spec.ErrInternal, "wire_api 保全：改写 models.json 失败: %v", serr)
-	}
-	tmp := path + ".agentcli-tmp"
-	if werr := os.WriteFile(tmp, out, 0o600); werr != nil {
-		return spec.Errorf(spec.ErrInternal, "wire_api 保全：写临时文件失败: %v", werr)
-	}
-	_ = os.Chmod(tmp, 0o600)
-	if rerr := os.Rename(tmp, path); rerr != nil {
-		_ = os.Remove(tmp)
-		return spec.Errorf(spec.ErrInternal, "wire_api 保全：替换 models.json 失败: %v", rerr)
-	}
-	_ = os.Chmod(path, 0o600)
-	if lerr := a.Config.Load(); lerr != nil {
-		return spec.Errorf(spec.ErrInternal, "wire_api 已写回 models.json，但重载配置失败: %v", lerr)
-	}
-	return nil
-}
-
-// agentCLIGJSONPathKey 转义 key 中的路径元字符（. 与 \），保证含点号/反斜
-// 线的 provider 名也能在 gjson/sjson 路径中精确寻址。
-func agentCLIGJSONPathKey(key string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(key, `\`, `\\`), `.`, `\.`)
 }
 
 func (h *agentCLIHost) handleProviderKeySet(ctx context.Context, args spec.Args) (any, error) {

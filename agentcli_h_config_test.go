@@ -15,8 +15,7 @@ import (
 )
 
 // seedAgentCLIModelsJSON 用原始 models.json 落盘并重载配置。用于构造正常保存
-// 链路无法表达的存量字段（wire_api / url_history / preset opencode_config ——
-// internal/config scrubProviderAPIKeys 在任何保存时都会清 wire_api）。
+// 链路无法表达的存量字段（url_history / preset opencode_config 等 DTO 未暴露项）。
 func seedAgentCLIModelsJSON(t *testing.T, app *App, body string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(app.configDir, "models.json"), []byte(body), 0o600); err != nil {
@@ -45,8 +44,10 @@ func TestAgentCLIProviderSaveGetListRoundTrip(t *testing.T) {
 	if view.OpenAI == nil || view.OpenAI.BaseURL != "https://api.acme.test/v1" || view.OpenAI.Organization != "acme" {
 		t.Errorf("openai 子块不符: %+v", view.OpenAI)
 	}
-	// 注：wireApi 在保存链路被 internal/config scrubProviderAPIKeys 丢弃
-	//（存量上游问题，已上报 Leader；此处不锚定 round-trip）。
+	// wireApi 随保存落盘并回读（scrubProviderAPIKeys 只清 APIKey，不丢 wire_api）。
+	if view.OpenAI.WireAPI != config.WireAPIChat {
+		t.Errorf("openai.wireApi = %q, want %q", view.OpenAI.WireAPI, config.WireAPIChat)
+	}
 	if len(view.Presets) != 1 || view.Presets[0].Model != "m-daily" {
 		t.Errorf("presets 不符: %+v", view.Presets)
 	}
@@ -55,7 +56,7 @@ func TestAgentCLIProviderSaveGetListRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("provider get: %v", err)
 	}
-	if got.(*agentCLIProviderView).OpenAI.Organization != "acme" {
+	if got.(*agentCLIProviderView).OpenAI.Organization != "acme" || got.(*agentCLIProviderView).OpenAI.WireAPI != config.WireAPIChat {
 		t.Errorf("get 视图不符: %+v", got)
 	}
 
@@ -691,7 +692,7 @@ func TestAgentCLIProviderSaveMergeRoundTrip(t *testing.T) {
 		t.Errorf("defaultModel 丢失：%q", after.DefaultModel)
 	}
 	if after.OpenAI == nil || after.OpenAI.WireAPI != "responses" {
-		t.Errorf("wire_api 在往返后丢失（scrubProviderAPIKeys 上游缺陷未被规避）：%+v", after.OpenAI)
+		t.Errorf("wire_api 在往返后丢失：%+v", after.OpenAI)
 	}
 	if after.OpenAI == nil || after.OpenAI.Headers["Authorization"] != authPlain {
 		t.Errorf("掩码占位应保留真实 header，实际 %q", after.OpenAI.Headers["Authorization"])
