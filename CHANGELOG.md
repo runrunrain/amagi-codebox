@@ -4,6 +4,12 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，版本章节沿用仓库现有 Git 标签。
 
+## [1.3.164] - 2026-12-11
+
+### Fixed
+
+- WSL 会话的「提交/推送」面板支持发行版内 Linux 路径工作目录（`/mnt/<盘符>/…`、`/home/…`、`~/…`）：此前宿主 git.exe 无法消费该形态而一律前置拦截（「读取仓库状态失败」），现按该会话实际所在的 WSL 发行版（PTY 启动瞬间捕获的目标，不猜默认发行版）在发行版内执行 git（`wsl.exe --exec git -C`，参数逐个透传、无 shell、无 `--cd`，提交信息经 stdin 透传），git 身份/凭据/远端配置沿用发行版内配置；Windows 盘符路径与原生会话行为不变。发行版内未安装 git、发行版未注册、会话已释放、超时等失败给出可操作提示，且 git 未能在目标里跑起来的失败不再被伪装成「不是 Git 仓库」。
+
 ## [1.3.163] - 2026-12-10
 
 ### Added
