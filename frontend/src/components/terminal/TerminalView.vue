@@ -99,9 +99,11 @@
       />
     </div>
 
-    <!-- Git 提交/推送浮层（锚定工具栏按钮的下拉浮层，非阻断） -->
+    <!-- Git 提交/推送浮层（锚定工具栏按钮的下拉浮层，非阻断）；
+         session-id 供后端按会话实际 PTY 目标在 WSL 发行版内执行 git -->
     <GitPanel
       :visible="gitPanelVisible"
+      :session-id="sessionId"
       :work-dir="session?.workDir || ''"
       :anchor="gitAnchorRef"
       @close="gitPanelVisible = false"

@@ -543,7 +543,10 @@ func NewApp(mobileAssets embed.FS) *App {
 			return ""
 		}
 		return key
-	}, app.aiProxyHTTPClient())
+	}, app.aiProxyHTTPClient(),
+		// Linux 形态 workDir（WSL 会话）的 git 在会话实际 distro 内执行；distro
+		// 取 PTY 启动瞬间捕获的不可变目标（与 claude Web 平面 / 目录选择器同源）。
+		gitassist.WithSessionWSLTarget(app.Pty.SessionWSLTarget))
 
 	// fd/ripgrep 搜索工具安装回调（install_wsl_search_tools 修复动作）：把
 	// wslsetup.InstallSearchTools 的结果适配成 envcheck.InstallResult 形状。

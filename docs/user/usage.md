@@ -96,6 +96,7 @@ WSL Pi 仍直接使用 Windows 的 agent 根读取配置、登录凭据与插件
 - **空态**：未选中任何会话时，显示"尚未选择会话 / 请从左侧选择一个运行中的会话，或点击『新建会话』开始"。
 - **挂载终端**：选中会话后，使用 `TerminalView` 组件（基于 xterm.js 6）挂载真实终端。组件以会话 ID 为 `key`，切换会话时强制重建，保证终端生命周期干净。
 - **工具栏**：含"提交/推送"按钮，打开 **GitAssist 面板**（`frontend/src/components/terminal/GitPanel.vue`，后端 `internal/gitassist`）——查看仓库状态与分支、切换分支、由 LLM 生成 commit message、执行 commit 与 push。生成提交信息所用的模型来自当前配置的终端预设；未配置可用模型时后端返回中文错误提示。
+  - WSL 会话同样可用：工作目录为 Windows 盘符路径（`D:\repo`）时用宿主 git；为发行版内路径（`/mnt/d/repo`、`~/repo`）时，面板按该会话实际所在的发行版在 WSL 内执行 git（身份、凭据、远端配置均来自发行版内的 git 配置），提交信息经 stdin 透传。发行版内未安装 git 时面板提示安装命令；会话已释放（无法确认发行版）时提示在 WSL 终端内操作。
 - **WebUI 面板**：以 webui 模式启动的会话通过 `WebPlaneHost` 组件内嵌展示对应 CLI 的 Web 界面（`internal/webui` 负责探测与接入）。
 
 终端后端由 `internal/pty` 提供（Windows ConPTY / macOS creack/pty）。会话输出通过 Wails 事件流式推送到前端。注意：原始 `pty.Service` **不直接绑定到前端**，所有终端读写经 `App` 门面方法门控（见 `bind_list.go` 注释），详见 [./terminal.md](./terminal.md)。

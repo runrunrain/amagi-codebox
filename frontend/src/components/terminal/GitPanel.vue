@@ -21,8 +21,10 @@
         <!-- 加载态 -->
         <div v-if="loading" class="panel-empty panel-empty--loading">正在读取仓库状态…</div>
 
-        <!-- 读取失败空态：仓库信息拉不到（含 WSL/Linux 形态 workDir 前置拦截），
-             展示后端错误文案 + DrvFS 关联提示，不再误标为「不是 Git 仓库」 -->
+        <!-- 读取失败空态：仓库信息拉不到（含 WSL/Linux 形态 workDir 无法定谳会话发行版
+             的前置拦截、发行版不可用/内无 git），展示后端错误文案 + DrvFS 关联提示，
+             不再误标为「不是 Git 仓库」。WSL 会话的 Linux 形态目录本身已在发行版内
+             执行 git，不再落入此空态 -->
         <div v-else-if="!repo && actionError" class="panel-empty panel-empty--error">
           <span class="panel-error-text">{{ actionError }}</span>
           <p v-if="drvfsHint" class="panel-hint">{{ drvfsHint }}</p>
@@ -216,6 +218,8 @@ import { drvfsHintFor } from './drvfsHint'
 
 const props = defineProps<{
   visible: boolean
+  /** workDir 所属会话 ID：WSL 会话的 Linux 形态工作目录由后端据此在会话实际的发行版内执行 git */
+  sessionId: string
   workDir: string
   anchor: HTMLElement | null
 }>()
@@ -325,10 +329,10 @@ async function loadAll() {
   actionError.value = ''
   drvfsHint.value = ''
   try {
-    const info = await getRepoInfo(props.workDir)
+    const info = await getRepoInfo(props.sessionId, props.workDir)
     repo.value = info
     if (info.isGitRepo) {
-      branches.value = (await listBranches(props.workDir)) || []
+      branches.value = (await listBranches(props.sessionId, props.workDir)) || []
     } else {
       branches.value = []
     }
@@ -369,7 +373,7 @@ async function confirmSwitch() {
   switching.value = true
   actionError.value = ''
   try {
-    await switchBranch(props.workDir, branch)
+    await switchBranch(props.sessionId, props.workDir, branch)
     showSuccess(`已切换到分支 ${branch}`)
     pendingBranch.value = ''
     await loadAll()
@@ -385,7 +389,7 @@ async function generateMessage() {
   summarizing.value = true
   generateError.value = ''
   try {
-    const text = await summarizeDiff(props.workDir)
+    const text = await summarizeDiff(props.sessionId, props.workDir)
     message.value = (text || '').trim()
   } catch (err) {
     generateError.value = errText(err)
@@ -401,8 +405,8 @@ async function doCommit(kind: 'all' | 'staged') {
   flag.value = true
   actionError.value = ''
   try {
-    if (kind === 'all') await commitAll(props.workDir, msg)
-    else await commitStaged(props.workDir, msg)
+    if (kind === 'all') await commitAll(props.sessionId, props.workDir, msg)
+    else await commitStaged(props.sessionId, props.workDir, msg)
     showSuccess('提交成功')
     message.value = ''
     await loadAll()
@@ -427,7 +431,7 @@ async function doPush() {
   actionError.value = ''
   pushResult.value = ''
   try {
-    const summary = await push(props.workDir)
+    const summary = await push(props.sessionId, props.workDir)
     pushResult.value = summary || '推送成功'
     await loadAll()
   } catch (err) {

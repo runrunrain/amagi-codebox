@@ -349,6 +349,16 @@ func parseWSLConfigNetworkingMode(content string) string {
 	return ""
 }
 
+// DecodeWSLMessage decodes wsl.exe's OWN diagnostic output (the `<3>WSL … ERROR:
+// …` / `… WSL_E_DISTRO_NOT_FOUND` relay messages emitted without a console) into
+// displayable text: UTF-16 LE/BE with or without BOM, UTF-8 BOM, or plain UTF-8.
+// Only for wsl.exe-emitted diagnostics. Linux-side command stdout/stderr is
+// UTF-8 and may legitimately contain NUL bytes (e.g. `git --format=%00`); routing
+// it here would trip the NUL heuristic and garble it.
+func DecodeWSLMessage(b []byte) string {
+	return decodeWSLListOutput(b)
+}
+
 // decodeWSLListOutput decodes the `wsl.exe -l -q` output, which is UTF-16 with a
 // BOM on Windows. It handles UTF-16 LE/BE (with BOM), a UTF-8 BOM, and falls
 // back to a NUL-byte heuristic (UTF-16LE without BOM) before treating the bytes

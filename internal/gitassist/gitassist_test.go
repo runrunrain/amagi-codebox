@@ -69,7 +69,7 @@ func TestRepoInfo_NotGitDir(t *testing.T) {
 	svc := New(nil, nil, nil)
 	plain := t.TempDir() // 空目录，非 git 仓库
 
-	info, err := svc.RepoInfo(plain)
+	info, err := svc.RepoInfo("", plain)
 	if err != nil {
 		t.Fatalf("RepoInfo on non-git dir should not error, got: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestRepoInfo_GitRepoCounts(t *testing.T) {
 	writeFile(t, dir, "committed.txt", "v2\n")
 	writeFile(t, dir, "untracked.txt", "u\n")
 
-	info, err := svc.RepoInfo(dir)
+	info, err := svc.RepoInfo("", dir)
 	if err != nil {
 		t.Fatalf("RepoInfo: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestListBranches(t *testing.T) {
 	gitRun(t, dir, "commit", "-m", "init")
 	gitRun(t, dir, "branch", "feature-x")
 
-	branches, err := svc.ListBranches(dir)
+	branches, err := svc.ListBranches("", dir)
 	if err != nil {
 		t.Fatalf("ListBranches: %v", err)
 	}
@@ -155,12 +155,12 @@ func TestSwitchBranch_RejectsIllegalNames(t *testing.T) {
 	gitRun(t, dir, "add", "-A")
 	gitRun(t, dir, "commit", "-m", "init")
 	for _, bad := range []string{"- injected", "has space", "a~b", "a^b", "a:b", "a..b", "a@{b", "ends.lock", "ends/", ""} {
-		if err := svc.SwitchBranch(dir, bad); err == nil {
+		if err := svc.SwitchBranch("", dir, bad); err == nil {
 			t.Fatalf("SwitchBranch(%q) should be rejected", bad)
 		}
 	}
 	// 非法名在执行前被拒：分支列表应仍只有 main，且仍在 main 上。
-	branches, err := svc.ListBranches(dir)
+	branches, err := svc.ListBranches("", dir)
 	if err != nil {
 		t.Fatalf("ListBranches: %v", err)
 	}
@@ -177,10 +177,10 @@ func TestSwitchBranch_Switches(t *testing.T) {
 	gitRun(t, dir, "commit", "-m", "init")
 	gitRun(t, dir, "branch", "feature-x")
 
-	if err := svc.SwitchBranch(dir, "feature-x"); err != nil {
+	if err := svc.SwitchBranch("", dir, "feature-x"); err != nil {
 		t.Fatalf("SwitchBranch: %v", err)
 	}
-	info, err := svc.RepoInfo(dir)
+	info, err := svc.RepoInfo("", dir)
 	if err != nil {
 		t.Fatalf("RepoInfo: %v", err)
 	}
@@ -204,7 +204,7 @@ func TestCommitAll_MultiLineMessage(t *testing.T) {
 	writeFile(t, dir, "base.txt", "v2\n")
 	writeFile(t, dir, "new.txt", "n\n")
 	message := "feat(git): 新增提交总结\n\n- description: 补充 AI 提交信息生成\n- 版本同步: 1.5.162 -> 1.5.163"
-	if err := svc.CommitAll(dir, message); err != nil {
+	if err := svc.CommitAll("", dir, message); err != nil {
 		t.Fatalf("CommitAll: %v", err)
 	}
 
@@ -220,7 +220,7 @@ func TestCommitAll_MultiLineMessage(t *testing.T) {
 		}
 	}
 	// 工作区应干净（无 staged/unstaged/untracked）。
-	info, err := svc.RepoInfo(dir)
+	info, err := svc.RepoInfo("", dir)
 	if err != nil {
 		t.Fatalf("RepoInfo: %v", err)
 	}
@@ -232,7 +232,7 @@ func TestCommitAll_MultiLineMessage(t *testing.T) {
 func TestCommitAll_EmptyMessage(t *testing.T) {
 	svc := New(nil, nil, nil)
 	dir := newGitRepo(t)
-	if err := svc.CommitAll(dir, "   \n  "); err == nil {
+	if err := svc.CommitAll("", dir, "   \n  "); err == nil {
 		t.Fatal("CommitAll with blank message should error")
 	}
 }
@@ -249,14 +249,14 @@ func TestCommitStaged_OnlyStaged(t *testing.T) {
 	writeFile(t, dir, "f2.txt", "2\n")
 	gitRun(t, dir, "add", "f1.txt")
 
-	if err := svc.CommitStaged(dir, "chore: only staged"); err != nil {
+	if err := svc.CommitStaged("", dir, "chore: only staged"); err != nil {
 		t.Fatalf("CommitStaged: %v", err)
 	}
 	names := gitRun(t, dir, "show", "-1", "--name-only", "--pretty=format:")
 	if strings.TrimSpace(names) != "f1.txt" {
 		t.Fatalf("last commit files = %q, want only f1.txt", names)
 	}
-	info, err := svc.RepoInfo(dir)
+	info, err := svc.RepoInfo("", dir)
 	if err != nil {
 		t.Fatalf("RepoInfo: %v", err)
 	}
@@ -286,7 +286,7 @@ func TestSummarizeDiff_NoPresetSelected(t *testing.T) {
 	dir, cfgSvc, st := summarizeFixture(t)
 	svc := New(cfgSvc, st, nil)
 
-	_, err := svc.SummarizeDiff(dir)
+	_, err := svc.SummarizeDiff("", dir)
 	if err == nil || !strings.Contains(err.Error(), "请先在设置页选择提交总结模型") {
 		t.Fatalf("want no-preset error, got: %v", err)
 	}
@@ -305,7 +305,7 @@ func TestSummarizeDiff_PresetMissing(t *testing.T) {
 	}
 	svc := New(cfgSvc, st, nil)
 
-	_, err := svc.SummarizeDiff(dir)
+	_, err := svc.SummarizeDiff("", dir)
 	if err == nil || !strings.Contains(err.Error(), "不存在") {
 		t.Fatalf("want preset-missing error, got: %v", err)
 	}
@@ -329,7 +329,7 @@ func TestSummarizeDiff_AnthropicOnlyProvider(t *testing.T) {
 	}
 	svc := New(cfgSvc, st, nil)
 
-	_, err := svc.SummarizeDiff(dir)
+	_, err := svc.SummarizeDiff("", dir)
 	if err == nil || !strings.Contains(err.Error(), "当前仅支持 OpenAI 兼容") {
 		t.Fatalf("want anthropic-only error, got: %v", err)
 	}
@@ -386,7 +386,7 @@ func TestSummarizeDiff_HappyPath(t *testing.T) {
 		return "sk-test-key"
 	})
 
-	got, err := svc.SummarizeDiff(dir)
+	got, err := svc.SummarizeDiff("", dir)
 	if err != nil {
 		t.Fatalf("SummarizeDiff: %v", err)
 	}
@@ -457,7 +457,7 @@ func TestSummarizeDiff_HTTPErrorSurfacesMessage(t *testing.T) {
 	}
 	svc := New(cfgSvc, st, func(string) string { return "sk-bad" })
 
-	_, err := svc.SummarizeDiff(dir)
+	_, err := svc.SummarizeDiff("", dir)
 	if err == nil {
 		t.Fatal("want HTTP error")
 	}
@@ -484,7 +484,7 @@ func TestSummarizeDiff_MissingAPIKey(t *testing.T) {
 	}
 	svc := New(cfgSvc, st, func(string) string { return "" })
 
-	_, err := svc.SummarizeDiff(dir)
+	_, err := svc.SummarizeDiff("", dir)
 	if err == nil || !strings.Contains(err.Error(), "API Key") {
 		t.Fatalf("want missing-api-key error, got: %v", err)
 	}

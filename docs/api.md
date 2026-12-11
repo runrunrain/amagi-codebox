@@ -484,12 +484,19 @@ legacy 配置面（过渡方案）：
 
 `gitassist.Service`（`internal/gitassist/service.go`），支撑前端 AI 辅助 commit/push 面板。所有 git 操作带超时，失败时附带 stderr 便于直接展示。
 
-- `RepoInfo(workDir string) (RepoStatus, error)` — 仓库状态快照（isGitRepo/branch/upstream/ahead/behind/staged/unstaged/untracked/remoteUrl）；非 git 仓库返回 `IsGitRepo=false` 而非 error。
-- `ListBranches(workDir string) ([]BranchInfo, error)` / `SwitchBranch(workDir, branch string) error` — 分支列表/切换。
-- `SummarizeDiff(workDir string) (string, error)` — AI 生成提交信息：解析 Settings 的提交总结模型引用（`provider/preset`，当前仅支持 OpenAI 兼容 provider），取 diff 调用模型生成。
-- `CommitAll(workDir, message string) error` — `git add -A` 后提交（message 经 stdin 传入，不能为空）。
-- `CommitStaged(workDir, message string) error` — 仅提交已暂存变更。
-- `Push(workDir string) (string, error)` — 推送当前分支；无上游时自动 `git push --set-upstream origin <branch>`；返回 stderr 中的推送摘要（如 `main -> origin/main`）。
+所有方法的 `sessionID` 是 `workDir` 所属的终端会话 ID（前端传 `TerminalView` 的 `sessionId`；无会话上下文的调用方如 agent CLI 传空串）。执行目标按 `workDir` 形态定谳：
+
+- Windows 盘符 / UNC 形态 → 宿主原生 `git -C <workDir>`（WSL 会话的盘符形态亦然，与既有行为一致）；
+- Linux 形态（`/mnt/<盘符>/…`、`/home/…`，只能来自 WSL 会话）→ 经 `Pty.SessionWSLTarget(sessionID)` 取该会话 PTY 启动瞬间捕获的发行版，在发行版内执行 `wsl.exe -d <distro> --exec git -C <workDir> …`（argv 逐个透传、无 shell、无 `--cd`；提交信息经 stdin 透传）。不猜测默认发行版：无会话 / 会话非 WSL / 无发行版记录 / PTY 会话已释放 → 返回带 `WSL/Linux 形态` 标记的结构化错误（`/mnt` 形态同时记录 DrvFS advisory）。`~`/`~/…` 形态在发行版路径下拒绝（要求 distro 内绝对路径，启动链已定谳）。
+
+失败说明可直接展示：发行版内未安装 git（relay `execvpe(git) failed`）→ 安装提示；发行版未注册（`WSL_E_DISTRO_NOT_FOUND`，wsl.exe 以 UTF-16 写 stdout）→ 「不可用」提示；超时 → 「超过 … 未完成」。这类「git 没能在目标里跑起来」的失败 `RepoInfo` 以 error 透出，不再吞成 `IsGitRepo=false`。
+
+- `RepoInfo(sessionID, workDir string) (RepoStatus, error)` — 仓库状态快照（isGitRepo/branch/upstream/ahead/behind/staged/unstaged/untracked/remoteUrl）；非 git 仓库返回 `IsGitRepo=false` 而非 error。
+- `ListBranches(sessionID, workDir string) ([]BranchInfo, error)` / `SwitchBranch(sessionID, workDir, branch string) error` — 分支列表/切换。
+- `SummarizeDiff(sessionID, workDir string) (string, error)` — AI 生成提交信息：解析 Settings 的提交总结模型引用（`provider/preset`，当前仅支持 OpenAI 兼容 provider），取 diff 调用模型生成。
+- `CommitAll(sessionID, workDir, message string) error` — `git add -A` 后提交（message 经 stdin 传入，不能为空）。
+- `CommitStaged(sessionID, workDir, message string) error` — 仅提交已暂存变更。
+- `Push(sessionID, workDir string) (string, error)` — 推送当前分支；无上游时自动 `git push --set-upstream origin <branch>`；返回 stderr 中的推送摘要（如 `main -> origin/main`）。
 
 ## 已从 Bind 列表移除的内部服务
 
