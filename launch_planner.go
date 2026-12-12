@@ -30,6 +30,7 @@ import (
 	"amagi-codebox/internal/remote/contract"
 	"amagi-codebox/internal/secrets"
 	"amagi-codebox/internal/session"
+	"amagi-codebox/internal/settings"
 	"github.com/google/uuid"
 )
 
@@ -117,6 +118,70 @@ func newAppLaunchPlanner(
 // Planner interface
 // ---------------------------------------------------------------------------
 
+func cleanDashboardShell(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if strings.EqualFold(trimmed, "__custom__") {
+		return ""
+	}
+	return trimmed
+}
+
+func hasSubstantiveDashboardDefault(cli contract.CLIType, d settings.DashboardDefaults) bool {
+	switch cli {
+	case contract.CLITypeClaudeCode:
+		return strings.TrimSpace(d.Provider) != "" && strings.TrimSpace(d.Preset) != ""
+	case contract.CLITypeOpenCode:
+		return strings.TrimSpace(d.OpenCodePresetKey) != ""
+	default:
+		return false
+	}
+}
+
+func applyDashboardDefaultsToRecipe(recipe *launchplan.StableRecipe, d settings.DashboardDefaults) {
+	if recipe == nil {
+		return
+	}
+	switch recipe.CLIType {
+	case contract.CLITypeClaudeCode:
+		if recipe.ProviderRef == "" {
+			recipe.ProviderRef = strings.TrimSpace(d.Provider)
+		}
+		if recipe.PresetRef == "" {
+			recipe.PresetRef = strings.TrimSpace(d.Preset)
+		}
+		if recipe.ShellRef == "" {
+			recipe.ShellRef = cleanDashboardShell(d.ClaudeShell)
+		}
+	case contract.CLITypeOpenCode:
+		if recipe.PresetRef == "" {
+			recipe.PresetRef = strings.TrimSpace(d.OpenCodePresetKey)
+		}
+		if recipe.ShellRef == "" {
+			recipe.ShellRef = cleanDashboardShell(d.OpenCodeShell)
+		}
+	case contract.CLITypeCodex:
+		if recipe.ShellRef == "" {
+			recipe.ShellRef = cleanDashboardShell(d.CodexShell)
+		}
+	case contract.CLITypePi:
+		if recipe.ShellRef == "" {
+			recipe.ShellRef = cleanDashboardShell(d.PiShell)
+		}
+	case contract.CLITypeAgy:
+		if recipe.ShellRef == "" {
+			recipe.ShellRef = cleanDashboardShell(d.AgyShell)
+		}
+	}
+}
+
+func hasExplicitModelOverride(req launchplan.BuildRequest, presetRef string) bool {
+	if req.StableRefs == nil {
+		return false
+	}
+	reqModel := strings.TrimSpace(req.StableRefs.ModelRef)
+	return reqModel != "" && reqModel != strings.TrimSpace(presetRef)
+}
+
 func (p *appLaunchPlanner) BuildPlan(_ context.Context, req launchplan.BuildRequest) (*launchplan.Plan, *launchplan.BuildFailure) {
 	if !launchplan.KnownCLIType(req.CLIType) {
 		return nil, &launchplan.BuildFailure{Kind: launchplan.FailureLaunchContext, CLIType: req.CLIType}
@@ -128,29 +193,75 @@ func (p *appLaunchPlanner) BuildPlan(_ context.Context, req launchplan.BuildRequ
 	// Read per-CLI defaults from settings. An explicit remote selection may be
 	// used before this CLI has ever been launched on the desktop.
 	recipe, ok := p.defaults.HostDefaultRefs(req.CLIType)
+	var dash settings.DashboardDefaults
+	hasDash := false
+	if p.defaults != nil {
+		dash, hasDash = p.defaults.DashboardDefaults()
+	}
 	if !ok && req.StableRefs == nil {
-		return nil, &launchplan.BuildFailure{Kind: launchplan.FailureLaunchContext, CLIType: req.CLIType}
+		if hasDash && hasSubstantiveDashboardDefault(req.CLIType, dash) {
+			recipe = launchplan.StableRecipe{CLIType: req.CLIType}
+			applyDashboardDefaultsToRecipe(&recipe, dash)
+			ok = true
+		} else {
+			return nil, &launchplan.BuildFailure{Kind: launchplan.FailureLaunchContext, CLIType: req.CLIType}
+		}
 	}
 	if !ok {
 		recipe = launchplan.StableRecipe{CLIType: req.CLIType}
 	}
-	if recipe.PresetRef != "" && (req.CLIType == contract.CLITypePi || req.CLIType == contract.CLITypeAgy) {
-		recipe.ModelRef = recipe.PresetRef
+	if hasDash {
+		applyDashboardDefaultsToRecipe(&recipe, dash)
 	}
-	if refs := req.StableRefs; refs != nil {
-		if refs.ProviderRef != "" {
-			recipe.ProviderRef = refs.ProviderRef
-		}
-		if refs.PresetRef != "" {
-			recipe.PresetRef = refs.PresetRef
-			// Codex/Pi address terminal presets through ModelRef in their
-			// existing desktop planners. Preserve that stable-key convention for
-			// a remote preset selection unless the caller supplied a model override.
-			if refs.ModelRef == "" && (req.CLIType == contract.CLITypeCodex || req.CLIType == contract.CLITypePi || req.CLIType == contract.CLITypeAgy) {
-				recipe.ModelRef = refs.PresetRef
+	if recipe.PresetRef != "" {
+		switch req.CLIType {
+		case contract.CLITypeAgy:
+			recipe.ModelRef = recipe.PresetRef
+		case contract.CLITypeCodex, contract.CLITypePi:
+			if recipe.ModelRef == "" {
+				recipe.ModelRef = recipe.PresetRef
 			}
 		}
-		if refs.ModelRef != "" {
+	}
+	if refs := req.StableRefs; refs != nil {
+		agyNativeSelected := req.CLIType == contract.CLITypeAgy &&
+			(refs.ProviderRef == contract.AgyNativeProviderRef || refs.PresetRef == contract.AgyNativePresetRef)
+		openCodeGlobalSelected := req.CLIType == contract.CLITypeOpenCode &&
+			refs.PresetRef == contract.OpenCodeGlobalPresetRef
+
+		if agyNativeSelected {
+			recipe.ProviderRef = ""
+			recipe.PresetRef = ""
+			if refs.ModelRef == "" {
+				recipe.ModelRef = ""
+			}
+		} else if openCodeGlobalSelected {
+			recipe.ProviderRef = ""
+			recipe.PresetRef = ""
+			recipe.ModelRef = ""
+		} else {
+			if refs.ProviderRef != "" {
+				if refs.ProviderRef != recipe.ProviderRef {
+					if refs.PresetRef == "" {
+						recipe.PresetRef = ""
+					}
+					if refs.ModelRef == "" {
+						recipe.ModelRef = ""
+					}
+				}
+				recipe.ProviderRef = refs.ProviderRef
+			}
+			if refs.PresetRef != "" {
+				recipe.PresetRef = refs.PresetRef
+				// Codex/Pi/Agy address terminal presets through ModelRef in their
+				// existing desktop planners. Preserve that stable-key convention for
+				// a remote preset selection unless the caller supplied a model override.
+				if refs.ModelRef == "" && (req.CLIType == contract.CLITypeCodex || req.CLIType == contract.CLITypePi || req.CLIType == contract.CLITypeAgy) {
+					recipe.ModelRef = refs.PresetRef
+				}
+			}
+		}
+		if refs.ModelRef != "" && !openCodeGlobalSelected {
 			recipe.ModelRef = refs.ModelRef
 		}
 		if refs.ShellRef != "" {
@@ -483,26 +594,50 @@ func (p *appLaunchPlanner) buildCodexPlan(recipe launchplan.StableRecipe, req la
 	var selectedPresetParams *config.Parameters
 
 	// Terminal preset / legacy fallback for model resolution.
-	tpProvider, tp, tpErr := p.config.ResolveTerminalPreset(string(config.TerminalPresetOpenAI), modelRef)
-	tpFound := tpErr == nil && tp != nil
+	// Prefer PresetRef when present so an explicit ModelRef override still
+	// preserves the selected preset's parameters (reasoning_effort, etc.).
+	explicitModelOverride := hasExplicitModelOverride(req, recipe.PresetRef)
+	var tpProvider string
+	var tp *config.TerminalPreset
+	var tpErr error
+	tpFound := false
+	if recipe.PresetRef != "" {
+		tpProvider, tp, tpErr = p.config.ResolveTerminalPreset(string(config.TerminalPresetOpenAI), recipe.PresetRef)
+		tpFound = tpErr == nil && tp != nil
+	}
+	if !tpFound && modelRef != "" {
+		tpProvider, tp, tpErr = p.config.ResolveTerminalPreset(string(config.TerminalPresetOpenAI), modelRef)
+		tpFound = tpErr == nil && tp != nil
+		if tpFound {
+			explicitModelOverride = false
+		}
+	}
 	if tpFound {
 		if tpProvider != "" {
 			providerID = tpProvider
 		}
-		modelRef = tp.Model
+		if !explicitModelOverride {
+			modelRef = tp.Model
+		}
 		params := tp.Parameters
 		selectedPresetParams = &params
 	}
 	if !tpFound && providerID != "" {
 		if provider, pErr := p.config.GetProvider(providerID); pErr == nil && provider != nil {
-			if preset, ok := provider.Presets[modelRef]; ok {
+			legacyKey := recipe.PresetRef
+			if legacyKey == "" {
+				legacyKey = modelRef
+			}
+			if preset, ok := provider.Presets[legacyKey]; ok {
 				params := preset.Parameters
 				selectedPresetParams = &params
-				resolved := preset.Model
-				if resolved == "" {
-					resolved = provider.DefaultModel
+				if !explicitModelOverride {
+					resolved := preset.Model
+					if resolved == "" {
+						resolved = provider.DefaultModel
+					}
+					modelRef = resolved
 				}
-				modelRef = resolved
 			}
 		}
 	}
@@ -574,31 +709,57 @@ func (p *appLaunchPlanner) buildCodexPlan(recipe launchplan.StableRecipe, req la
 func (p *appLaunchPlanner) buildPiPlan(recipe launchplan.StableRecipe, req launchplan.BuildRequest) (*launchplan.Plan, *launchplan.BuildFailure) {
 	// 登录路由与启动解析同一分类器：精确命中登录存储，或 provider ref 是
 	// 结构化登录来源 id。普通 "pi-login/Daily" 公共 key 不再被前缀劫持（R1）。
-	if _, isLogin, _ := p.config.ResolvePiLoginLaunch(recipe.ModelRef, recipe.ProviderRef); isLogin {
+	loginLookupKey := recipe.PresetRef
+	if loginLookupKey == "" {
+		loginLookupKey = recipe.ModelRef
+	}
+	if _, isLogin, _ := p.config.ResolvePiLoginLaunch(loginLookupKey, recipe.ProviderRef); isLogin {
 		return p.buildPiLoginPlan(recipe, req)
 	}
 	providerID := recipe.ProviderRef
 	modelRef := recipe.ModelRef
+	explicitModelOverride := hasExplicitModelOverride(req, recipe.PresetRef)
 	// 回退语义：openai 桶（pi 原生桶，撞名优先）→ anthropic 桶 HarnessSync
 	// 标记预设（opt-in）；unmarked anthropic 预设不命中，走 legacy 回退。
-	tpProvider, tp, tpErr := p.config.ResolvePiTerminalPreset(modelRef)
-	tpFound := tpErr == nil && tp != nil
+	var tpProvider string
+	var tp *config.TerminalPreset
+	var tpErr error
+	tpFound := false
+	if recipe.PresetRef != "" {
+		tpProvider, tp, tpErr = p.config.ResolvePiTerminalPreset(recipe.PresetRef)
+		tpFound = tpErr == nil && tp != nil
+	}
+	if !tpFound && modelRef != "" {
+		tpProvider, tp, tpErr = p.config.ResolvePiTerminalPreset(modelRef)
+		tpFound = tpErr == nil && tp != nil
+		if tpFound {
+			explicitModelOverride = false
+		}
+	}
 	var presetParams config.Parameters
 	if tpFound {
 		if tpProvider != "" {
 			providerID = tpProvider
 		}
-		modelRef = tp.Model
+		if !explicitModelOverride {
+			modelRef = tp.Model
+		}
 		presetParams = tp.Parameters
 	}
 	if !tpFound && providerID != "" {
 		if prov, pErr := p.config.GetProvider(providerID); pErr == nil && prov != nil {
-			if preset, ok := prov.Presets[modelRef]; ok {
-				resolved := preset.Model
-				if resolved == "" {
-					resolved = prov.DefaultModel
+			legacyKey := recipe.PresetRef
+			if legacyKey == "" {
+				legacyKey = modelRef
+			}
+			if preset, ok := prov.Presets[legacyKey]; ok {
+				if !explicitModelOverride {
+					resolved := preset.Model
+					if resolved == "" {
+						resolved = prov.DefaultModel
+					}
+					modelRef = resolved
 				}
-				modelRef = resolved
 				presetParams = preset.Parameters
 			}
 		}
@@ -652,7 +813,20 @@ func agyLaunchSettings(cfg launchConfigPort, model, providerID string, keyFor fu
 }
 
 func (p *appLaunchPlanner) buildAgyPlan(recipe launchplan.StableRecipe, req launchplan.BuildRequest) (*launchplan.Plan, *launchplan.BuildFailure) {
-	model, overrides, err := agyLaunchSettings(p.config, recipe.ModelRef, recipe.ProviderRef, p.getAPIKey)
+	providerID := recipe.ProviderRef
+	modelRef := recipe.ModelRef
+	explicitModelOverride := hasExplicitModelOverride(req, recipe.PresetRef)
+	if recipe.PresetRef != "" {
+		if tpProvider, tp, tpErr := p.config.ResolveTerminalPreset(string(config.TerminalPresetOpenAI), recipe.PresetRef); tpErr == nil && tp != nil {
+			if tpProvider != "" {
+				providerID = tpProvider
+			}
+			if !explicitModelOverride {
+				modelRef = tp.Model
+			}
+		}
+	}
+	model, overrides, err := agyLaunchSettings(p.config, modelRef, providerID, p.getAPIKey)
 	if err != nil {
 		return nil, &launchplan.BuildFailure{Kind: launchplan.FailureLaunchContext, CLIType: req.CLIType}
 	}
@@ -703,14 +877,23 @@ func (p *appLaunchPlanner) buildConfiguredPiPlan(
 	// 与 buildPiPlan 同一回退语义：openai 桶优先 → marked
 	// anthropic 预设（HarnessSync opt-in）。此处仅取 providerID 回退与
 	// presetParams（模型解析已在调用方写入 launchResult）。
-	tpProvider, tp, tpErr := p.config.ResolvePiTerminalPreset(modelRef)
-	tpFound := tpErr == nil && tp != nil
+	var tpProvider string
+	var tp *config.TerminalPreset
+	var tpErr error
+	tpFound := false
+	if recipe.PresetRef != "" {
+		tpProvider, tp, tpErr = p.config.ResolvePiTerminalPreset(recipe.PresetRef)
+		tpFound = tpErr == nil && tp != nil
+	}
+	if !tpFound && modelRef != "" {
+		tpProvider, tp, tpErr = p.config.ResolvePiTerminalPreset(modelRef)
+		tpFound = tpErr == nil && tp != nil
+	}
 	var presetParams config.Parameters
 	if tpFound {
 		if tpProvider != "" {
 			providerID = tpProvider
 		}
-		modelRef = tp.Model
 		presetParams = tp.Parameters
 	}
 	if !tpFound && providerID != "" {
@@ -718,7 +901,11 @@ func (p *appLaunchPlanner) buildConfiguredPiPlan(
 			// 预设命中时仅取 presetParams：模型解析已在调用方经
 			// resolvePiLaunchSettings 写入 launchResult，
 			// 此处的 modelRef 解析结果不会被后续读取。
-			if preset, ok := provider.Presets[modelRef]; ok {
+			legacyKey := recipe.PresetRef
+			if legacyKey == "" {
+				legacyKey = modelRef
+			}
+			if preset, ok := provider.Presets[legacyKey]; ok {
 				presetParams = preset.Parameters
 			}
 		}

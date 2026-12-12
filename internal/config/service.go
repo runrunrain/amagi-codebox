@@ -72,7 +72,31 @@ type ConfigService struct {
 	// 未注入时静默跳过；在写锁释放后触发（锁序见 changePiLoginPreset），回调
 	// 不得再调 ConfigService 写路径。
 	piLoginPresetListener func(saved, removed *PiLoginPreset)
-	mu                    sync.RWMutex
+	// onChange 配置写盘成功后的轻量通知（经包级 SetChangeListener 注入，
+	// 不新增导出方法以保持 Wails 绑定面稳定）；始终在释放写锁后触发。
+	onChange func()
+	mu       sync.RWMutex
+}
+
+// SetChangeListener registers a callback invoked after successful provider or
+// preset mutations. Package-level function to keep ConfigService's Wails
+// binding surface unchanged.
+func SetChangeListener(s *ConfigService, fn func()) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.onChange = fn
+	s.mu.Unlock()
+}
+
+func (s *ConfigService) notifyChange() {
+	s.mu.RLock()
+	fn := s.onChange
+	s.mu.RUnlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 func NewConfigService(configDir string) *ConfigService {
@@ -817,16 +841,19 @@ func (s *ConfigService) ReplaceProviders(providers map[string]Provider) error {
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.config == nil {
+		s.mu.Unlock()
 		return errors.New("config not loaded")
 	}
 	previous := s.config.Models
 	s.config.Models = next
 	if err := s.saveLocked(); err != nil {
 		s.config.Models = previous
+		s.mu.Unlock()
 		return err
 	}
+	s.mu.Unlock()
+	s.notifyChange()
 	return nil
 }
 
@@ -887,13 +914,18 @@ func (s *ConfigService) SaveProvider(name string, p Provider) error {
 	if _, isLoginID := ParsePiLoginProviderID(name); isLoginID {
 		return errors.New("reserved Pi login source id")
 	}
+	// 与 internal/remote/contract 中的 AgyNativeProviderRef / AgyNativePresetRef 保持同步，
+	// 避免引入 internal/remote/contract 造成包循环依赖。
+	if name == "agy/native" || name == "agy/native/default" {
+		return fmt.Errorf("reserved provider name: %s", name)
+	}
 	if name == "" {
 		return errors.New("provider name is required")
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.config == nil {
+		s.mu.Unlock()
 		return errors.New("config not loaded")
 	}
 	if s.config.Models == nil {
@@ -911,6 +943,7 @@ func (s *ConfigService) SaveProvider(name string, p Provider) error {
 	warnSensitiveLiteralHeaders(name, p)
 	s.config.Models[name] = p
 	if err := s.saveLocked(); err != nil {
+		s.mu.Unlock()
 		return err
 	}
 	// 契约 §2：provider 变更可能改变端点/key，成功后重导出视觉模型。
@@ -919,6 +952,8 @@ func (s *ConfigService) SaveProvider(name string, p Provider) error {
 	// 的 DefaultModel 与全部引用它的未标记 preset 模型——其他 provider 的候选
 	// 一并收集无害，探测缓存幂等）。
 	s.dispatchModalityProbesLocked(s.collectModalityProbeCandidatesLocked())
+	s.mu.Unlock()
+	s.notifyChange()
 	return nil
 }
 
@@ -965,19 +1000,23 @@ func (s *ConfigService) DeleteProvider(name string) error {
 		return errors.New("provider name is required")
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.config == nil {
+		s.mu.Unlock()
 		return errors.New("config not loaded")
 	}
 	if s.config.Models == nil {
+		s.mu.Unlock()
 		return nil
 	}
 	delete(s.config.Models, name)
 	if err := s.saveLocked(); err != nil {
+		s.mu.Unlock()
 		return err
 	}
 	// 契约 §2：provider 删除后其带标记预设不可解析，重导出剔除对应条目。
 	s.triggerVisionExportLocked()
+	s.mu.Unlock()
+	s.notifyChange()
 	return nil
 }
 
@@ -1007,18 +1046,20 @@ func (s *ConfigService) RenameProvider(oldName, newName string) error {
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	// —— 持锁后校验（依赖 config 状态）——
 	if s.config == nil {
+		s.mu.Unlock()
 		return errors.New("config not loaded")
 	}
 	prov, ok := s.config.Models[oldName]
 	if !ok {
+		s.mu.Unlock()
 		return fmt.Errorf("provider not found: %s", oldName)
 	}
 	// newName 不得与"其他" provider 重名（oldName 自身除外，但此处 oldName != newName 已保证）。
 	if _, exists := s.config.Models[newName]; exists {
+		s.mu.Unlock()
 		return fmt.Errorf("provider already exists: %s", newName)
 	}
 
@@ -1091,7 +1132,12 @@ func (s *ConfigService) RenameProvider(oldName, newName string) error {
 	// 无需处理：legacy Presets 嵌在 Provider 结构内，第 1 步整体迁移到 newName 时已带走。
 
 	// —— 5. 单次原子写盘（所有 map 改完后一次性写）——
-	return s.saveLocked()
+	err := s.saveLocked()
+	s.mu.Unlock()
+	if err == nil {
+		s.notifyChange()
+	}
+	return err
 }
 
 func (s *ConfigService) GetPresets(providerName string) (map[string]Preset, error) {
@@ -1126,12 +1172,13 @@ func (s *ConfigService) SavePreset(providerName, presetName string, p Preset) er
 	p.NormalizeOpenCodeConfig()
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.config == nil {
+		s.mu.Unlock()
 		return errors.New("config not loaded")
 	}
 	prov, ok := s.config.Models[providerName]
 	if !ok {
+		s.mu.Unlock()
 		return fmt.Errorf("provider not found: %s", providerName)
 	}
 	if prov.Presets == nil {
@@ -1139,7 +1186,12 @@ func (s *ConfigService) SavePreset(providerName, presetName string, p Preset) er
 	}
 	prov.Presets[presetName] = p
 	s.config.Models[providerName] = prov
-	return s.saveLocked()
+	err := s.saveLocked()
+	s.mu.Unlock()
+	if err == nil {
+		s.notifyChange()
+	}
+	return err
 }
 
 func (s *ConfigService) DeletePreset(providerName, presetName string) error {
@@ -1151,20 +1203,27 @@ func (s *ConfigService) DeletePreset(providerName, presetName string) error {
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.config == nil {
+		s.mu.Unlock()
 		return errors.New("config not loaded")
 	}
 	prov, ok := s.config.Models[providerName]
 	if !ok {
+		s.mu.Unlock()
 		return fmt.Errorf("provider not found: %s", providerName)
 	}
 	if prov.Presets == nil {
+		s.mu.Unlock()
 		return nil
 	}
 	delete(prov.Presets, presetName)
 	s.config.Models[providerName] = prov
-	return s.saveLocked()
+	err := s.saveLocked()
+	s.mu.Unlock()
+	if err == nil {
+		s.notifyChange()
+	}
+	return err
 }
 
 // GetTerminalPresets 获取指定终端类型的所有预设。
@@ -1211,6 +1270,10 @@ func (s *ConfigService) SaveTerminalPreset(terminalType, presetName string, pres
 	if presetName == "" {
 		return errors.New("preset name is required")
 	}
+	// 与 internal/remote/contract.AgyNativePresetRef 保持同步（不直接引入以防循环依赖）。
+	if presetName == "agy/native/default" {
+		return fmt.Errorf("reserved preset name: %s", presetName)
+	}
 	// 校验 reasoning_effort 字段
 	if !IsValidClaudeReasoningEffort(preset.Parameters.ReasoningEffort) {
 		return fmt.Errorf("invalid reasoning_effort value: %s (valid: empty, low, medium, high, xhigh, max)", preset.Parameters.ReasoningEffort)
@@ -1227,8 +1290,8 @@ func (s *ConfigService) SaveTerminalPreset(terminalType, presetName string, pres
 	preset.NormalizeOpenCodeCfg()
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.config == nil {
+		s.mu.Unlock()
 		return errors.New("config not loaded")
 	}
 	if s.config.TerminalPresets == nil {
@@ -1246,9 +1309,12 @@ func (s *ConfigService) SaveTerminalPreset(terminalType, presetName string, pres
 		// the compatibility API spelling.
 		s.config.TerminalPresets.OpenCode = nil
 		if err := s.saveLocked(); err != nil {
+			s.mu.Unlock()
 			return err
 		}
 		s.triggerVisionExportLocked()
+		s.mu.Unlock()
+		s.notifyChange()
 		return nil
 	}
 	m := s.config.TerminalPresets.GetMap(canonical)
@@ -1258,6 +1324,7 @@ func (s *ConfigService) SaveTerminalPreset(terminalType, presetName string, pres
 	m[presetName] = preset
 	s.config.TerminalPresets.SetMap(canonical, m)
 	if err := s.saveLocked(); err != nil {
+		s.mu.Unlock()
 		return err
 	}
 	// 契约 §2：预设保存成功后重导出视觉模型。
@@ -1273,6 +1340,8 @@ func (s *ConfigService) SaveTerminalPreset(terminalType, presetName string, pres
 			s.dispatchModalityProbesLocked(map[string][2]string{ModalityProbeKey(preset.Provider, model): {preset.Provider, model}})
 		}
 	}
+	s.mu.Unlock()
+	s.notifyChange()
 	return nil
 }
 
@@ -1286,8 +1355,8 @@ func (s *ConfigService) DeleteTerminalPreset(terminalType, presetName string) er
 		return errors.New("preset name is required")
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.config == nil {
+		s.mu.Unlock()
 		return errors.New("config not loaded")
 	}
 	if canonical == TerminalPresetOpenCode {
@@ -1302,25 +1371,33 @@ func (s *ConfigService) DeleteTerminalPreset(terminalType, presetName string) er
 			}
 		}
 		if err := s.saveLocked(); err != nil {
+			s.mu.Unlock()
 			return err
 		}
 		s.triggerVisionExportLocked()
+		s.mu.Unlock()
+		s.notifyChange()
 		return nil
 	}
 	if s.config.TerminalPresets == nil {
+		s.mu.Unlock()
 		return nil
 	}
 	m := s.config.TerminalPresets.GetMap(canonical)
 	if m == nil {
+		s.mu.Unlock()
 		return nil
 	}
 	delete(m, presetName)
 	s.config.TerminalPresets.SetMap(canonical, m)
 	if err := s.saveLocked(); err != nil {
+		s.mu.Unlock()
 		return err
 	}
 	// 契约 §2：预设删除成功后重导出，剔除对应条目。
 	s.triggerVisionExportLocked()
+	s.mu.Unlock()
+	s.notifyChange()
 	return nil
 }
 
@@ -1499,8 +1576,8 @@ func cloneOpenCodePresetsMap(src map[string]OpenCodePreset) map[string]OpenCodeP
 // nil 输入表示"空快照"，不会保留本地历史残留数据。
 func (s *ConfigService) ReplaceImportedPresetSnapshots(terminal *TerminalPresetsConfig, openCode map[string]OpenCodePreset, hasExplicitOpenCodeSnapshot bool) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.config == nil {
+		s.mu.Unlock()
 		return errors.New("config not loaded")
 	}
 
@@ -1525,7 +1602,13 @@ func (s *ConfigService) ReplaceImportedPresetSnapshots(terminal *TerminalPresets
 
 	s.config.TerminalPresets = terminalSnapshot
 	s.config.OpenCodePresets = openCodeSnapshot
-	return s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	s.mu.Unlock()
+	s.notifyChange()
+	return nil
 }
 
 func (s *ConfigService) GetAgentTeams() AgentTeamsConfig {
@@ -1823,6 +1906,10 @@ func (s *ConfigService) SaveOpenCodePreset(key string, preset OpenCodePreset) er
 	if key == "" {
 		return errors.New("opencode preset key is required")
 	}
+	// 与 internal/remote/contract.OpenCodeGlobalPresetRef 保持同步（不直接引入以防循环依赖）。
+	if key == "opencode/global" {
+		return fmt.Errorf("reserved opencode preset key: %s", key)
+	}
 
 	// 规范化 Config
 	preset.Config = normalizeOpenCodePresetConfig(preset.Config)
@@ -1836,15 +1923,21 @@ func (s *ConfigService) SaveOpenCodePreset(key string, preset OpenCodePreset) er
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.config == nil {
+		s.mu.Unlock()
 		return errors.New("config not loaded")
 	}
 	if s.config.OpenCodePresets == nil {
 		s.config.OpenCodePresets = map[string]OpenCodePreset{}
 	}
 	s.config.OpenCodePresets[key] = preset
-	return s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	s.mu.Unlock()
+	s.notifyChange()
+	return nil
 }
 
 // migrateTerminalPresetsToOpenCodePresets 将 terminal_presets.opencode 中尚未迁移的条目

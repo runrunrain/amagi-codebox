@@ -31,12 +31,19 @@ const router = useRouter();
 const auth = useAuthStore();
 const lobby = useLobbyStore();
 
+function onVisibilityChange() {
+  if (!document.hidden && !lobby.loading && lobby.launching === null) {
+    void lobby.refreshHostSummary();
+  }
+}
+
 // --- 授权守卫：未配对直达大厅 → 拦回 PG-01（授权事实永远以服务端为准） ---
 onMounted(async () => {
   if (auth.status !== 'paired') {
     await router.replace({ name: 'connect' });
     return;
   }
+  document.addEventListener('visibilitychange', onVisibilityChange);
   await lobby.load();
   if (disposed) return;
   const tick = async () => {
@@ -51,6 +58,7 @@ let disposed = false;
 let refreshTimer: number | null = null;
 onBeforeUnmount(() => {
   disposed = true;
+  document.removeEventListener('visibilitychange', onVisibilityChange);
   if (refreshTimer !== null) window.clearTimeout(refreshTimer);
 });
 
@@ -263,7 +271,9 @@ function openWorkspace(session: SessionSummary) {
         :availability="lobby.cliAvailability"
         :settings="lobby.host.launchSettings"
         :launching="lobby.launching"
+        :refreshing-settings="lobby.refreshingHost"
         @launch="onLaunch"
+        @refresh-settings="lobby.refreshHostSummary()"
       />
 
       <!-- 启动失败分类（AC-25：四类文案，不笼统失败） -->

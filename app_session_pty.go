@@ -840,16 +840,18 @@ func (a *App) LaunchCodexSession(modelName string, providerID string, mode strin
 	// ---- terminal_presets 桥接 ----
 	// modelName 可能是 terminal_preset 的 stable key（形如 "provider/presetName"）
 	var selectedPresetParams *config.Parameters
+	requestedPresetKey := ""
 	tpProvider, tp, tpErr := a.Config.ResolveTerminalPreset(string(config.TerminalPresetOpenAI), modelName)
 	tpFound := tpErr == nil && tp != nil
 	if tpFound {
+		requestedPresetKey = modelName
 		if tpProvider != "" {
 			providerID = tpProvider
 		}
 		modelName = tp.Model
 		params := tp.Parameters
 		selectedPresetParams = &params
-		a.Log.Info("session", "Codex 命中 terminal_preset", fmt.Sprintf("key=%s provider=%s model=%s", modelName, tpProvider, tp.Model))
+		a.Log.Info("session", "Codex 命中 terminal_preset", fmt.Sprintf("key=%s provider=%s model=%s", requestedPresetKey, tpProvider, tp.Model))
 	}
 
 	// ---- legacy provider preset fallback ----
@@ -858,13 +860,14 @@ func (a *App) LaunchCodexSession(modelName string, providerID string, mode strin
 	if !tpFound && providerID != "" {
 		if provider, pErr := a.Config.GetProvider(providerID); pErr == nil {
 			if preset, ok := provider.Presets[modelName]; ok {
+				requestedPresetKey = modelName
 				params := preset.Parameters
 				selectedPresetParams = &params
 				resolvedModel := preset.Model
 				if resolvedModel == "" {
 					resolvedModel = provider.DefaultModel
 				}
-				a.Log.Info("session", "Codex 命中旧 provider preset", fmt.Sprintf("key=%s presetModel=%s defaultModel=%s -> resolved=%s", modelName, preset.Model, provider.DefaultModel, resolvedModel))
+				a.Log.Info("session", "Codex 命中旧 provider preset", fmt.Sprintf("key=%s presetModel=%s defaultModel=%s -> resolved=%s", requestedPresetKey, preset.Model, provider.DefaultModel, resolvedModel))
 				modelName = resolvedModel
 			}
 		}
@@ -978,7 +981,7 @@ func (a *App) LaunchCodexSession(modelName string, providerID string, mode strin
 		}
 		workDir = spec.WorkDir
 
-		recipe := stableDesktopRecipe(session.AppTypeCodex, workDir, providerID, "", launchSettings.Model, shellPath)
+		recipe := stableDesktopRecipe(session.AppTypeCodex, workDir, providerID, requestedPresetKey, launchSettings.Model, shellPath)
 		pid, err := a.launchEmbeddedPTYWithAdmission(authorityReservation, recipe, spec, nil)
 		if err != nil {
 			a.Sessions.MarkFailed(sess.ID, err.Error())
@@ -1077,7 +1080,7 @@ func (a *App) LaunchCodexSession(modelName string, providerID string, mode strin
 		return "", cleanupErr
 	}
 
-	externalRecipe := stableDesktopRecipe(session.AppTypeCodex, workDir, providerID, "", launchSettings.Model, shellPath)
+	externalRecipe := stableDesktopRecipe(session.AppTypeCodex, workDir, providerID, requestedPresetKey, launchSettings.Model, shellPath)
 	if err := a.finalizeExternalAuthority(sess.ID, result, externalBindingKey, externalBindingRegistered, externalRecipe); err != nil {
 		a.Sessions.MarkFailed(sess.ID, err.Error())
 		return "", err
@@ -1128,18 +1131,20 @@ func (a *App) LaunchPiSession(modelName string, providerID string, mode string, 
 	// modelName 可能是 terminal_preset 的 stable key（形如 "provider/presetName"）。
 	// 回退语义：先查 openai 桶（pi 原生桶，撞名优先），miss 后仅当 anthropic 桶
 	// 预设带 HarnessSync 标记（opt-in）才命中；unmarked anthropic 预设不解析。
+	requestedPresetKey := ""
 	tpProvider, tp, tpErr := a.Config.ResolvePiTerminalPreset(modelName)
 	tpFound := loginPreset == nil && tpErr == nil && tp != nil
 	// presetParams 收集命中的预设参数（contextWindow/thinking/effort/maxTokens），
 	// 供后续写入 pi models.json 的 model 配置与解析 --thinking 级别。
 	var presetParams config.Parameters
 	if tpFound {
+		requestedPresetKey = modelName
 		if tpProvider != "" {
 			providerID = tpProvider
 		}
 		modelName = tp.Model
 		presetParams = tp.Parameters
-		a.Log.Info("session", "Pi 命中 terminal_preset", fmt.Sprintf("key=%s provider=%s model=%s", modelName, tpProvider, tp.Model))
+		a.Log.Info("session", "Pi 命中 terminal_preset", fmt.Sprintf("key=%s provider=%s model=%s", requestedPresetKey, tpProvider, tp.Model))
 	}
 
 	// ---- legacy provider preset fallback ----
@@ -1147,11 +1152,12 @@ func (a *App) LaunchPiSession(modelName string, providerID string, mode string, 
 	if loginPreset == nil && !tpFound && providerID != "" {
 		if provider, pErr := a.Config.GetProvider(providerID); pErr == nil {
 			if preset, ok := provider.Presets[modelName]; ok {
+				requestedPresetKey = modelName
 				resolvedModel := preset.Model
 				if resolvedModel == "" {
 					resolvedModel = provider.DefaultModel
 				}
-				a.Log.Info("session", "Pi 命中旧 provider preset", fmt.Sprintf("key=%s presetModel=%s defaultModel=%s -> resolved=%s", modelName, preset.Model, provider.DefaultModel, resolvedModel))
+				a.Log.Info("session", "Pi 命中旧 provider preset", fmt.Sprintf("key=%s presetModel=%s defaultModel=%s -> resolved=%s", requestedPresetKey, preset.Model, provider.DefaultModel, resolvedModel))
 				modelName = resolvedModel
 				presetParams = preset.Parameters
 			}
@@ -1261,6 +1267,7 @@ func (a *App) LaunchPiSession(modelName string, providerID string, mode string, 
 
 	// Preserve the login stable key for desktop restart, not just its resolved model.
 	if loginPreset != nil {
+		requestedPresetKey = loginPresetRef
 		modelName = loginPresetRef
 	}
 	// Embedded identity stays hidden until its exact PTY run is active.
@@ -1346,7 +1353,7 @@ func (a *App) LaunchPiSession(modelName string, providerID string, mode string, 
 				spec = piLoginReAnchorSpec(spec, login.AgentDir, claudeLoginManagedExtraKeys(claudeCredentials)...)
 			}
 		}
-		recipe := stableDesktopRecipe(session.AppTypePi, workDir, providerID, modelName, launchSettings.Model, shellPath)
+		recipe := stableDesktopRecipe(session.AppTypePi, workDir, providerID, requestedPresetKey, launchSettings.Model, shellPath)
 		var piClaims []*remote.SharedLaunchAdmission
 		var piSharedKinds []remote.SharedServiceKind
 		if claudeCredentials != nil {
@@ -1440,7 +1447,7 @@ func (a *App) LaunchPiSession(modelName string, providerID string, mode string, 
 		}
 		claudeCredentials.release(a)
 	}
-	externalRecipe := stableDesktopRecipe(session.AppTypePi, workDir, providerID, modelName, launchSettings.Model, shellPath)
+	externalRecipe := stableDesktopRecipe(session.AppTypePi, workDir, providerID, requestedPresetKey, launchSettings.Model, shellPath)
 	if err := a.finalizeExternalAuthority(sess.ID, result, externalBindingKey, externalBindingRegistered, externalRecipe); err != nil {
 		a.compensateExternalProcessEvidence(context.Background(), result, externalBindingKey, externalBindingRegistered)
 		a.Sessions.MarkFailed(sess.ID, err.Error())
@@ -1468,6 +1475,16 @@ func (a *App) LaunchPiSession(modelName string, providerID string, mode string, 
 
 // LaunchAgySession starts Antigravity CLI using its native login or a CodeBox gateway preset.
 func (a *App) LaunchAgySession(modelName, providerID, mode, workDir, shellPath string) (string, error) {
+	resolvedProviderID := strings.TrimSpace(providerID)
+	requestedPresetKey := ""
+	if a.Config != nil && strings.TrimSpace(modelName) != "" {
+		if tpProvider, tp, tpErr := a.Config.ResolveTerminalPreset(string(config.TerminalPresetOpenAI), modelName); tpErr == nil && tp != nil {
+			requestedPresetKey = modelName
+			if tpProvider != "" {
+				resolvedProviderID = tpProvider
+			}
+		}
+	}
 	model, envOverrides, err := agyLaunchSettings(a.Config, modelName, providerID, func(id string, p config.Provider) string {
 		key, _ := a.getProviderAPIKey(id, p)
 		return key
@@ -1494,7 +1511,7 @@ func (a *App) LaunchAgySession(modelName, providerID, mode, workDir, shellPath s
 	workDir = resolvedWorkDir
 
 	// Embedded identity stays hidden until its exact PTY run is active.
-	sess, authorityReservation, err := a.reserveLaunchSession(session.AppTypeAgy, "agy", providerID, model, launchMode, workDir)
+	sess, authorityReservation, err := a.reserveLaunchSession(session.AppTypeAgy, "agy", resolvedProviderID, model, launchMode, workDir)
 	if err != nil {
 		return "", err
 	}
@@ -1516,7 +1533,7 @@ func (a *App) LaunchAgySession(modelName, providerID, mode, workDir, shellPath s
 		}
 		workDir = spec.WorkDir
 
-		recipe := stableDesktopRecipe(session.AppTypeAgy, workDir, providerID, modelName, model, shellPath)
+		recipe := stableDesktopRecipe(session.AppTypeAgy, workDir, resolvedProviderID, requestedPresetKey, model, shellPath)
 		pid, err := a.launchEmbeddedPTY(authorityReservation, recipe, spec)
 		if err != nil {
 			a.Sessions.MarkFailed(sess.ID, err.Error())
@@ -1556,7 +1573,7 @@ func (a *App) LaunchAgySession(modelName, providerID, mode, workDir, shellPath s
 		a.Sessions.MarkFailed(sess.ID, err.Error())
 		return "", err
 	}
-	externalRecipe := stableDesktopRecipe(session.AppTypeAgy, workDir, providerID, modelName, model, shellPath)
+	externalRecipe := stableDesktopRecipe(session.AppTypeAgy, workDir, resolvedProviderID, requestedPresetKey, model, shellPath)
 	if err := a.finalizeExternalAuthority(sess.ID, result, externalBindingKey, externalBindingRegistered, externalRecipe); err != nil {
 		a.compensateExternalProcessEvidence(context.Background(), result, externalBindingKey, externalBindingRegistered)
 		a.Sessions.MarkFailed(sess.ID, err.Error())

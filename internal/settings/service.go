@@ -225,7 +225,29 @@ type Service struct {
 	// SetRemoteHost / SetRemotePort / SetRemoteEnabled); Save() takes it for
 	// plain callers. Inner data access still uses mu; saveMu is always acquired
 	// BEFORE mu (lock ordering saveMu → mu), and no path takes mu→saveMu.
-	saveMu sync.Mutex
+	saveMu   sync.Mutex
+	onChange func()
+}
+
+// SetChangeListener registers a callback invoked after successful settings
+// mutations that affect remote launch surfaces. Package-level function to keep
+// settings.Service's Wails binding surface unchanged.
+func SetChangeListener(s *Service, fn func()) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.onChange = fn
+	s.mu.Unlock()
+}
+
+func (s *Service) notifyChange() {
+	s.mu.RLock()
+	fn := s.onChange
+	s.mu.RUnlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 func NewService(configDir string) *Service {
@@ -407,7 +429,11 @@ func (s *Service) SetDashboardDefaults(d DashboardDefaults) error {
 	normalizeDashboardDefaults(&d)
 	s.settings.Dashboard = d
 	s.mu.Unlock()
-	return s.Save()
+	if err := s.Save(); err != nil {
+		return err
+	}
+	s.notifyChange()
+	return nil
 }
 
 func normalizeDashboardDefaults(d *DashboardDefaults) {
@@ -428,11 +454,18 @@ func invalidShellKeysForOS(osName string) map[string]string {
 }
 
 // sanitizeShellKeyForOS rewrites cross-platform-invalid bare shell keys to a
-// resolvable platform default. Empty values and explicit/custom paths pass
-// through unchanged (empty is filled by the caller's default logic).
+// resolvable platform default, and strips the frontend "__custom__" sentinel
+// so it never persists as a real shell value. Empty values and explicit/custom
+// paths pass through unchanged (empty is filled by the caller's default logic).
 func sanitizeShellKeyForOS(value string, invalid map[string]string) string {
 	trimmed := strings.TrimSpace(value)
-	if trimmed == "" || strings.ContainsAny(trimmed, "/\\") {
+	if trimmed == "" {
+		return value
+	}
+	if strings.EqualFold(trimmed, "__custom__") {
+		return ""
+	}
+	if strings.ContainsAny(trimmed, "/\\") {
 		return value
 	}
 	if replacement, ok := invalid[strings.ToLower(trimmed)]; ok {
@@ -512,7 +545,7 @@ func normalizeDashboardDefaultsForOS(d *DashboardDefaults, osName string) {
 		if d.Shell != "" {
 			d.AgyShell = d.Shell
 		} else {
-			d.AgyShell = "pwsh"
+			d.AgyShell = fillShell
 		}
 	}
 
@@ -543,7 +576,11 @@ func (s *Service) AddShellPath(entry ShellEntry) error {
 	}
 	s.settings.ShellPaths = append(s.settings.ShellPaths, entry)
 	s.mu.Unlock()
-	return s.Save()
+	if err := s.Save(); err != nil {
+		return err
+	}
+	s.notifyChange()
+	return nil
 }
 
 func (s *Service) RemoveShellPath(path string) error {
@@ -553,7 +590,11 @@ func (s *Service) RemoveShellPath(path string) error {
 		if e.Path == path {
 			s.settings.ShellPaths = append(paths[:i], paths[i+1:]...)
 			s.mu.Unlock()
-			return s.Save()
+			if err := s.Save(); err != nil {
+				return err
+			}
+			s.notifyChange()
+			return nil
 		}
 	}
 	s.mu.Unlock()
@@ -941,7 +982,11 @@ func (s *Service) AddSavedWorkDir(path string, label string) error {
 			}
 			// 显式释放写锁后再 Save，避免 Save 内取 RLock 造成死锁
 			s.mu.Unlock()
-			return s.Save()
+			if err := s.Save(); err != nil {
+				return err
+			}
+			s.notifyChange()
+			return nil
 		}
 	}
 	s.settings.SavedWorkDirs = append(s.settings.SavedWorkDirs, WorkDirEntry{
@@ -950,7 +995,11 @@ func (s *Service) AddSavedWorkDir(path string, label string) error {
 	})
 	// 显式释放写锁后再 Save，避免 Save 内取 RLock 造成死锁
 	s.mu.Unlock()
-	return s.Save()
+	if err := s.Save(); err != nil {
+		return err
+	}
+	s.notifyChange()
+	return nil
 }
 
 func (s *Service) RemoveSavedWorkDir(path string) error {
@@ -960,7 +1009,11 @@ func (s *Service) RemoveSavedWorkDir(path string) error {
 		if e.Path == path {
 			s.settings.SavedWorkDirs = append(paths[:i], paths[i+1:]...)
 			s.mu.Unlock()
-			return s.Save()
+			if err := s.Save(); err != nil {
+				return err
+			}
+			s.notifyChange()
+			return nil
 		}
 	}
 	s.mu.Unlock()
@@ -996,7 +1049,6 @@ func (s *Service) RecordRemoteLaunchDefaultV1(cliType string, refs RemoteLaunchD
 		return errors.New("settings: invalid remote launch CLI type")
 	}
 	s.saveMu.Lock()
-	defer s.saveMu.Unlock()
 	s.mu.Lock()
 	previous := cloneRemoteLaunchDefaultsV1(s.settings.RemoteLaunchDefaultsV1)
 	next := cloneRemoteLaunchDefaultsV1(previous)
@@ -1007,8 +1059,11 @@ func (s *Service) RecordRemoteLaunchDefaultV1(cliType string, refs RemoteLaunchD
 		s.mu.Lock()
 		s.settings.RemoteLaunchDefaultsV1 = previous
 		s.mu.Unlock()
+		s.saveMu.Unlock()
 		return err
 	}
+	s.saveMu.Unlock()
+	s.notifyChange()
 	return nil
 }
 
@@ -1064,7 +1119,6 @@ func (s *Service) ReplaceSettings(next AppSettings) error {
 	normalizeDashboardDefaults(&next.Dashboard)
 
 	s.saveMu.Lock()
-	defer s.saveMu.Unlock()
 	s.mu.Lock()
 	previous := s.settings
 	s.settings = &next
@@ -1073,7 +1127,10 @@ func (s *Service) ReplaceSettings(next AppSettings) error {
 		s.mu.Lock()
 		s.settings = previous
 		s.mu.Unlock()
+		s.saveMu.Unlock()
 		return err
 	}
+	s.saveMu.Unlock()
+	s.notifyChange()
 	return nil
 }

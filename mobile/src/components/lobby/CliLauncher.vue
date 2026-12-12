@@ -11,17 +11,25 @@
  */
 import { computed, reactive, ref, watch } from 'vue';
 import { CLI_METAS, type CliMeta } from '../../stores/lobby';
-import type { CLIAvailability, CLIType, CreateSessionRequest, LaunchSettings } from '../../lib/contract';
+import {
+  AGY_NATIVE_PROVIDER_REF,
+  type CLIAvailability,
+  type CLIType,
+  type CreateSessionRequest,
+  type LaunchSettings,
+} from '../../lib/contract';
 
 const props = defineProps<{
   availability: CLIAvailability[];
   /** 当前正在启动的 CLI（防连点）；null = 空闲。 */
   launching: CLIType | null;
   settings?: LaunchSettings;
+  refreshingSettings?: boolean;
 }>();
 
 const emit = defineEmits<{
   launch: [request: CreateSessionRequest];
+  'refresh-settings': [];
 }>();
 
 const selectedCLI = ref<CLIType | null>(null);
@@ -31,9 +39,25 @@ const cliSettings = computed(() => props.settings?.clis.find((item) => item.cliT
 const defaults = computed(() => cliSettings.value?.defaults);
 const defaultPreset = computed(() => cliSettings.value?.presets.find((p) => p.ref === defaults.value?.presetRef));
 const defaultProvider = computed(() => defaultPreset.value?.providerRef || defaults.value?.providerRef);
+
+const hasUnlistedDefaultProvider = computed(() =>
+  !!defaults.value?.providerRef && !(cliSettings.value?.providers.some((p) => p.ref === defaults.value?.providerRef)));
+const hasUnlistedDefaultPreset = computed(() =>
+  !!defaults.value?.presetRef && !(cliSettings.value?.presets.some((p) => p.ref === defaults.value?.presetRef)));
+const hasUnlistedDefaultShell = computed(() =>
+  !!defaults.value?.shellRef && !(props.settings?.shells.some((s) => s.path === defaults.value?.shellRef)));
+
 const providerRef = computed(() => draft.providerRef || defaultProvider.value);
-const presets = computed(() => (cliSettings.value?.presets ?? []).filter((p) =>
-  !providerRef.value || !p.providerRef || p.providerRef === providerRef.value));
+const presets = computed(() => {
+  const all = cliSettings.value?.presets ?? [];
+  if (providerRef.value) {
+    return all.filter((p) => !p.providerRef || p.providerRef === providerRef.value);
+  }
+  if ((cliSettings.value?.providers.length ?? 0) > 0) {
+    return all.filter((p) => !p.providerRef);
+  }
+  return all;
+});
 const selectedPreset = computed(() => presets.value.find((p) => p.ref === draft.presetRef));
 const inheritedModelLabel = computed(() => {
   const preset = selectedPreset.value ?? defaultPreset.value;
@@ -41,24 +65,68 @@ const inheritedModelLabel = computed(() => {
   const model = preset?.modelRef || (!defaults.value?.presetRef && !draft.presetRef && defaults.value?.modelRef);
   return model ? `${label} · ${model}` : label;
 });
+const selectedProvider = computed(() =>
+  cliSettings.value?.providers.find((p) => p.ref === providerRef.value));
 const models = computed(() => {
-  const provider = cliSettings.value?.providers.find((p) => p.ref === providerRef.value);
-  const candidates = [provider?.defaultModel, ...presets.value
+  const candidates = [selectedProvider.value?.defaultModel, ...presets.value
     .filter((p) => !p.providerRef || p.providerRef === providerRef.value).map((p) => p.modelRef)];
   return [...new Set(candidates.filter((model): model is string => !!model))];
 });
+const showModelOverride = computed(() =>
+  (selectedCLI.value === 'codex' || selectedCLI.value === 'pi' || selectedCLI.value === 'agy') &&
+  draft.providerRef !== AGY_NATIVE_PROVIDER_REF &&
+  selectedProvider.value?.kind !== 'pi-login');
+
 // Omitting presetRef inherits the host recipe; it cannot clear another provider's preset.
 const canInheritPreset = computed(() => !draft.providerRef || !defaults.value?.presetRef ||
   !defaultProvider.value || defaultProvider.value === draft.providerRef);
 const presetConflict = computed(() => !draft.presetRef && !canInheritPreset.value);
+const noPresetsForProvider = computed(() =>
+  !!cliSettings.value &&
+  cliSettings.value.providers.length > 0 &&
+  !!draft.providerRef &&
+  presets.value.length === 0);
+const launchBlocked = computed(() => presetConflict.value || noPresetsForProvider.value);
 
 function chooseCLI(cliType: CLIType): void {
   selectedCLI.value = cliType;
   draft.workdir = props.settings?.workdirs[0]?.path ?? '';
-  draft.providerRef = cliSettings.value?.providers.find((p) => p.ref === defaultProvider.value)?.ref ?? '';
-  draft.presetRef = defaultPreset.value?.ref ?? '';
+
+  const providers = cliSettings.value?.providers ?? [];
+  if (providers.length === 0) {
+    draft.providerRef = '';
+  } else {
+    const matchedDefault = providers.find((p) => p.ref === defaultProvider.value);
+    if (matchedDefault) {
+      draft.providerRef = matchedDefault.ref;
+    } else if (!hasUnlistedDefaultProvider.value && !hasUnlistedDefaultPreset.value) {
+      const allPresets = cliSettings.value?.presets ?? [];
+      const firstWithPreset = providers.find((prov) =>
+        allPresets.some((p) => p.providerRef === prov.ref));
+      draft.providerRef = firstWithPreset?.ref ?? providers[0].ref;
+    } else {
+      draft.providerRef = '';
+    }
+  }
+
+  if (defaultPreset.value && presets.value.some((p) => p.ref === defaultPreset.value?.ref)) {
+    draft.presetRef = defaultPreset.value.ref;
+  } else if (!hasUnlistedDefaultPreset.value && presets.value.length > 0) {
+    draft.presetRef = presets.value[0].ref;
+  } else {
+    draft.presetRef = '';
+  }
+
   draft.modelRef = '';
-  draft.shellRef = props.settings?.shells.find((s) => s.path === defaults.value?.shellRef)?.path ?? '';
+
+  const matchedShell = props.settings?.shells.find((s) => s.path === defaults.value?.shellRef);
+  if (matchedShell) {
+    draft.shellRef = matchedShell.path;
+  } else if (!hasUnlistedDefaultShell.value && (props.settings?.shells.length ?? 0) > 0) {
+    draft.shellRef = props.settings!.shells[0].path;
+  } else {
+    draft.shellRef = '';
+  }
 }
 
 function applyPreset(): void {
@@ -71,30 +139,63 @@ function applyPreset(): void {
 }
 
 function applyProvider(): void {
-  if (!draft.providerRef) draft.presetRef = defaultPreset.value?.ref ?? '';
-  else if (!selectedPreset.value) draft.presetRef = presets.value[0]?.ref ?? '';
+  if (!draft.providerRef) {
+    draft.presetRef = defaultPreset.value?.ref ?? '';
+  } else {
+    draft.presetRef = presets.value[0]?.ref ?? '';
+  }
   draft.modelRef = '';
 }
 
 // A lobby refresh may remove options while the form is open. Never submit a
-// stale ref hidden behind a now-blank native select.
+// stale ref hidden behind a now-blank native select; keep valid selections intact.
 watch(() => props.settings, () => {
-  if (selectedCLI.value && (
+  if (!selectedCLI.value) return;
+  const stale =
     (draft.workdir && !props.settings?.workdirs.some((p) => p.path === draft.workdir)) ||
     (draft.providerRef && !cliSettings.value?.providers.some((p) => p.ref === draft.providerRef)) ||
     (draft.presetRef && !selectedPreset.value) ||
     (draft.modelRef && !models.value.includes(draft.modelRef)) ||
-    (draft.shellRef && !props.settings?.shells.some((p) => p.path === draft.shellRef))
-  )) chooseCLI(selectedCLI.value);
+    (draft.shellRef && !props.settings?.shells.some((p) => p.path === draft.shellRef));
+  if (stale) {
+    chooseCLI(selectedCLI.value);
+    return;
+  }
+  if (!draft.workdir && (props.settings?.workdirs.length ?? 0) > 0) {
+    draft.workdir = props.settings!.workdirs[0].path;
+  }
+  if (!draft.providerRef && !hasUnlistedDefaultProvider.value && (cliSettings.value?.providers.length ?? 0) > 0) {
+    const providers = cliSettings.value!.providers;
+    const matchedDefault = providers.find((p) => p.ref === defaultProvider.value);
+    if (matchedDefault) {
+      draft.providerRef = matchedDefault.ref;
+    } else if (!hasUnlistedDefaultPreset.value) {
+      const allPresets = cliSettings.value?.presets ?? [];
+      const firstWithPreset = providers.find((prov) =>
+        allPresets.some((p) => p.providerRef === prov.ref));
+      draft.providerRef = firstWithPreset?.ref ?? providers[0].ref;
+    }
+  }
+  if (!draft.presetRef && !hasUnlistedDefaultPreset.value && presets.value.length > 0) {
+    if (defaultPreset.value && presets.value.some((p) => p.ref === defaultPreset.value?.ref)) {
+      draft.presetRef = defaultPreset.value.ref;
+    } else {
+      draft.presetRef = presets.value[0].ref;
+    }
+  }
+  if (!draft.shellRef && !hasUnlistedDefaultShell.value && (props.settings?.shells.length ?? 0) > 0) {
+    const matchedShell = props.settings!.shells.find((s) => s.path === defaults.value?.shellRef);
+    draft.shellRef = matchedShell ? matchedShell.path : props.settings!.shells[0].path;
+  }
 });
 
 function submit(): void {
-  if (!selectedCLI.value || !isAvailable(selectedCLI.value) || props.launching || presetConflict.value) return;
+  if (!selectedCLI.value || !isAvailable(selectedCLI.value) || props.launching || launchBlocked.value) return;
   const request: CreateSessionRequest = { cliType: selectedCLI.value };
   if (draft.workdir.trim()) request.workdir = draft.workdir.trim();
   if (draft.providerRef) request.providerRef = draft.providerRef;
   if (draft.presetRef) request.presetRef = draft.presetRef;
-  if (draft.modelRef.trim()) request.modelRef = draft.modelRef.trim();
+  if (showModelOverride.value && draft.modelRef.trim()) request.modelRef = draft.modelRef.trim();
   if (draft.shellRef) request.shellRef = draft.shellRef;
   emit('launch', request);
 }
@@ -152,7 +253,17 @@ function cliIcon(meta: CliMeta): string {
     <form v-if="selectedCLI" class="launch-settings" @submit.prevent="submit">
       <div class="settings-heading">
         <strong>{{ CLI_METAS.find((item) => item.cliType === selectedCLI)?.label }} 会话设置</strong>
-        <button type="button" class="settings-close" aria-label="关闭会话设置" @click="selectedCLI = null">×</button>
+        <div class="settings-actions">
+          <button
+            type="button"
+            class="settings-refresh"
+            :disabled="refreshingSettings"
+            @click="emit('refresh-settings')"
+          >
+            {{ refreshingSettings ? '同步中…' : '同步配置' }}
+          </button>
+          <button type="button" class="settings-close" aria-label="关闭会话设置" @click="selectedCLI = null">×</button>
+        </div>
       </div>
       <label>
         工作目录
@@ -164,18 +275,18 @@ function cliIcon(meta: CliMeta): string {
       <label v-if="(cliSettings?.providers.length ?? 0) > 0">
         服务提供商
         <select class="settings-field" name="providerRef" v-model="draft.providerRef" @change="applyProvider">
-          <option value="">宿主默认{{ defaults?.providerRef ? ` · ${defaults.providerRef}` : '' }}</option>
+          <option v-if="hasUnlistedDefaultProvider || !draft.providerRef" value="">宿主默认{{ defaults?.providerRef ? ` · ${defaults.providerRef}` : '' }}</option>
           <option v-for="item in cliSettings?.providers ?? []" :key="item.ref" :value="item.ref">{{ item.label || item.ref }}</option>
         </select>
       </label>
       <label v-if="(cliSettings?.presets.length ?? 0) > 0">
-        终端预设
+        预设配置
         <select class="settings-field" name="presetRef" v-model="draft.presetRef" @change="applyPreset" :disabled="!presets.length">
-          <option v-if="canInheritPreset || !presets.length" value="">{{ presetConflict ? '暂无匹配预设' : '宿主默认' + (defaults?.presetRef ? ` · ${defaultPreset?.label || defaults.presetRef}` : '') }}</option>
+          <option v-if="(hasUnlistedDefaultPreset && canInheritPreset) || !presets.length || !draft.presetRef" value="">{{ launchBlocked ? '暂无匹配预设' : '宿主默认' + (defaults?.presetRef ? ` · ${defaultPreset?.label || defaults.presetRef}` : '') }}</option>
           <option v-for="item in presets" :key="item.ref" :value="item.ref">{{ item.label || item.ref }}</option>
         </select>
       </label>
-      <label v-if="selectedCLI === 'codex' || selectedCLI === 'pi' || selectedCLI === 'agy'">
+      <label v-if="showModelOverride">
         模型（可选覆盖）
         <select class="settings-field" name="modelRef" v-model="draft.modelRef" :disabled="!models.length">
           <option value="">{{ inheritedModelLabel }}</option>
@@ -185,12 +296,13 @@ function cliIcon(meta: CliMeta): string {
       <label>
         Shell
         <select class="settings-field" name="shellRef" v-model="draft.shellRef">
-          <option value="">宿主默认{{ defaults?.shellRef ? ` · ${defaults.shellRef}` : '' }}</option>
+          <option value="">{{ defaults?.shellRef ? `宿主默认 · ${defaults.shellRef}` : '使用宿主默认 Shell' }}</option>
           <option v-for="item in settings?.shells ?? []" :key="item.path" :value="item.path">{{ item.label || item.path }}</option>
         </select>
       </label>
       <small v-if="presetConflict" role="status">宿主默认预设不属于当前提供商。请选择匹配的预设，或切换提供商。</small>
-      <button class="launch-submit" type="submit" :disabled="launching !== null || !isAvailable(selectedCLI) || presetConflict">
+      <small v-else-if="noPresetsForProvider" role="status">当前服务提供商暂无匹配预设，请先在桌面端为其配置预设或切换提供商。</small>
+      <button class="launch-submit" type="submit" :disabled="launching !== null || !isAvailable(selectedCLI) || launchBlocked">
         {{ launching === selectedCLI ? '启动中…' : '启动会话' }}
       </button>
     </form>
@@ -287,14 +399,17 @@ function cliIcon(meta: CliMeta): string {
   background: var(--VT-surface);
 }
 
-.settings-heading { display: flex; align-items: center; justify-content: space-between; }
+.settings-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.settings-actions { display: inline-flex; align-items: center; gap: 4px; }
+.settings-refresh { min-height: 44px; padding: 0 10px; border: 1px solid var(--VT-border-strong); border-radius: 8px; background: transparent; color: var(--VT-text-secondary); font-size: 12px; font-weight: 600; cursor: pointer; }
+.settings-refresh:disabled { opacity: .5; cursor: not-allowed; }
 .settings-close { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: var(--VT-text-secondary); font-size: 24px; }
 .launch-settings label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; color: var(--VT-text-secondary); font-size: 13px; }
 .settings-field { width: 100%; min-width: 0; box-sizing: border-box; min-height: 44px; padding: 9px 10px; border: 1px solid var(--VT-border); border-radius: 8px; background: var(--VT-canvas); color: var(--VT-text); font: inherit; font-size: 16px; text-overflow: ellipsis; }
 .settings-field:disabled { color: var(--VT-text-secondary); }
 .launch-submit:disabled { opacity: .6; }
 .launch-submit { min-height: 44px; border: 0; border-radius: 8px; background: var(--VT-accent-strong); color: white; font-weight: 700; }
-.settings-field:focus-visible, .launch-submit:focus-visible, .settings-close:focus-visible { outline: 2px solid var(--VT-accent); outline-offset: 2px; }
+.settings-field:focus-visible, .launch-submit:focus-visible, .settings-close:focus-visible, .settings-refresh:focus-visible { outline: 2px solid var(--VT-accent); outline-offset: 2px; }
 
 @media (hover: hover) {
   .cli-card:hover:not(:disabled) {

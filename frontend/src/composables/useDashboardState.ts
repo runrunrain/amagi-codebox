@@ -42,6 +42,45 @@ const state = reactive({
   initialized: false,
 })
 
+function effectiveShell(shell: string, custom: string): string {
+  return shell === '__custom__' ? custom.trim() : shell
+}
+
+function normalizeShellPathForMatch(p: string): string {
+  const trimmed = p.trim()
+  if (!trimmed) return ''
+  const slashNormalized = trimmed.replace(/\\/g, '/')
+  if (/^[a-zA-Z]:\//.test(slashNormalized) || trimmed.includes('\\')) {
+    return slashNormalized.toLowerCase()
+  }
+  return slashNormalized
+}
+
+function restoreShell(
+  raw: string | undefined,
+  fallback: string,
+  builtinShells: Array<{ value: string; resolvedPath?: string }>,
+  savedShellPaths: Set<string>,
+): { shell: string; customPath: string } {
+  const trimmed = (raw || '').trim()
+  if (!trimmed || trimmed === '__custom__') {
+    return { shell: fallback, customPath: '' }
+  }
+  const normalized = normalizeShellPathForMatch(trimmed)
+  for (const builtin of builtinShells) {
+    if (builtin.value === trimmed) {
+      return { shell: builtin.value, customPath: '' }
+    }
+    if (builtin.resolvedPath && normalizeShellPathForMatch(builtin.resolvedPath) === normalized) {
+      return { shell: builtin.value, customPath: '' }
+    }
+  }
+  if (savedShellPaths.has(trimmed)) {
+    return { shell: trimmed, customPath: '' }
+  }
+  return { shell: '__custom__', customPath: trimmed }
+}
+
 export function useDashboardState() {
   const platformCaps = usePlatformCapabilities()
 
@@ -49,11 +88,15 @@ export function useDashboardState() {
    * 从后端 GetDashboardDefaults 初始化默认值（仅一次）。
    * 需在平台能力 ensure() 完成后调用。
    */
-  async function initDefaults() {
+  async function initDefaults(savedShellPaths: string[] = []) {
     if (state.initialized) return
     try {
       const d = await settingsApi.getDashboardDefaults()
       const shellFallback = platformCaps.defaultShellKey.value || ''
+      const builtinShells = platformCaps.builtinShellOptions.value
+      const savedSet = new Set<string>(
+        savedShellPaths.map(s => s.trim()).filter(s => !!s && s !== '__custom__'),
+      )
       if (d.provider) state.provider = d.provider
       if (d.preset) state.preset = d.preset
       state.openCodePresetKey = d.openCodePresetKey || ''
@@ -69,11 +112,26 @@ export function useDashboardState() {
       state.codexMode = d.codexMode || 'embedded'
       state.piMode = d.piMode || 'embedded'
       state.agyMode = d.agyMode || 'embedded'
-      state.claudeShell = d.claudeShell || d.shell || shellFallback
-      state.openCodeShell = d.openCodeShell || d.shell || shellFallback
-      state.codexShell = d.codexShell || d.shell || shellFallback
-      state.piShell = d.piShell || d.shell || shellFallback
-      state.agyShell = d.agyShell || d.shell || shellFallback
+
+      const claudeShell = restoreShell(d.claudeShell || d.shell, shellFallback, builtinShells, savedSet)
+      state.claudeShell = claudeShell.shell
+      state.claudeCustomShellPath = claudeShell.customPath
+
+      const openCodeShell = restoreShell(d.openCodeShell || d.shell, shellFallback, builtinShells, savedSet)
+      state.openCodeShell = openCodeShell.shell
+      state.openCodeCustomShellPath = openCodeShell.customPath
+
+      const codexShell = restoreShell(d.codexShell || d.shell, shellFallback, builtinShells, savedSet)
+      state.codexShell = codexShell.shell
+      state.codexCustomShellPath = codexShell.customPath
+
+      const piShell = restoreShell(d.piShell || d.shell, shellFallback, builtinShells, savedSet)
+      state.piShell = piShell.shell
+      state.piCustomShellPath = piShell.customPath
+
+      const agyShell = restoreShell(d.agyShell || d.shell, shellFallback, builtinShells, savedSet)
+      state.agyShell = agyShell.shell
+      state.agyCustomShellPath = agyShell.customPath
     } catch (err) {
       console.error('Failed to load dashboard defaults:', err)
     }
@@ -85,6 +143,11 @@ export function useDashboardState() {
    */
   async function persistDefaults() {
     try {
+      const claudeShell = effectiveShell(state.claudeShell, state.claudeCustomShellPath)
+      const openCodeShell = effectiveShell(state.openCodeShell, state.openCodeCustomShellPath)
+      const codexShell = effectiveShell(state.codexShell, state.codexCustomShellPath)
+      const piShell = effectiveShell(state.piShell, state.piCustomShellPath)
+      const agyShell = effectiveShell(state.agyShell, state.agyCustomShellPath)
       await settingsApi.setDashboardDefaults({
         provider: state.provider,
         preset: state.preset,
@@ -92,17 +155,17 @@ export function useDashboardState() {
         openCodePreset: '',
         openCodePresetKey: state.openCodePresetKey,
         mode: state.claudeMode,
-        shell: state.claudeShell,
+        shell: claudeShell,
         claudeMode: state.claudeMode,
-        claudeShell: state.claudeShell,
+        claudeShell,
         openCodeMode: state.openCodeMode,
-        openCodeShell: state.openCodeShell,
+        openCodeShell,
         codexMode: state.codexMode,
-        codexShell: state.codexShell,
+        codexShell,
         piMode: state.piMode,
-        piShell: state.piShell,
+        piShell,
         agyMode: state.agyMode,
-        agyShell: state.agyShell,
+        agyShell,
       })
     } catch (err) {
       console.error('Failed to persist dashboard defaults:', err)
@@ -122,6 +185,16 @@ export function useDashboardState() {
     state.agyProvider = ''
     state.agyModel = ''
     state.workDir = ''
+    state.claudeShell = ''
+    state.openCodeShell = ''
+    state.codexShell = ''
+    state.piShell = ''
+    state.agyShell = ''
+    state.claudeCustomShellPath = ''
+    state.openCodeCustomShellPath = ''
+    state.codexCustomShellPath = ''
+    state.piCustomShellPath = ''
+    state.agyCustomShellPath = ''
     state.initialized = false
   }
 

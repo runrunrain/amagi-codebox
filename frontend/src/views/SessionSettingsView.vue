@@ -107,7 +107,12 @@
               v-for="s in builtinShellOptions"
               :key="s.value"
               :value="s.value"
-            >{{ s.label }}</option>
+            >{{ s.available ? s.label : `${s.label}（未安装）` }}</option>
+            <option
+              v-for="s in customShellOptions"
+              :key="s.path"
+              :value="s.path"
+            >{{ s.label || s.path }}</option>
             <option value="__custom__">自定义路径</option>
           </select>
         </div>
@@ -253,6 +258,7 @@ import { usePlatformCapabilities } from '../composables/usePlatformCapabilities'
 import { useToast } from '../composables/useToast'
 
 import * as providerApi from '../api/provider'
+import * as settingsApi from '../api/settings'
 import { getPiLoginProviders, getPiLoginPresets, piLoginSelections, type PiLoginProvider } from '../api/piLogin'
 import { reconcilePiLaunchSelection } from './piLaunchSelection'
 import { BrowseDirectory, GetSavedWorkDirs, AddSavedWorkDir, RemoveSavedWorkDir } from '../../wailsjs/go/main/App'
@@ -272,6 +278,7 @@ const remoteClientStore = useRemoteClientStore()
 
 const browsing = ref(false)
 const savedWorkDirs = ref<WorkDirEntry[]>([])
+const savedShellPaths = ref<settings.ShellEntry[]>([])
 
 // 添加目录到收藏夹相关状态
 const addDialogOpen = ref(false)
@@ -292,7 +299,12 @@ const piLoginProviders = ref<PiLoginProvider[]>([])
 // 供侧栏/启动 composable 共同禁启；两者都不持久化。
 const piLoginLoadError = ref<string | null>(null)
 const piLoginNotice = ref('')
-const agyPresets = ref<MergedTerminalPreset[]>([])
+const agyPresets = computed<MergedTerminalPreset[]>(() =>
+  codexPresets.value.filter((p) => {
+    const prov = openaiProviders.value[p.provider]
+    return (prov?.openai?.wire_api || '').trim().toLowerCase() !== 'responses'
+  }),
+)
 const openCodePresetList = ref<Array<{ key: string; name: string; description: string; bindingCount: number }>>([])
 
 // --- 引擎选项（方块浮标数据，顺序：ClaudeCode -> Pi -> OpenCode -> Antigravity CLI -> Codex）---
@@ -449,6 +461,38 @@ function extractOpenCodeModelName(p: { key: string; name: string; description: s
 
 const launchModes = computed(() => platformCaps.launchModes.value)
 const builtinShellOptions = computed(() => platformCaps.builtinShellOptions.value)
+function normalizeShellPathForMatch(p: string): string {
+  const trimmed = p.trim()
+  if (!trimmed) return ''
+  const slashNormalized = trimmed.replace(/\\/g, '/')
+  if (/^[a-zA-Z]:\//.test(slashNormalized) || trimmed.includes('\\')) {
+    return slashNormalized.toLowerCase()
+  }
+  return slashNormalized
+}
+
+const customShellOptions = computed(() => {
+  const builtinKeys = new Set<string>()
+  const builtinPaths = new Set<string>()
+  for (const s of builtinShellOptions.value) {
+    if (s.value) builtinKeys.add(s.value.trim())
+    if (s.resolvedPath) {
+      const norm = normalizeShellPathForMatch(s.resolvedPath)
+      if (norm) builtinPaths.add(norm)
+    }
+  }
+  const seen = new Set<string>()
+  const result: settings.ShellEntry[] = []
+  for (const entry of savedShellPaths.value) {
+    const trimmed = (entry.path || '').trim()
+    if (!trimmed || trimmed === '__custom__') continue
+    const norm = normalizeShellPathForMatch(trimmed)
+    if (builtinKeys.has(trimmed) || builtinPaths.has(norm) || seen.has(norm)) continue
+    seen.add(norm)
+    result.push({ ...entry, path: trimmed })
+  }
+  return result
+})
 
 // --- 校验与自动同步（照搬旧逻辑） ---
 function validateClaudePreset() {
@@ -609,6 +653,15 @@ async function handleBrowse() {
   }
 }
 
+async function loadSavedShellPaths() {
+  try {
+    savedShellPaths.value = (await settingsApi.getShellPaths()) || []
+  } catch (err) {
+    console.error('[SessionSettingsView.loadSavedShellPaths]', err)
+    savedShellPaths.value = []
+  }
+}
+
 async function loadSavedWorkDirs() {
   try {
     savedWorkDirs.value = await GetSavedWorkDirs()
@@ -729,7 +782,6 @@ async function loadTerminalPresets() {
     const sharedOpenAI = openai || []
     const markedAnthropic = (anthropic || []).filter(p => p.harness_sync)
     codexPresets.value = sharedOpenAI
-    agyPresets.value = sharedOpenAI
     let loginSelections: MergedTerminalPreset[] = []
     try {
       const [providers, presets] = await Promise.all([getPiLoginProviders(), getPiLoginPresets()])
@@ -785,8 +837,9 @@ onMounted(async () => {
     loadTerminalPresets(),
     loadOpenCodePresets(),
     loadSavedWorkDirs(),
+    loadSavedShellPaths(),
   ])
-  await initDefaults()
+  await initDefaults(customShellOptions.value.map(s => s.path))
 
   // 默认 provider 兜底
   if (!dashState.provider && Object.keys(anthropicProviders.value).length > 0) {

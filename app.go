@@ -481,6 +481,11 @@ func NewApp(mobileAssets embed.FS) *App {
 	// desktop-equivalent builder 未接线，因此两条路径一致地 fail closed。
 	app.Remote = remote.NewServerWithSecurity(8680, app.remoteAdapter(), log, mobileAssets,
 		remote.NewProductionSecurityOptions(configDir, app.buildRemoteHostSummary))
+	// 前端直连 Wails 绑定服务（Settings/Config/Paths）的写路径绕过 App 门面，
+	// 经包级 SetChangeListener 统一失效远程 HostSummary 缓存（不新增导出方法）。
+	settings.SetChangeListener(app.Settings, app.invalidateRemoteHostSummary)
+	config.SetChangeListener(app.Config, app.invalidateRemoteHostSummary)
+	paths.SetChangeListener(app.Paths, app.invalidateRemoteHostSummary)
 	// 方案 P：注入用户主目录，供 List 回填已退出 claudecode 会话的标题（直读历史 jsonl）。
 	// 获取失败时记日志但不阻塞启动（标题功能降级，不影响会话启动主流程）。
 	if home, homeErr := os.UserHomeDir(); homeErr != nil {

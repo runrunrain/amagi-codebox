@@ -58,11 +58,31 @@ func TestNormalizeDashboardDefaults_AgyModeAndShell(t *testing.T) {
 		t.Fatalf("AgyShell = %q, want zsh (follows Shell)", d.AgyShell)
 	}
 
-	// 无全局 Shell：回退 pwsh。
+	// 无全局 Shell：回退平台默认 fillShell（darwin=zsh，windows=wsl）。
 	d2 := DashboardDefaults{}
 	normalizeDashboardDefaultsForOS(&d2, "darwin")
-	if d2.AgyShell != "pwsh" {
-		t.Fatalf("AgyShell = %q, want pwsh fallback", d2.AgyShell)
+	if d2.AgyShell != "zsh" {
+		t.Fatalf("AgyShell = %q, want zsh fallback on darwin", d2.AgyShell)
+	}
+	d2Win := DashboardDefaults{}
+	normalizeDashboardDefaultsForOS(&d2Win, "windows")
+	if d2Win.AgyShell != "wsl" {
+		t.Fatalf("AgyShell = %q, want wsl fallback on windows", d2Win.AgyShell)
+	}
+
+	// 前端哨兵值 "__custom__" 必须被清洗为平台默认，不得落盘污染。
+	dSentinel := DashboardDefaults{
+		Shell:         "__custom__",
+		ClaudeShell:   "__custom__",
+		OpenCodeShell: "__custom__",
+		CodexShell:    "__custom__",
+		PiShell:       "__custom__",
+		AgyShell:      "__custom__",
+	}
+	normalizeDashboardDefaultsForOS(&dSentinel, "windows")
+	if dSentinel.Shell != "wsl" || dSentinel.ClaudeShell != "wsl" || dSentinel.OpenCodeShell != "wsl" ||
+		dSentinel.CodexShell != "wsl" || dSentinel.PiShell != "wsl" || dSentinel.AgyShell != "wsl" {
+		t.Fatalf("__custom__ sentinel leaked: %+v", dSentinel)
 	}
 
 	// 显式值保留。

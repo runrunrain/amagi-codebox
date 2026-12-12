@@ -312,8 +312,12 @@ func (a *App) launchEmbeddedPTYWithClaims(reservation *session.CreateReservation
 	}
 	a.control.FinishCompositeActivation(preparedActivation)
 	if a.remoteDefaults != nil {
-		if err := a.remoteDefaults.RecordDesktopActivation(recipe); err != nil && a.Log != nil {
-			a.Log.Warn("session", "记录 remote launch default 失败", err.Error())
+		if err := a.remoteDefaults.RecordDesktopActivation(recipe); err != nil {
+			if a.Log != nil {
+				a.Log.Warn("session", "记录 remote launch default 失败", err.Error())
+			}
+		} else {
+			a.invalidateRemoteHostSummary()
 		}
 	}
 
@@ -372,8 +376,12 @@ func (a *App) finalizeExternalAuthority(sessionID string, result *launcher.Launc
 		return err
 	}
 	if a.remoteDefaults != nil {
-		if err := a.remoteDefaults.RecordDesktopActivation(recipe); err != nil && a.Log != nil {
-			a.Log.Warn("session", "记录 remote launch default 失败", err.Error())
+		if err := a.remoteDefaults.RecordDesktopActivation(recipe); err != nil {
+			if a.Log != nil {
+				a.Log.Warn("session", "记录 remote launch default 失败", err.Error())
+			}
+		} else {
+			a.invalidateRemoteHostSummary()
 		}
 	}
 	return nil

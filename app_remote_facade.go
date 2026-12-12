@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -16,6 +17,8 @@ import (
 	"amagi-codebox/internal/config"
 	"amagi-codebox/internal/launchplan"
 	"amagi-codebox/internal/paths"
+	"amagi-codebox/internal/piconfig"
+	"amagi-codebox/internal/platform"
 	"amagi-codebox/internal/remote"
 	"amagi-codebox/internal/remote/contract"
 	"amagi-codebox/internal/settings"
@@ -23,6 +26,44 @@ import (
 
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
+
+var (
+	remoteWSLDistroAvailableFn = func(env []string) bool {
+		return platform.DefaultWSLDistro(env) != ""
+	}
+	remoteShellExecutableExistsFn = func(path string) bool {
+		info, err := os.Stat(path)
+		return err == nil && !info.IsDir()
+	}
+	remotePiLoginProvidersFn = func(a *App) ([]piconfig.PiLoginProvider, error) {
+		if a == nil || a.PiConfig == nil {
+			return nil, nil
+		}
+		return a.PiConfig.GetPiLoginProviders()
+	}
+)
+
+func (a *App) invalidateRemoteHostSummary() {
+	if a == nil || a.Remote == nil {
+		return
+	}
+	a.Remote.InvalidateHostSummaryCache()
+}
+
+func (a *App) piLoginProviders() []piconfig.PiLoginProvider {
+	if remotePiLoginProvidersFn == nil {
+		return nil
+	}
+	providers, err := remotePiLoginProvidersFn(a)
+	if err != nil {
+		return nil
+	}
+	return providers
+}
+
+func isAgyGatewayProvider(p config.Provider) bool {
+	return p.IsOpenAICompatible() && (p.OpenAI == nil || p.OpenAI.EffectiveWireAPI() != "responses")
+}
 
 type RemoteWebUIStatusResult struct {
 	Openable                bool   `json:"openable"`
@@ -405,12 +446,162 @@ func (a *App) buildRemoteHostSummary() (contract.HostSummary, error) {
 	}, nil
 }
 
+func normalizeShellComparePath(raw string, isWindows bool) string {
+	cleaned := strings.TrimSpace(raw)
+	if cleaned == "" {
+		return ""
+	}
+	cleaned = strings.ReplaceAll(cleaned, "\\", "/")
+	cleaned = strings.TrimRight(cleaned, "/")
+	if isWindows {
+		cleaned = strings.ToLower(cleaned)
+	}
+	return cleaned
+}
+
+func shellExecutableBaseKey(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	normalized := strings.ReplaceAll(trimmed, "\\", "/")
+	if idx := strings.LastIndex(normalized, "/"); idx >= 0 {
+		normalized = normalized[idx+1:]
+	}
+	lower := strings.ToLower(normalized)
+	lower = strings.TrimSuffix(lower, ".exe")
+	return lower
+}
+
+func nonEmptyString(primary, fallback string) string {
+	if trimmed := strings.TrimSpace(primary); trimmed != "" {
+		return trimmed
+	}
+	return strings.TrimSpace(fallback)
+}
+
+type remoteShellCatalog struct {
+	isWindows bool
+	builtins  []platform.ShellDescriptor
+	shells    []contract.LaunchPathOption
+	seenNorm  map[string]string // normalized compare key -> canonical Path in shells
+}
+
+func (a *App) buildRemoteShellCatalog(caps platform.PlatformCapabilities) *remoteShellCatalog {
+	isWindows := strings.EqualFold(caps.OS, "windows")
+	cat := &remoteShellCatalog{
+		isWindows: isWindows,
+		shells:    []contract.LaunchPathOption{},
+		seenNorm:  map[string]string{},
+	}
+	for _, s := range caps.SupportedShells {
+		if !s.Available || strings.TrimSpace(s.ResolvedPath) == "" {
+			continue
+		}
+		if isWindows && strings.EqualFold(s.Key, "wsl") {
+			if remoteWSLDistroAvailableFn != nil && !remoteWSLDistroAvailableFn(os.Environ()) {
+				continue
+			}
+		}
+		label := nonEmptyString(s.Label, s.Key)
+		cat.builtins = append(cat.builtins, s)
+		cat.shells = append(cat.shells, contract.LaunchPathOption{Path: s.Key, Label: label})
+		cat.seenNorm[strings.ToLower(s.Key)] = s.Key
+		if normResolved := normalizeShellComparePath(s.ResolvedPath, isWindows); normResolved != "" {
+			cat.seenNorm[normResolved] = s.Key
+		}
+	}
+	if a.Settings != nil {
+		for _, item := range a.Settings.GetShellPaths() {
+			trimmed := strings.TrimSpace(item.Path)
+			if trimmed == "" || strings.EqualFold(trimmed, "__custom__") {
+				continue
+			}
+			if remoteShellExecutableExistsFn == nil || !remoteShellExecutableExistsFn(trimmed) {
+				continue
+			}
+			if cat.matchBuiltin(trimmed) != "" {
+				continue
+			}
+			cleaned := filepath.Clean(trimmed)
+			norm := normalizeShellComparePath(cleaned, isWindows)
+			if _, exists := cat.seenNorm[norm]; exists {
+				continue
+			}
+			label := nonEmptyString(item.Label, filepath.Base(cleaned))
+			cat.shells = append(cat.shells, contract.LaunchPathOption{Path: cleaned, Label: label})
+			cat.seenNorm[norm] = cleaned
+		}
+	}
+	return cat
+}
+
+func (c *remoteShellCatalog) matchBuiltin(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || strings.EqualFold(trimmed, "__custom__") {
+		return ""
+	}
+	normInput := normalizeShellComparePath(trimmed, c.isWindows)
+	isExplicitPath := strings.ContainsAny(trimmed, "/\\") || filepath.IsAbs(trimmed)
+	if isExplicitPath {
+		for _, s := range c.builtins {
+			if normInput != "" && normInput == normalizeShellComparePath(s.ResolvedPath, c.isWindows) {
+				return s.Key
+			}
+		}
+		return ""
+	}
+	baseKey := shellExecutableBaseKey(trimmed)
+	for _, s := range c.builtins {
+		if strings.EqualFold(trimmed, s.Key) || strings.EqualFold(trimmed, s.Label) {
+			return s.Key
+		}
+		if normInput != "" && normInput == normalizeShellComparePath(s.ResolvedPath, c.isWindows) {
+			return s.Key
+		}
+		if baseKey != "" && (baseKey == strings.ToLower(s.Key) || baseKey == shellExecutableBaseKey(s.ResolvedPath)) {
+			return s.Key
+		}
+	}
+	return ""
+}
+
+func (c *remoteShellCatalog) canonicalizeShellRef(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || strings.EqualFold(trimmed, "__custom__") {
+		return ""
+	}
+	if builtinKey := c.matchBuiltin(trimmed); builtinKey != "" {
+		return builtinKey
+	}
+	normInput := normalizeShellComparePath(trimmed, c.isWindows)
+	if existing, ok := c.seenNorm[normInput]; ok {
+		return existing
+	}
+	isExplicitPath := strings.ContainsAny(trimmed, "/\\") || filepath.IsAbs(trimmed)
+	if isExplicitPath && remoteShellExecutableExistsFn != nil && remoteShellExecutableExistsFn(trimmed) {
+		cleaned := filepath.Clean(trimmed)
+		normCleaned := normalizeShellComparePath(cleaned, c.isWindows)
+		if existing, ok := c.seenNorm[normCleaned]; ok {
+			return existing
+		}
+		c.shells = append(c.shells, contract.LaunchPathOption{Path: cleaned, Label: filepath.Base(cleaned)})
+		c.seenNorm[normCleaned] = cleaned
+		return cleaned
+	}
+	return ""
+}
+
 // buildRemoteLaunchSettings returns the complete authorized-device launch
 // form without exposing provider URLs, credentials or environment values.
 func (a *App) buildRemoteLaunchSettings() *contract.LaunchSettings {
+	caps := a.platformCapabilities()
+	shellCat := a.buildRemoteShellCatalog(caps)
+
 	settingsSurface := &contract.LaunchSettings{
-		Workdirs: []contract.LaunchPathOption{}, Shells: []contract.LaunchPathOption{},
-		CLIs: make([]contract.CLILaunchSettings, 0, len(contract.KnownCLITypes)),
+		Workdirs: []contract.LaunchPathOption{},
+		Shells:   []contract.LaunchPathOption{},
+		CLIs:     make([]contract.CLILaunchSettings, 0, len(contract.KnownCLITypes)),
 	}
 	seenWorkdirs := map[string]bool{}
 	addWorkdir := func(path, label string) {
@@ -418,10 +609,7 @@ func (a *App) buildRemoteLaunchSettings() *contract.LaunchSettings {
 		if path == "" || seenWorkdirs[path] {
 			return
 		}
-		label = strings.TrimSpace(label)
-		if label == "" {
-			label = filepath.Base(path)
-		}
+		label = nonEmptyString(label, filepath.Base(path))
 		settingsSurface.Workdirs = append(settingsSurface.Workdirs, contract.LaunchPathOption{Path: path, Label: label})
 		seenWorkdirs[path] = true
 	}
@@ -431,36 +619,14 @@ func (a *App) buildRemoteLaunchSettings() *contract.LaunchSettings {
 			addWorkdir(item.Path, item.Label)
 		}
 	}
+	var dashboard settings.DashboardDefaults
+	defaults := map[string]settings.RemoteLaunchDefaultV1{}
 	if a.Settings != nil {
 		for _, item := range a.Settings.GetSettings().SavedWorkDirs {
 			addWorkdir(item.Path, item.Label)
 		}
-		seenShells := map[string]bool{}
-		addShell := func(path, label string) {
-			path = strings.TrimSpace(path)
-			if path == "" || seenShells[path] {
-				return
-			}
-			label = strings.TrimSpace(label)
-			if label == "" {
-				label = filepath.Base(path)
-			}
-			settingsSurface.Shells = append(settingsSurface.Shells, contract.LaunchPathOption{Path: path, Label: label})
-			seenShells[path] = true
-		}
-		for _, item := range a.Settings.GetShellPaths() {
-			addShell(item.Path, item.Label)
-		}
-		dashboard := a.Settings.GetDashboardDefaults()
-		for _, item := range []struct{ path, label string }{
-			{dashboard.ClaudeShell, "Claude Code 默认 Shell"},
-			{dashboard.OpenCodeShell, "OpenCode 默认 Shell"},
-			{dashboard.CodexShell, "Codex 默认 Shell"},
-			{dashboard.PiShell, "Pi 默认 Shell"},
-			{dashboard.AgyShell, "agy 默认 Shell"},
-		} {
-			addShell(item.path, item.label)
-		}
+		dashboard = a.Settings.GetDashboardDefaults()
+		defaults = a.Settings.GetRemoteLaunchDefaultsV1()
 	}
 
 	providers := map[string]config.Provider{}
@@ -472,123 +638,269 @@ func (a *App) buildRemoteLaunchSettings() *contract.LaunchSettings {
 		providerKeys = append(providerKeys, key)
 	}
 	sort.Strings(providerKeys)
-	defaults := map[string]settings.RemoteLaunchDefaultV1{}
-	if a.Settings != nil {
-		defaults = a.Settings.GetRemoteLaunchDefaultsV1()
-	}
-	presetFormat := map[contract.CLIType]string{
-		contract.CLITypeClaudeCode: string(config.TerminalPresetAnthropic),
-		contract.CLITypeCodex:      string(config.TerminalPresetOpenAI),
-	}
-	// Pi opt-in 扩面（HarnessSync）：openai 桶（pi 原生桶）全量之外，
-	// anthropic 桶中带 HarnessSync 标记的预设附加在选择面末尾（撞 key 时
-	// openai 先注册胜出）；这些标记预设所属的 provider 即使非 OpenAI 兼容也
-	// 进入 Pi Providers 下拉——用户已显式标记其预设供 pi 消费。
-	// 两 CLI 共享同一份派生数据，先在循环外算好（marked provider 集合 +
-	// 合并预设项），循环内只消费。
-	markedHarnessSyncProviders := map[string]bool{}
-	piPresetOptions := []contract.LaunchPresetOption{}
+
+	var openaiMergedPresets []config.MergedTerminalPreset
+	var anthropicMergedPresets []config.MergedTerminalPreset
 	if a.Config != nil {
-		seenPiPresets := map[string]bool{}
 		if presets, err := a.Config.GetMergedTerminalPresets(string(config.TerminalPresetOpenAI)); err == nil {
-			for _, preset := range presets {
-				piPresetOptions = append(piPresetOptions, contract.LaunchPresetOption{
-					Ref: preset.Key, Label: preset.Label, ProviderRef: preset.Provider, ModelRef: preset.Model,
-				})
-				seenPiPresets[preset.Key] = true
-			}
+			openaiMergedPresets = presets
 		}
 		if presets, err := a.Config.GetMergedTerminalPresets(string(config.TerminalPresetAnthropic)); err == nil {
-			for _, preset := range presets {
-				if !preset.HarnessSync {
-					continue
+			anthropicMergedPresets = presets
+		}
+	}
+
+	// Pi: openai presets + marked anthropic HarnessSync presets + Pi Login presets.
+	markedHarnessSyncProviders := map[string]bool{}
+	piPresetOptions := make([]contract.LaunchPresetOption, 0, len(openaiMergedPresets))
+	seenPiPresets := map[string]bool{}
+	for _, preset := range openaiMergedPresets {
+		piPresetOptions = append(piPresetOptions, contract.LaunchPresetOption{
+			Ref: preset.Key, Label: nonEmptyString(preset.Label, preset.Key), ProviderRef: preset.Provider, ModelRef: preset.Model,
+		})
+		seenPiPresets[preset.Key] = true
+	}
+	for _, preset := range anthropicMergedPresets {
+		if !preset.HarnessSync {
+			continue
+		}
+		markedHarnessSyncProviders[preset.Provider] = true
+		if seenPiPresets[preset.Key] {
+			continue
+		}
+		piPresetOptions = append(piPresetOptions, contract.LaunchPresetOption{
+			Ref: preset.Key, Label: nonEmptyString(preset.Label, preset.Key), ProviderRef: preset.Provider, ModelRef: preset.Model,
+		})
+		seenPiPresets[preset.Key] = true
+	}
+	piLoginProvs := a.piLoginProviders()
+	piLoginByProvider := make(map[string]piconfig.PiLoginProvider, len(piLoginProvs))
+	piLoginByID := make(map[string]piconfig.PiLoginProvider, len(piLoginProvs))
+	for _, lp := range piLoginProvs {
+		piLoginByProvider[lp.Provider] = lp
+		piLoginByID[lp.ID] = lp
+	}
+	if a.Config != nil && len(piLoginProvs) > 0 {
+		if loginPresets, err := a.Config.GetPiLoginPresets(); err == nil {
+			loginKeys := make([]string, 0, len(loginPresets))
+			for key := range loginPresets {
+				loginKeys = append(loginKeys, key)
+			}
+			sort.Strings(loginKeys)
+			for _, key := range loginKeys {
+				preset := loginPresets[key]
+				source, ok := piLoginByProvider[preset.Provider]
+				if !ok {
+					source, ok = piLoginByID[preset.Provider]
 				}
-				markedHarnessSyncProviders[preset.Provider] = true
-				if seenPiPresets[preset.Key] {
+				if !ok || seenPiPresets[key] {
 					continue
 				}
 				piPresetOptions = append(piPresetOptions, contract.LaunchPresetOption{
-					Ref: preset.Key, Label: preset.Label, ProviderRef: preset.Provider, ModelRef: preset.Model,
+					Ref: key, Label: nonEmptyString(preset.Name, key), ProviderRef: source.ID, ModelRef: preset.Model,
 				})
-				seenPiPresets[preset.Key] = true
+				seenPiPresets[key] = true
 			}
 		}
 	}
+
+	// Agy: native auth + OpenAI Chat Completions gateway presets only (exclude
+	// Anthropic HarnessSync and wire_api == "responses").
+	agyGatewayProviderSet := map[string]bool{}
+	agyGatewayPresets := make([]contract.LaunchPresetOption, 0, len(openaiMergedPresets))
+	for _, preset := range openaiMergedPresets {
+		if preset.Key == contract.AgyNativePresetRef || preset.Provider == contract.AgyNativeProviderRef || preset.Provider == contract.AgyNativePresetRef {
+			continue
+		}
+		prov, exists := providers[preset.Provider]
+		if !exists || !isAgyGatewayProvider(prov) {
+			continue
+		}
+		agyGatewayProviderSet[preset.Provider] = true
+		agyGatewayPresets = append(agyGatewayPresets, contract.LaunchPresetOption{
+			Ref: preset.Key, Label: nonEmptyString(preset.Label, preset.Key), ProviderRef: preset.Provider, ModelRef: preset.Model,
+		})
+	}
+
+	defaultPlatformShell := shellCat.canonicalizeShellRef(caps.DefaultShellKey)
+	if defaultPlatformShell == "" && len(shellCat.shells) > 0 {
+		defaultPlatformShell = shellCat.shells[0].Path
+	}
+
 	for _, cliType := range contract.KnownCLITypes {
 		entry := contract.CLILaunchSettings{
-			CLIType: cliType, Providers: []contract.LaunchProviderOption{}, Presets: []contract.LaunchPresetOption{},
+			CLIType:   cliType,
+			Providers: []contract.LaunchProviderOption{},
+			Presets:   []contract.LaunchPresetOption{},
 		}
-		for _, key := range providerKeys {
-			provider := providers[key]
-			if cliType == contract.CLITypeClaudeCode && !provider.IsAnthropicCompatible() {
-				continue
+		switch cliType {
+		case contract.CLITypeClaudeCode:
+			for _, key := range providerKeys {
+				provider := providers[key]
+				if !provider.IsAnthropicCompatible() {
+					continue
+				}
+				entry.Providers = append(entry.Providers, contract.LaunchProviderOption{
+					Ref: key, Label: key, Kind: provider.EffectiveType(), DefaultModel: provider.DefaultModel,
+				})
 			}
-			if cliType == contract.CLITypeCodex && !provider.IsOpenAICompatible() {
-				continue
+			for _, preset := range anthropicMergedPresets {
+				entry.Presets = append(entry.Presets, contract.LaunchPresetOption{
+					Ref: preset.Key, Label: nonEmptyString(preset.Label, preset.Key), ProviderRef: preset.Provider, ModelRef: preset.Model,
+				})
 			}
-			// Pi：OpenAI 兼容全集 + anthropic 桶有 HarnessSync 标记预设的
-			// provider（opt-in 扩面，其余非 OpenAI 兼容 provider 仍排除）。
-			if (cliType == contract.CLITypePi || cliType == contract.CLITypeAgy) &&
-				!provider.IsOpenAICompatible() && !markedHarnessSyncProviders[key] {
-				continue
+
+		case contract.CLITypeCodex:
+			for _, key := range providerKeys {
+				provider := providers[key]
+				if !provider.IsOpenAICompatible() {
+					continue
+				}
+				entry.Providers = append(entry.Providers, contract.LaunchProviderOption{
+					Ref: key, Label: key, Kind: provider.EffectiveType(), DefaultModel: provider.DefaultModel,
+				})
 			}
-			entry.Providers = append(entry.Providers, contract.LaunchProviderOption{
-				Ref: key, Label: key, Kind: provider.EffectiveType(), DefaultModel: provider.DefaultModel,
+			for _, preset := range openaiMergedPresets {
+				entry.Presets = append(entry.Presets, contract.LaunchPresetOption{
+					Ref: preset.Key, Label: nonEmptyString(preset.Label, preset.Key), ProviderRef: preset.Provider, ModelRef: preset.Model,
+				})
+			}
+
+		case contract.CLITypePi:
+			seenPiProv := map[string]bool{}
+			for _, key := range providerKeys {
+				provider := providers[key]
+				if !provider.IsOpenAICompatible() && !markedHarnessSyncProviders[key] {
+					continue
+				}
+				entry.Providers = append(entry.Providers, contract.LaunchProviderOption{
+					Ref: key, Label: key, Kind: provider.EffectiveType(), DefaultModel: provider.DefaultModel,
+				})
+				seenPiProv[key] = true
+			}
+			for _, lp := range piLoginProvs {
+				if lp.ID == "" || seenPiProv[lp.ID] {
+					continue
+				}
+				entry.Providers = append(entry.Providers, contract.LaunchProviderOption{
+					Ref:   lp.ID,
+					Label: lp.Provider + " · 登录认证 (Pi)",
+					Kind:  "pi-login",
+				})
+				seenPiProv[lp.ID] = true
+			}
+			sort.Slice(entry.Providers, func(i, j int) bool {
+				return entry.Providers[i].Ref < entry.Providers[j].Ref
 			})
-		}
-		if a.Config != nil {
-			seenPresets := map[string]bool{}
-			if cliType == contract.CLITypeOpenCode {
+			entry.Presets = append(entry.Presets, piPresetOptions...)
+
+		case contract.CLITypeAgy:
+			entry.Providers = append(entry.Providers, contract.LaunchProviderOption{
+				Ref: contract.AgyNativeProviderRef, Label: "使用 agy 本机认证", Kind: "native",
+			})
+			for _, key := range providerKeys {
+				if key == contract.AgyNativeProviderRef || key == contract.AgyNativePresetRef {
+					continue
+				}
+				if !agyGatewayProviderSet[key] {
+					continue
+				}
+				provider := providers[key]
+				entry.Providers = append(entry.Providers, contract.LaunchProviderOption{
+					Ref: key, Label: key, Kind: provider.EffectiveType(), DefaultModel: provider.DefaultModel,
+				})
+			}
+			entry.Presets = append(entry.Presets, contract.LaunchPresetOption{
+				Ref: contract.AgyNativePresetRef, Label: "agy 默认模型", ProviderRef: contract.AgyNativeProviderRef,
+			})
+			entry.Presets = append(entry.Presets, agyGatewayPresets...)
+
+		case contract.CLITypeOpenCode:
+			// OpenCode presets carry their own multi-provider bindings; desktop
+			// always launches with an empty provider.
+			entry.Presets = append(entry.Presets, contract.LaunchPresetOption{
+				Ref: contract.OpenCodeGlobalPresetRef, Label: "使用全局配置",
+			})
+			if a.Config != nil {
 				openCodePresets := a.Config.GetOpenCodePresets()
 				keys := make([]string, 0, len(openCodePresets))
 				for key := range openCodePresets {
+					if key == contract.OpenCodeGlobalPresetRef {
+						continue
+					}
 					keys = append(keys, key)
 				}
 				sort.Strings(keys)
 				for _, key := range keys {
-					label := strings.TrimSpace(openCodePresets[key].Name)
-					if label == "" {
-						label = key
+					preset := openCodePresets[key]
+					name := nonEmptyString(preset.Name, key)
+					label := name
+					if len(preset.Bindings) > 0 {
+						label = fmt.Sprintf("%s (%d)", name, len(preset.Bindings))
 					}
 					entry.Presets = append(entry.Presets, contract.LaunchPresetOption{Ref: key, Label: label})
-					seenPresets[key] = true
-				}
-			}
-			format, usesCommonPresets := presetFormat[cliType]
-			if usesCommonPresets {
-				presets, err := a.Config.GetMergedTerminalPresets(format)
-				if err == nil {
-					for _, preset := range presets {
-						if seenPresets[preset.Key] {
-							continue
-						}
-						entry.Presets = append(entry.Presets, contract.LaunchPresetOption{
-							Ref: preset.Key, Label: preset.Label, ProviderRef: preset.Provider, ModelRef: preset.Model,
-						})
-						seenPresets[preset.Key] = true
-					}
-				}
-			} else if cliType == contract.CLITypePi || cliType == contract.CLITypeAgy {
-				// Pi 预设面：openai 桶全量 + anthropic 桶 HarnessSync 标记项
-				// 附加在后（piPresetOptions 已在循环外算好；seenPresets 去重
-				// 保留，撞 key 时先注册者胜出）。
-				for _, preset := range piPresetOptions {
-					if seenPresets[preset.Ref] {
-						continue
-					}
-					entry.Presets = append(entry.Presets, preset)
-					seenPresets[preset.Ref] = true
 				}
 			}
 		}
-		if refs, ok := defaults[string(cliType)]; ok {
-			entry.Defaults = &contract.LaunchDefaults{
-				ProviderRef: refs.ProviderRef, PresetRef: refs.PresetRef, ModelRef: refs.ModelRef,
-				ShellRef: refs.ShellRef,
+
+		// Sync entry.Defaults from RemoteLaunchDefaultsV1 + DashboardDefaults fallback.
+		refs, hasSaved := defaults[string(cliType)]
+		def := contract.LaunchDefaults{
+			ProviderRef: strings.TrimSpace(refs.ProviderRef),
+			PresetRef:   strings.TrimSpace(refs.PresetRef),
+			ModelRef:    strings.TrimSpace(refs.ModelRef),
+			ShellRef:    strings.TrimSpace(refs.ShellRef),
+		}
+		switch cliType {
+		case contract.CLITypeClaudeCode:
+			if def.ProviderRef == "" {
+				def.ProviderRef = strings.TrimSpace(dashboard.Provider)
+			}
+			if def.PresetRef == "" {
+				def.PresetRef = strings.TrimSpace(dashboard.Preset)
+			}
+			if def.ShellRef == "" {
+				def.ShellRef = strings.TrimSpace(dashboard.ClaudeShell)
+			}
+		case contract.CLITypeOpenCode:
+			def.ProviderRef = ""
+			if def.PresetRef == "" {
+				def.PresetRef = strings.TrimSpace(dashboard.OpenCodePresetKey)
+			}
+			if def.PresetRef == "" {
+				def.PresetRef = contract.OpenCodeGlobalPresetRef
+			}
+			if def.ShellRef == "" {
+				def.ShellRef = strings.TrimSpace(dashboard.OpenCodeShell)
+			}
+		case contract.CLITypeCodex:
+			if def.ShellRef == "" {
+				def.ShellRef = strings.TrimSpace(dashboard.CodexShell)
+			}
+		case contract.CLITypePi:
+			if def.ShellRef == "" {
+				def.ShellRef = strings.TrimSpace(dashboard.PiShell)
+			}
+		case contract.CLITypeAgy:
+			if def.ProviderRef == "" && def.PresetRef == "" {
+				def.ProviderRef = contract.AgyNativeProviderRef
+				def.PresetRef = contract.AgyNativePresetRef
+			}
+			if def.ShellRef == "" {
+				def.ShellRef = strings.TrimSpace(dashboard.AgyShell)
 			}
 		}
+		def.ShellRef = shellCat.canonicalizeShellRef(def.ShellRef)
+		if def.ShellRef == "" && defaultPlatformShell != "" {
+			def.ShellRef = defaultPlatformShell
+		}
+		if hasSaved || def.ProviderRef != "" || def.PresetRef != "" || def.ModelRef != "" || def.ShellRef != "" {
+			entry.Defaults = &def
+		}
+
 		settingsSurface.CLIs = append(settingsSurface.CLIs, entry)
 	}
+	settingsSurface.Shells = shellCat.shells
 	return settingsSurface
 }
 

@@ -682,6 +682,7 @@ func (a *App) SaveProviderFromJSON(providerName string, jsonStr string) error {
 		return a.providerSyncError("提供商配置", err)
 	}
 
+	a.invalidateRemoteHostSummary()
 	a.Log.Info("app", "已从 JSON 保存提供商配置", providerName)
 	return nil
 }
@@ -779,6 +780,7 @@ func (a *App) UpdateProvider(oldName, newName string, providerJSON string) error
 		return a.providerSyncError("提供商配置", err)
 	}
 
+	a.invalidateRemoteHostSummary()
 	a.Log.Info("app", "provider 已改名", oldName+" -> "+newName)
 	return nil
 }
@@ -826,6 +828,7 @@ func (a *App) DeleteProvider(name string) error {
 	if err := a.syncProvidersToHarnesses(); err != nil {
 		deleteErrs = append(deleteErrs, a.providerSyncError("提供商删除", err))
 	}
+	a.invalidateRemoteHostSummary()
 	return errors.Join(deleteErrs...)
 }
 
@@ -1036,7 +1039,11 @@ func (a *App) GetPiAuthConfig() (string, error) {
 
 // SavePiAuthConfig 校验并保存 auth.json（原子写入）。
 func (a *App) SavePiAuthConfig(content string) error {
-	return a.PiConfig.SaveAuthConfig(content)
+	if err := a.PiConfig.SaveAuthConfig(content); err != nil {
+		return err
+	}
+	a.invalidateRemoteHostSummary()
+	return nil
 }
 
 // GetPiAuthConfigPath 返回 auth.json 的绝对路径，供前端展示。
@@ -1057,6 +1064,7 @@ func (a *App) SaveTerminalPreset(terminalType string, presetName string, preset 
 	if err := a.Config.SaveTerminalPreset(terminalType, presetName, preset); err != nil {
 		return err
 	}
+	a.invalidateRemoteHostSummary()
 	return a.providerSyncError("公共预设", a.syncProvidersToHarnesses())
 }
 
@@ -1065,6 +1073,7 @@ func (a *App) DeleteTerminalPreset(terminalType string, presetName string) error
 	if err := a.Config.DeleteTerminalPreset(terminalType, presetName); err != nil {
 		return err
 	}
+	a.invalidateRemoteHostSummary()
 	return a.providerSyncError("公共预设", a.syncProvidersToHarnesses())
 }
 
@@ -1106,6 +1115,7 @@ func (a *App) AddSavedWorkDir(path string, label string) ([]settings.WorkDirEntr
 	if err := a.Settings.AddSavedWorkDir(path, label); err != nil {
 		return nil, err
 	}
+	a.invalidateRemoteHostSummary()
 	return a.Settings.GetSavedWorkDirs(), nil
 }
 
@@ -1114,5 +1124,6 @@ func (a *App) RemoveSavedWorkDir(path string) ([]settings.WorkDirEntry, error) {
 	if err := a.Settings.RemoveSavedWorkDir(path); err != nil {
 		return nil, err
 	}
+	a.invalidateRemoteHostSummary()
 	return a.Settings.GetSavedWorkDirs(), nil
 }

@@ -118,6 +118,16 @@ func (s *Server) DestroySessionInputLedger(sessionID contract.SessionID) {
 	s.inputLedgers.Destroy(sessionID)
 }
 
+// InvalidateHostSummaryCache clears the v1 HostSummary cache timestamps so
+// subsequent GET /api/remote/v1/host/summary calls observe fresh host config.
+// Nil-safe when the server or v1 security surface is not initialized.
+func (s *Server) InvalidateHostSummaryCache() {
+	if s == nil || s.v1sec == nil || s.v1sec.hostCache == nil {
+		return
+	}
+	s.v1sec.hostCache.invalidate()
+}
+
 // LedgerForSession returns the per-session canonical input ledger for
 // sessionID, lazily creating it on first use (same semantics as the WS
 // canonical-input path). Exposed for resource-lifecycle tests that must

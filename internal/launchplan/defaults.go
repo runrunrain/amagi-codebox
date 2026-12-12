@@ -52,3 +52,13 @@ func (s *DefaultStore) HostDefaultRefs(cli contract.CLIType) (StableRecipe, bool
 		ShellRef:    refs.ShellRef,
 	}, true
 }
+
+// DashboardDefaults returns the desktop dashboard defaults from settings.json
+// when available. Used by BuildPlan so omitted remote refs fall back to the
+// same defaults advertised by HostSummary.
+func (s *DefaultStore) DashboardDefaults() (settings.DashboardDefaults, bool) {
+	if s == nil || s.settings == nil {
+		return settings.DashboardDefaults{}, false
+	}
+	return s.settings.GetDashboardDefaults(), true
+}

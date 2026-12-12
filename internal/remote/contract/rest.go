@@ -7,6 +7,15 @@ import (
 	"strings"
 )
 
+// Reserved non-empty stable references used by HostSummary.LaunchSettings and
+// CreateSessionRequest to explicitly select host-native / global modes without
+// violating v1 non-empty string field validation.
+const (
+	AgyNativeProviderRef    = "agy/native"
+	AgyNativePresetRef      = "agy/native/default"
+	OpenCodeGlobalPresetRef = "opencode/global"
+)
+
 // PairingCompleteRequest is the body of POST /pairing/complete. It is the only
 // unauthenticated endpoint. `code` is one-time pairing material and MUST NOT
 // be logged (design §7.2, §13).

@@ -45,6 +45,7 @@ type hostSummaryCache struct {
 	provider   HostSummaryFunc
 	successTTL time.Duration
 	failureTTL time.Duration
+	gen        uint64
 	cached     contract.HostSummary
 	cachedAt   time.Time
 	failed     bool
@@ -86,6 +87,7 @@ func (c *hostSummaryCache) get() (contract.HostSummary, error) {
 		return contract.HostSummary{}, errHostSummaryUnavailable
 	}
 	// Start the single in-flight call.
+	startGen := c.gen
 	c.inflight = make(chan struct{})
 	c.mu.Unlock()
 
@@ -99,15 +101,19 @@ func (c *hostSummaryCache) get() (contract.HostSummary, error) {
 
 	c.mu.Lock()
 	if ok {
-		c.cached = hs
-		c.cachedAt = time.Now()
-		c.failed = false
+		if c.gen == startGen {
+			c.cached = hs
+			c.cachedAt = time.Now()
+			c.failed = false
+		}
 		c.result = hs
 		c.err = nil
 	} else {
-		c.failed = true
-		c.failUntil = time.Now().Add(c.failureTTL)
-		c.cachedAt = time.Time{}
+		if c.gen == startGen {
+			c.failed = true
+			c.failUntil = time.Now().Add(c.failureTTL)
+			c.cachedAt = time.Time{}
+		}
 		c.result = contract.HostSummary{}
 		c.err = errHostSummaryUnavailable
 	}
@@ -134,6 +140,19 @@ func (c *hostSummaryCache) degradedSnapshot() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.failed
+}
+
+// invalidate clears the cached success/failure timestamps and bumps gen so
+// any in-flight provider call cannot repopulate the cache with stale data.
+func (c *hostSummaryCache) invalidate() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.gen++
+	c.cachedAt = time.Time{}
+	c.failUntil = time.Time{}
+	c.mu.Unlock()
 }
 
 // v1Security is the Server-held security surface consumed by the v1 routes.

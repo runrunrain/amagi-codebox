@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"amagi-codebox/internal/config"
+	"amagi-codebox/internal/piconfig"
 	"amagi-codebox/internal/remote/contract"
 )
 
@@ -38,6 +39,8 @@ func launchProviderRefs(entry *contract.CLILaunchSettings) map[string]bool {
 
 func TestBuildRemoteLaunchSettingsPiIncludeMarkedAnthropicPresets(t *testing.T) {
 	app := newTestApp(t)
+	stubRemoteShellHooks(t, false, nil)
+	remotePiLoginProvidersFn = func(*App) ([]piconfig.PiLoginProvider, error) { return nil, nil }
 
 	// anthropic-only provider：非 OpenAI 兼容，但其 anthropic 桶预设被标记。
 	if err := app.Config.SaveProvider("anthropic-only", config.Provider{
@@ -72,28 +75,50 @@ func TestBuildRemoteLaunchSettingsPiIncludeMarkedAnthropicPresets(t *testing.T) 
 
 	settings := app.buildRemoteLaunchSettings()
 
-	for _, cliType := range []contract.CLIType{contract.CLITypePi, contract.CLITypeAgy} {
-		entry := findLaunchSettingsCLI(settings, cliType)
-		if entry == nil {
-			t.Fatalf("%s launch settings entry missing", cliType)
-		}
-		presets := launchPresetRefs(entry)
-		if !presets["anthropic-only/marked"] {
-			t.Errorf("%s presets missing marked anthropic item: %v", cliType, entry.Presets)
-		}
-		if presets["anthropic-only/unmarked"] {
-			t.Errorf("%s presets leaked unmarked anthropic item: %v", cliType, entry.Presets)
-		}
-		if !presets["openai-prov/native"] {
-			t.Errorf("%s presets missing openai bucket item: %v", cliType, entry.Presets)
-		}
-		providers := launchProviderRefs(entry)
-		if !providers["anthropic-only"] {
-			t.Errorf("%s providers missing marked-preset anthropic-only provider: %v", cliType, entry.Providers)
-		}
-		if !providers["openai-prov"] {
-			t.Errorf("%s providers missing openai provider: %v", cliType, entry.Providers)
-		}
+	// Pi：包含 openai 桶 + marked anthropic 预设及对应 provider。
+	pi := findLaunchSettingsCLI(settings, contract.CLITypePi)
+	if pi == nil {
+		t.Fatal("pi launch settings entry missing")
+	}
+	piPresets := launchPresetRefs(pi)
+	if !piPresets["anthropic-only/marked"] {
+		t.Errorf("pi presets missing marked anthropic item: %v", pi.Presets)
+	}
+	if piPresets["anthropic-only/unmarked"] {
+		t.Errorf("pi presets leaked unmarked anthropic item: %v", pi.Presets)
+	}
+	if !piPresets["openai-prov/native"] {
+		t.Errorf("pi presets missing openai bucket item: %v", pi.Presets)
+	}
+	piProviders := launchProviderRefs(pi)
+	if !piProviders["anthropic-only"] {
+		t.Errorf("pi providers missing marked-preset anthropic-only provider: %v", pi.Providers)
+	}
+	if !piProviders["openai-prov"] {
+		t.Errorf("pi providers missing openai provider: %v", pi.Providers)
+	}
+
+	// Agy：仅接受 OpenAI Chat Completions 网关预设，明确排除 marked anthropic。
+	agy := findLaunchSettingsCLI(settings, contract.CLITypeAgy)
+	if agy == nil {
+		t.Fatal("agy launch settings entry missing")
+	}
+	agyPresets := launchPresetRefs(agy)
+	if agyPresets["anthropic-only/marked"] {
+		t.Errorf("agy presets must not include marked anthropic item: %v", agy.Presets)
+	}
+	if agyPresets["anthropic-only/unmarked"] {
+		t.Errorf("agy presets must not include unmarked anthropic item: %v", agy.Presets)
+	}
+	if !agyPresets["openai-prov/native"] {
+		t.Errorf("agy presets missing openai bucket item: %v", agy.Presets)
+	}
+	agyProviders := launchProviderRefs(agy)
+	if agyProviders["anthropic-only"] {
+		t.Errorf("agy providers must not include anthropic-only provider: %v", agy.Providers)
+	}
+	if !agyProviders["openai-prov"] {
+		t.Errorf("agy providers missing openai provider: %v", agy.Providers)
 	}
 
 	// Codex 分支零变化：预设仍只来自 openai 桶，providers 仍要求 OpenAI 兼容。
@@ -115,6 +140,8 @@ func TestBuildRemoteLaunchSettingsPiIncludeMarkedAnthropicPresets(t *testing.T) 
 
 func TestBuildRemoteLaunchSettingsPiOpenAIBucketWinsOnKeyCollision(t *testing.T) {
 	app := newTestApp(t)
+	stubRemoteShellHooks(t, false, nil)
+	remotePiLoginProvidersFn = func(*App) ([]piconfig.PiLoginProvider, error) { return nil, nil }
 
 	if err := app.Config.SaveProvider("glm", config.Provider{
 		OpenAI:       &config.OpenAIFormat{Enabled: true, BaseURL: "https://glm.example/v1"},
@@ -148,6 +175,8 @@ func TestBuildRemoteLaunchSettingsPiOpenAIBucketWinsOnKeyCollision(t *testing.T)
 
 func TestBuildRemoteLaunchSettingsPiWithoutMarkedPresetsUnchanged(t *testing.T) {
 	app := newTestApp(t)
+	stubRemoteShellHooks(t, false, nil)
+	remotePiLoginProvidersFn = func(*App) ([]piconfig.PiLoginProvider, error) { return nil, nil }
 
 	// 仅有 unmarked anthropic 预设：Pi 面不得扩容（回归基线）。
 	if err := app.Config.SaveProvider("anthropic-only", config.Provider{

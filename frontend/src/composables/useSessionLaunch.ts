@@ -171,7 +171,7 @@ export function useSessionLaunch() {
       : dashState.codexCustomShellPath
 
     if (shell === '') return ''
-    if (shell === '__custom__') return custom
+    if (shell === '__custom__') return custom.trim()
     return platformCaps.resolveShellPath(shell, custom)
   }
 

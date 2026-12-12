@@ -308,6 +308,9 @@ export const useLobbyStore = defineStore('remote-lobby', () => {
 
   let listVersion = 0;
   let loadVersion = 0;
+  let hostVersion = 0;
+  let refreshHostSeq = 0;
+  const refreshingHost = ref(false);
   const operationError = ref<ClassifiedError | null>(null);
   function dismissOperationError() { operationError.value = null; }
 
@@ -315,6 +318,9 @@ export const useLobbyStore = defineStore('remote-lobby', () => {
   async function load(): Promise<void> {
     const version = ++loadVersion;
     const listRequest = ++listVersion;
+    const hostRequest = ++hostVersion;
+    ++refreshHostSeq;
+    refreshingHost.value = false;
     authLost.value = null;
     // M3-006 T0：每次列表加载创建新 recorder 并在起点打 T0（design §6）。
     listTiming = createTimingRecorder();
@@ -324,7 +330,7 @@ export const useLobbyStore = defineStore('remote-lobby', () => {
     try {
       const nextHost = await getHostSummary();
       if (version !== loadVersion) return;
-      host.value = nextHost;
+      if (hostRequest === hostVersion) host.value = nextHost;
       try {
         const list = await listSessions();
         if (version !== loadVersion || listRequest !== listVersion) return;
@@ -345,6 +351,23 @@ export const useLobbyStore = defineStore('remote-lobby', () => {
       loadError.value = classifyLobbyError(err);
     } finally {
       if (version === loadVersion) { loading.value = false; loaded.value = true; }
+    }
+  }
+
+  /** 静默刷新宿主配置（host/summary）：不触发全局骨架、失败保留现有配置与列表。 */
+  async function refreshHostSummary(): Promise<void> {
+    const version = ++hostVersion;
+    const seq = ++refreshHostSeq;
+    refreshingHost.value = true;
+    try {
+      const nextHost = await getHostSummary();
+      if (version !== hostVersion) return;
+      host.value = nextHost;
+    } catch (rawErr) {
+      if (version !== hostVersion) return;
+      handleAuthFailure(toApiRequestError(rawErr));
+    } finally {
+      if (seq === refreshHostSeq) refreshingHost.value = false;
     }
   }
 
@@ -490,6 +513,7 @@ export const useLobbyStore = defineStore('remote-lobby', () => {
     loading,
     loaded,
     host,
+    refreshingHost,
     sessions,
     loadError,
     operationError,
@@ -503,6 +527,7 @@ export const useLobbyStore = defineStore('remote-lobby', () => {
     runningCount,
     controlledCount,
     load,
+    refreshHostSummary,
     refreshSessions,
     launch,
     runDangerousOperation,

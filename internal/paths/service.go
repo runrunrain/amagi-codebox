@@ -27,6 +27,28 @@ type PathsService struct {
 	configPath string
 	config     *PathsConfig
 	mu         sync.RWMutex
+	onChange   func()
+}
+
+// SetChangeListener registers a callback invoked after successful path
+// mutations. Package-level function to keep PathsService's Wails binding
+// surface unchanged.
+func SetChangeListener(s *PathsService, fn func()) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.onChange = fn
+	s.mu.Unlock()
+}
+
+func (s *PathsService) notifyChange() {
+	s.mu.RLock()
+	fn := s.onChange
+	s.mu.RUnlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 func NewPathsService(configDir string) *PathsService {
@@ -153,16 +175,19 @@ func (s *PathsService) ReplaceConfig(next PathsConfig) error {
 		s.mu.Unlock()
 		return err
 	}
+	s.notifyChange()
 	return nil
 }
 
 func (s *PathsService) SetDefaultPath(path string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.config == nil {
+		s.mu.Unlock()
 		return errors.New("paths config not loaded")
 	}
 	s.config.DefaultPath = path
+	s.mu.Unlock()
+	s.notifyChange()
 	return nil
 }
 
@@ -171,13 +196,14 @@ func (s *PathsService) AddPath(entry PathEntry) error {
 		return errors.New("path is required")
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.config == nil {
+		s.mu.Unlock()
 		return errors.New("paths config not loaded")
 	}
 	// 检查重复
 	for _, p := range s.config.Paths {
 		if p.Path == entry.Path {
+			s.mu.Unlock()
 			return fmt.Errorf("path already exists: %s", entry.Path)
 		}
 	}
@@ -185,6 +211,8 @@ func (s *PathsService) AddPath(entry PathEntry) error {
 		entry.Label = filepath.Base(entry.Path)
 	}
 	s.config.Paths = append(s.config.Paths, entry)
+	s.mu.Unlock()
+	s.notifyChange()
 	return nil
 }
 
@@ -193,8 +221,8 @@ func (s *PathsService) RemovePath(path string) error {
 		return errors.New("path is required")
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.config == nil {
+		s.mu.Unlock()
 		return errors.New("paths config not loaded")
 	}
 	for i, p := range s.config.Paths {
@@ -203,9 +231,12 @@ func (s *PathsService) RemovePath(path string) error {
 			if s.config.DefaultPath == path {
 				s.config.DefaultPath = ""
 			}
+			s.mu.Unlock()
+			s.notifyChange()
 			return nil
 		}
 	}
+	s.mu.Unlock()
 	return fmt.Errorf("path not found: %s", path)
 }
 
@@ -214,16 +245,19 @@ func (s *PathsService) UpdateLabel(path, label string) error {
 		return errors.New("path is required")
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.config == nil {
+		s.mu.Unlock()
 		return errors.New("paths config not loaded")
 	}
 	for i, p := range s.config.Paths {
 		if p.Path == path {
 			s.config.Paths[i].Label = label
+			s.mu.Unlock()
+			s.notifyChange()
 			return nil
 		}
 	}
+	s.mu.Unlock()
 	return fmt.Errorf("path not found: %s", path)
 }
 

@@ -8,6 +8,15 @@
  */
 import type { APIVersion, CLIType, DeviceID, Seq, SessionID, SessionState } from './scalars';
 
+/**
+ * 保留稳定引用常量（与后端 internal/remote/contract/rest.go 严格对齐）：
+ *   · AGY_NATIVE_PROVIDER_REF / AGY_NATIVE_PRESET_REF：Antigravity 本机认证
+ *   · OPENCODE_GLOBAL_PRESET_REF：OpenCode 使用全局配置
+ */
+export const AGY_NATIVE_PROVIDER_REF = 'agy/native';
+export const AGY_NATIVE_PRESET_REF = 'agy/native/default';
+export const OPENCODE_GLOBAL_PRESET_REF = 'opencode/global';
+
 export interface DeviceSummary {
   id: DeviceID;
   name: string;

@@ -1159,3 +1159,456 @@ func sharedServiceFingerprint(service, upstreamURL string, port int) [32]byte {
 	payload = append(payload, scalar[:]...)
 	return sha256.Sum256(payload)
 }
+
+func TestBuildPlan_AgyNativeSentinelClearsGatewayDefault(t *testing.T) {
+	p, settingsSvc, cfg, _ := testPlannerSetup(t, contract.CLITypeAgy, "gw", "sk-gw-key")
+	if err := cfg.SaveTerminalPreset("openai", "gw/fast", config.TerminalPreset{
+		Name: "Fast", Provider: "gw", Model: "gpt-4o",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := settingsSvc.RecordRemoteLaunchDefaultV1(string(contract.CLITypeAgy), settings.RemoteLaunchDefaultV1{
+		ProviderRef: "gw", PresetRef: "gw/fast", ModelRef: "gpt-4o",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	plan, failure := p.BuildPlan(context.Background(), launchplan.BuildRequest{
+		CLIType: contract.CLITypeAgy, Origin: launchplan.OriginRemote, Mode: launchplan.ModeEmbedded,
+		StableRefs: &launchplan.StableLaunchRefs{
+			ProviderRef: contract.AgyNativeProviderRef,
+			PresetRef:   contract.AgyNativePresetRef,
+		},
+	})
+	if failure != nil {
+		t.Fatalf("BuildPlan with Agy native sentinel failed: %+v", failure)
+	}
+	defer plan.Secrets.Dispose()
+	if plan.Recipe.ProviderRef != "" || plan.Recipe.PresetRef != "" || plan.Recipe.ModelRef != "" {
+		t.Fatalf("expected cleared gateway refs, got %+v", plan.Recipe)
+	}
+	for _, eff := range plan.Effects {
+		if eff.Kind == launchplan.EffectPTYStart && eff.Process != nil {
+			for _, kv := range eff.Process.Resolved.Env.Variables {
+				if strings.HasPrefix(kv, "AGY_LLM_GATEWAY_URL=") {
+					t.Fatalf("native agy launch must not set AGY_LLM_GATEWAY_URL: %s", kv)
+				}
+			}
+		}
+	}
+}
+
+func TestBuildPlan_OpenCodeGlobalSentinelClearsPresetDefault(t *testing.T) {
+	p, settingsSvc, cfg, _ := testPlannerSetup(t, contract.CLITypeOpenCode, "gw", "sk-gw-key")
+	if err := cfg.SaveOpenCodePreset("team", config.OpenCodePreset{
+		Name: "Team",
+		Bindings: map[string]config.OpenCodeBinding{
+			"gw": {LocalProvider: "gw"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := settingsSvc.RecordRemoteLaunchDefaultV1(string(contract.CLITypeOpenCode), settings.RemoteLaunchDefaultV1{
+		ProviderRef: "opencode-preset:team", PresetRef: "team",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	plan, failure := p.BuildPlan(context.Background(), launchplan.BuildRequest{
+		CLIType: contract.CLITypeOpenCode, Origin: launchplan.OriginRemote, Mode: launchplan.ModeEmbedded,
+		StableRefs: &launchplan.StableLaunchRefs{
+			PresetRef: contract.OpenCodeGlobalPresetRef,
+		},
+	})
+	if failure != nil {
+		t.Fatalf("BuildPlan with OpenCode global sentinel failed: %+v", failure)
+	}
+	defer plan.Secrets.Dispose()
+	if plan.Recipe.PresetRef != "" || plan.Recipe.ModelRef != "" || strings.HasPrefix(plan.Recipe.ProviderRef, "opencode-preset:") {
+		t.Fatalf("expected cleared opencode preset refs, got %+v", plan.Recipe)
+	}
+}
+
+func TestBuildPlan_SwitchProviderWithoutPresetClearsOldDefaults(t *testing.T) {
+	// Claude: default has provider A + preset A/p1; switching to provider B (no preset) must not inherit A/p1.
+	pClaude, settingsClaude, cfgClaude, secClaude := testPlannerSetup(t, contract.CLITypeClaudeCode, "provA", "sk-a")
+	_ = cfgClaude.SaveProvider("provB", config.Provider{
+		Anthropic: &config.AnthropicFormat{Enabled: true, BaseURL: "https://b.example"}, DefaultModel: "claude-b",
+	})
+	_ = secClaude.SetAPIKey("provB", "sk-b")
+	_ = cfgClaude.SaveTerminalPreset("anthropic", "provA/p1", config.TerminalPreset{
+		Name: "P1", Provider: "provA", Model: "claude-a",
+	})
+	_ = settingsClaude.RecordRemoteLaunchDefaultV1(string(contract.CLITypeClaudeCode), settings.RemoteLaunchDefaultV1{
+		ProviderRef: "provA", PresetRef: "provA/p1", ModelRef: "claude-a",
+	})
+	planC, failC := pClaude.BuildPlan(context.Background(), launchplan.BuildRequest{
+		CLIType: contract.CLITypeClaudeCode, Origin: launchplan.OriginRemote, Mode: launchplan.ModeEmbedded,
+		StableRefs: &launchplan.StableLaunchRefs{ProviderRef: "provB"},
+	})
+	if failC != nil {
+		t.Fatalf("Claude switch to provB failed: %+v", failC)
+	}
+	defer planC.Secrets.Dispose()
+	if planC.Recipe.ProviderRef != "provB" || planC.Recipe.PresetRef != "" || planC.Recipe.ModelRef != "" {
+		t.Fatalf("Claude switch leaked old preset/model: %+v", planC.Recipe)
+	}
+
+	// Codex: default has provider A + model-a; switching to provider B must not inherit model-a.
+	pCodex, settingsCodex, cfgCodex, secCodex := testPlannerSetup(t, contract.CLITypeCodex, "oaA", "sk-oa-a")
+	_ = cfgCodex.SaveProvider("oaB", config.Provider{
+		OpenAI: &config.OpenAIFormat{Enabled: true, BaseURL: "https://oab.example/v1"}, DefaultModel: "gpt-b",
+	})
+	_ = secCodex.SetAPIKey("oaB", "sk-oa-b")
+	_ = settingsCodex.RecordRemoteLaunchDefaultV1(string(contract.CLITypeCodex), settings.RemoteLaunchDefaultV1{
+		ProviderRef: "oaA", PresetRef: "oaA/p1", ModelRef: "gpt-a",
+	})
+	planX, failX := pCodex.BuildPlan(context.Background(), launchplan.BuildRequest{
+		CLIType: contract.CLITypeCodex, Origin: launchplan.OriginRemote, Mode: launchplan.ModeEmbedded,
+		StableRefs: &launchplan.StableLaunchRefs{ProviderRef: "oaB"},
+	})
+	if failX != nil {
+		t.Fatalf("Codex switch to oaB failed: %+v", failX)
+	}
+	defer planX.Secrets.Dispose()
+	if planX.Recipe.ProviderRef != "oaB" || planX.Recipe.PresetRef != "" || planX.Recipe.ModelRef != "" {
+		t.Fatalf("Codex switch leaked old preset/model: %+v", planX.Recipe)
+	}
+}
+
+func TestBuildPlan_CodexAndPiPresetWithModelOverridePreservesParameters(t *testing.T) {
+	// Codex: PresetRef carries reasoning_effort="high"; ModelRef overrides model name -> both model override and effort preserved.
+	pCodex, _, cfgCodex, _ := testPlannerSetup(t, contract.CLITypeCodex, "oa", "sk-oa")
+	if err := cfgCodex.SaveTerminalPreset("openai", "oa/deep", config.TerminalPreset{
+		Name: "Deep", Provider: "oa", Model: "gpt-5.3",
+		Parameters: config.Parameters{ReasoningEffort: "high"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	planX, failX := pCodex.BuildPlan(context.Background(), launchplan.BuildRequest{
+		CLIType: contract.CLITypeCodex, Origin: launchplan.OriginRemote, Mode: launchplan.ModeEmbedded,
+		StableRefs: &launchplan.StableLaunchRefs{
+			ProviderRef: "oa", PresetRef: "oa/deep", ModelRef: "gpt-5.4",
+		},
+	})
+	if failX != nil {
+		t.Fatalf("Codex BuildPlan failed: %+v", failX)
+	}
+	defer planX.Secrets.Dispose()
+	foundModel, foundEffort := false, false
+	for _, eff := range planX.Effects {
+		if eff.Kind == launchplan.EffectPTYStart && eff.Process != nil {
+			args := strings.Join(eff.Process.Resolved.CLI.Args, " ")
+			if strings.Contains(args, "gpt-5.4") {
+				foundModel = true
+			}
+			if strings.Contains(args, "model_reasoning_effort=\"high\"") {
+				foundEffort = true
+			}
+		}
+	}
+	if !foundModel || !foundEffort {
+		t.Fatalf("Codex expected both model override gpt-5.4 (%v) and reasoning_effort=high (%v)", foundModel, foundEffort)
+	}
+
+	// Pi: PresetRef carries thinking enabled + effort="high"; ModelRef overrides model name -> both model override and --thinking preserved.
+	pPi, _, cfgPi, _ := testPlannerSetup(t, contract.CLITypePi, "oa", "sk-oa")
+	if err := cfgPi.SaveTerminalPreset("openai", "oa/think", config.TerminalPreset{
+		Name: "Think", Provider: "oa", Model: "gpt-5.3",
+		Parameters: config.Parameters{ReasoningEffort: "high", Thinking: &config.ThinkingConfig{Type: "enabled"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	planP, failP := pPi.BuildPlan(context.Background(), launchplan.BuildRequest{
+		CLIType: contract.CLITypePi, Origin: launchplan.OriginRemote, Mode: launchplan.ModeEmbedded,
+		StableRefs: &launchplan.StableLaunchRefs{
+			ProviderRef: "oa", PresetRef: "oa/think", ModelRef: "gpt-5.4",
+		},
+	})
+	if failP != nil {
+		t.Fatalf("Pi BuildPlan failed: %+v", failP)
+	}
+	defer planP.Secrets.Dispose()
+	foundPiModel, foundThinking := false, false
+	for _, eff := range planP.Effects {
+		if eff.Kind == launchplan.EffectPTYStart && eff.Process != nil {
+			args := strings.Join(eff.Process.Resolved.CLI.Args, " ")
+			if strings.Contains(args, "gpt-5.4") {
+				foundPiModel = true
+			}
+			if strings.Contains(args, "--thinking high") {
+				foundThinking = true
+			}
+		}
+	}
+	if !foundPiModel || !foundThinking {
+		t.Fatalf("Pi expected both model override gpt-5.4 (%v) and --thinking high (%v)", foundPiModel, foundThinking)
+	}
+}
+
+func TestBuildPlan_CodexAndPiInheritStoredPresetKeyFromDesktop(t *testing.T) {
+	// Verify that when desktop persists PresetRef="oa/deep" + ModelRef="gpt-5.3"
+	// (as LaunchCodexSession/LaunchPiSession now do), remote launch without
+	// StableRefs still resolves preset parameters from PresetRef.
+	pCodex, settingsCodex, cfgCodex, _ := testPlannerSetup(t, contract.CLITypeCodex, "oa", "sk-oa")
+	_ = cfgCodex.SaveTerminalPreset("openai", "oa/deep", config.TerminalPreset{
+		Name: "Deep", Provider: "oa", Model: "gpt-5.3",
+		Parameters: config.Parameters{ReasoningEffort: "high"},
+	})
+	_ = settingsCodex.RecordRemoteLaunchDefaultV1(string(contract.CLITypeCodex), settings.RemoteLaunchDefaultV1{
+		ProviderRef: "oa", PresetRef: "oa/deep", ModelRef: "gpt-5.3",
+	})
+	planX, failX := pCodex.BuildPlan(context.Background(), launchplan.BuildRequest{
+		CLIType: contract.CLITypeCodex, Origin: launchplan.OriginRemote, Mode: launchplan.ModeEmbedded,
+	})
+	if failX != nil {
+		t.Fatalf("Codex BuildPlan from desktop default failed: %+v", failX)
+	}
+	defer planX.Secrets.Dispose()
+	foundEffort := false
+	for _, eff := range planX.Effects {
+		if eff.Kind == launchplan.EffectPTYStart && eff.Process != nil {
+			if strings.Contains(strings.Join(eff.Process.Resolved.CLI.Args, " "), "model_reasoning_effort=\"high\"") {
+				foundEffort = true
+			}
+		}
+	}
+	if !foundEffort {
+		t.Fatalf("Codex remote launch from desktop default lost reasoning_effort=high")
+	}
+}
+
+func TestBuildPlan_PiLoginPersistedDesktopDefaultAndRestart(t *testing.T) {
+	pPi, settingsPi, cfgPi, _ := testPlannerSetup(t, contract.CLITypePi, "oa", "sk-oa")
+	agentDir := filepath.Join(pPi.homeDir, ".pi", "agent")
+	if err := os.MkdirAll(agentDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	authJSON := `{"anthropic":{"type":"oauth","access":"test-access","refresh":"test-refresh","expires":4102444800000}}`
+	if err := os.WriteFile(filepath.Join(agentDir, "auth.json"), []byte(authJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := cfgPi.SavePiLoginPreset(config.PiLoginPreset{
+		Name: "Pro", Provider: "anthropic", Model: "claude-sonnet-4-6", Thinking: "high",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	loginKey := config.PiLoginPresetKey("anthropic", "Pro")
+	loginProvID := config.PiLoginProviderID("anthropic")
+	if err := settingsPi.RecordRemoteLaunchDefaultV1(string(contract.CLITypePi), settings.RemoteLaunchDefaultV1{
+		ProviderRef: loginProvID,
+		PresetRef:   loginKey,
+		ModelRef:    "claude-sonnet-4-6",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Remote default create (no StableRefs) must succeed and preserve PresetRef.
+	planCreate, failCreate := pPi.BuildPlan(context.Background(), launchplan.BuildRequest{
+		CLIType: contract.CLITypePi, Origin: launchplan.OriginRemote, Mode: launchplan.ModeEmbedded,
+	})
+	if failCreate != nil {
+		t.Fatalf("Pi Login remote default create failed: %+v", failCreate)
+	}
+	defer planCreate.Secrets.Dispose()
+	if planCreate.Recipe.PresetRef != loginKey || planCreate.Recipe.ProviderRef != loginProvID || planCreate.Recipe.ModelRef != loginKey {
+		t.Fatalf("unexpected Pi Login recipe: %+v", planCreate.Recipe)
+	}
+	foundModelArg := false
+	for _, eff := range planCreate.Effects {
+		if eff.Kind == launchplan.EffectPTYStart && eff.Process != nil {
+			args := eff.Process.Resolved.CLI.Args
+			for i := 0; i+1 < len(args); i++ {
+				if args[i] == "--model" && args[i+1] == "claude-sonnet-4-6" {
+					foundModelArg = true
+				}
+			}
+		}
+	}
+	if !foundModelArg {
+		t.Fatalf("Pi Login plan missing --model claude-sonnet-4-6 in PTY args: %+v", planCreate.Effects)
+	}
+
+	// 2. OriginRestart with persisted recipe must also succeed.
+	planRestart, failRestart := pPi.BuildPlan(context.Background(), launchplan.BuildRequest{
+		CLIType: contract.CLITypePi, Origin: launchplan.OriginRestart, Mode: launchplan.ModeEmbedded,
+		StableRefs: &launchplan.StableLaunchRefs{
+			ProviderRef: planCreate.Recipe.ProviderRef,
+			PresetRef:   planCreate.Recipe.PresetRef,
+			ModelRef:    planCreate.Recipe.ModelRef,
+		},
+	})
+	if failRestart != nil {
+		t.Fatalf("Pi Login restart failed: %+v", failRestart)
+	}
+	defer planRestart.Secrets.Dispose()
+
+	// 3. Explicit conflicting ModelRef override on Pi Login must fail closed.
+	_, failOverride := pPi.BuildPlan(context.Background(), launchplan.BuildRequest{
+		CLIType: contract.CLITypePi, Origin: launchplan.OriginRemote, Mode: launchplan.ModeEmbedded,
+		StableRefs: &launchplan.StableLaunchRefs{
+			ProviderRef: loginProvID,
+			PresetRef:   loginKey,
+			ModelRef:    "claude-opus-4-6",
+		},
+	})
+	if failOverride == nil || failOverride.Kind != launchplan.FailureLaunchContext {
+		t.Fatalf("expected FailureLaunchContext for Pi Login bare model override, got %+v", failOverride)
+	}
+}
+
+func TestBuildPlan_CodexAndPiPresetModelUpdateFollowsLatestPreset(t *testing.T) {
+	// Codex: desktop recorded old ModelRef="gpt-5.3", then preset upgraded to "gpt-5.4".
+	pCodex, settingsCodex, cfgCodex, _ := testPlannerSetup(t, contract.CLITypeCodex, "oa", "sk-oa")
+	_ = cfgCodex.SaveTerminalPreset("openai", "oa/deep", config.TerminalPreset{
+		Name: "Deep", Provider: "oa", Model: "gpt-5.3",
+		Parameters: config.Parameters{ReasoningEffort: "high"},
+	})
+	_ = settingsCodex.RecordRemoteLaunchDefaultV1(string(contract.CLITypeCodex), settings.RemoteLaunchDefaultV1{
+		ProviderRef: "oa", PresetRef: "oa/deep", ModelRef: "gpt-5.3",
+	})
+	// Upgrade preset model without re-launching on desktop.
+	_ = cfgCodex.SaveTerminalPreset("openai", "oa/deep", config.TerminalPreset{
+		Name: "Deep", Provider: "oa", Model: "gpt-5.4",
+		Parameters: config.Parameters{ReasoningEffort: "high"},
+	})
+
+	planX, failX := pCodex.BuildPlan(context.Background(), launchplan.BuildRequest{
+		CLIType: contract.CLITypeCodex, Origin: launchplan.OriginRemote, Mode: launchplan.ModeEmbedded,
+	})
+	if failX != nil {
+		t.Fatalf("Codex BuildPlan failed: %+v", failX)
+	}
+	defer planX.Secrets.Dispose()
+	foundCodexNew := false
+	for _, eff := range planX.Effects {
+		if eff.Kind == launchplan.EffectPTYStart && eff.Process != nil {
+			if strings.Contains(strings.Join(eff.Process.Resolved.CLI.Args, " "), "gpt-5.4") {
+				foundCodexNew = true
+			}
+		}
+	}
+	if !foundCodexNew {
+		t.Fatalf("Codex remote launch stayed locked on old model instead of following updated preset gpt-5.4")
+	}
+
+	// Pi: same scenario — desktop recorded old ModelRef="gpt-5.3", preset upgraded to "gpt-5.4".
+	pPi, settingsPi, cfgPi, _ := testPlannerSetup(t, contract.CLITypePi, "oa", "sk-oa")
+	_ = cfgPi.SaveTerminalPreset("openai", "oa/think", config.TerminalPreset{
+		Name: "Think", Provider: "oa", Model: "gpt-5.3",
+		Parameters: config.Parameters{ReasoningEffort: "high", Thinking: &config.ThinkingConfig{Type: "enabled"}},
+	})
+	_ = settingsPi.RecordRemoteLaunchDefaultV1(string(contract.CLITypePi), settings.RemoteLaunchDefaultV1{
+		ProviderRef: "oa", PresetRef: "oa/think", ModelRef: "gpt-5.3",
+	})
+	_ = cfgPi.SaveTerminalPreset("openai", "oa/think", config.TerminalPreset{
+		Name: "Think", Provider: "oa", Model: "gpt-5.4",
+		Parameters: config.Parameters{ReasoningEffort: "high", Thinking: &config.ThinkingConfig{Type: "enabled"}},
+	})
+
+	planP, failP := pPi.BuildPlan(context.Background(), launchplan.BuildRequest{
+		CLIType: contract.CLITypePi, Origin: launchplan.OriginRemote, Mode: launchplan.ModeEmbedded,
+	})
+	if failP != nil {
+		t.Fatalf("Pi BuildPlan failed: %+v", failP)
+	}
+	defer planP.Secrets.Dispose()
+	foundPiNew, foundPiThinking := false, false
+	for _, eff := range planP.Effects {
+		if eff.Kind == launchplan.EffectPTYStart && eff.Process != nil {
+			args := strings.Join(eff.Process.Resolved.CLI.Args, " ")
+			if strings.Contains(args, "gpt-5.4") {
+				foundPiNew = true
+			}
+			if strings.Contains(args, "--thinking high") {
+				foundPiThinking = true
+			}
+		}
+	}
+	if !foundPiNew || !foundPiThinking {
+		t.Fatalf("Pi remote launch expected updated model gpt-5.4 (%v) and --thinking high (%v)", foundPiNew, foundPiThinking)
+	}
+}
+
+func TestBuildPlan_DashboardDefaultsFallbackWhenNeverLaunched(t *testing.T) {
+	p, settingsSvc, cfgSvc, _ := testPlannerSetup(t, contract.CLITypeClaudeCode, "anth", "sk-anth")
+	if err := cfgSvc.SaveProvider("anth", config.Provider{
+		Anthropic:    &config.AnthropicFormat{Enabled: true, BaseURL: "https://anth.example"},
+		DefaultModel: "claude-sonnet-4-6",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfgSvc.SaveTerminalPreset("anthropic", "anth/main", config.TerminalPreset{
+		Name: "Main", Provider: "anth", Model: "claude-sonnet-4-6",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Never launched on desktop (clear RemoteLaunchDefaultsV1 seeded by testPlannerSetup),
+	// only DashboardDefaults configured.
+	s := settingsSvc.GetSettings()
+	s.RemoteLaunchDefaultsV1 = map[string]settings.RemoteLaunchDefaultV1{}
+	if err := settingsSvc.ReplaceSettings(*s); err != nil {
+		t.Fatal(err)
+	}
+	if err := settingsSvc.SetDashboardDefaults(settings.DashboardDefaults{
+		Provider:    "anth",
+		Preset:      "anth/main",
+		ClaudeShell: "pwsh",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	plan, fail := p.BuildPlan(context.Background(), launchplan.BuildRequest{
+		CLIType: contract.CLITypeClaudeCode, Origin: launchplan.OriginRemote, Mode: launchplan.ModeEmbedded,
+	})
+	if fail != nil {
+		t.Fatalf("Claude BuildPlan with DashboardDefaults fallback failed: %+v", fail)
+	}
+	defer plan.Secrets.Dispose()
+	if plan.Recipe.ProviderRef != "anth" || plan.Recipe.PresetRef != "anth/main" || plan.Recipe.ShellRef != "pwsh" {
+		t.Fatalf("unexpected recipe from DashboardDefaults fallback: %+v", plan.Recipe)
+	}
+}
+
+func TestBuildPlan_AgyPresetRefWithExplicitModelOverride(t *testing.T) {
+	pAgy, _, cfgAgy, _ := testPlannerSetup(t, contract.CLITypeAgy, "oa", "sk-oa")
+	if err := cfgAgy.SaveProvider("oa", config.Provider{
+		OpenAI: &config.OpenAIFormat{Enabled: true, BaseURL: "https://gw.example/v1", WireAPI: config.WireAPIChat},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfgAgy.SaveTerminalPreset("openai", "oa/chat", config.TerminalPreset{
+		Name: "Chat", Provider: "oa", Model: "gpt-4o",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	plan, fail := pAgy.BuildPlan(context.Background(), launchplan.BuildRequest{
+		CLIType: contract.CLITypeAgy, Origin: launchplan.OriginRemote, Mode: launchplan.ModeEmbedded,
+		StableRefs: &launchplan.StableLaunchRefs{
+			PresetRef: "oa/chat",
+			ModelRef:  "gpt-4.1",
+		},
+	})
+	if fail != nil {
+		t.Fatalf("Agy BuildPlan with PresetRef + ModelRef override failed: %+v", fail)
+	}
+	defer plan.Secrets.Dispose()
+	foundGateway, foundModel := false, false
+	for _, eff := range plan.Effects {
+		if eff.Kind == launchplan.EffectPTYStart && eff.Process != nil {
+			for _, kv := range eff.Process.Resolved.Env.Variables {
+				if kv == "AGY_LLM_GATEWAY_URL=https://gw.example/v1" {
+					foundGateway = true
+				}
+				if kv == "AGY_LLM_GATEWAY_MODELS=gpt-4.1" {
+					foundModel = true
+				}
+			}
+		}
+	}
+	if !foundGateway || !foundModel {
+		t.Fatalf("Agy expected gateway URL (%v) and overridden model gpt-4.1 (%v)", foundGateway, foundModel)
+	}
+}

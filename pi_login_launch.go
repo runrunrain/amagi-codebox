@@ -199,13 +199,23 @@ func (p *appLaunchPlanner) buildPiLoginPlan(recipe launchplan.StableRecipe, req 
 	// 非 WSL 完全一致（R2 钉定 canonical），spec 生成后以
 	// spec.BootstrapMode 为唯一权威分叉重锚，保证镜像/真实判定不一致时
 	// 环境语义仍确定。
-	login, err := resolvePiLoginLaunch(resolver, recipe.ModelRef, recipe.ProviderRef)
+	loginLookupKey := strings.TrimSpace(recipe.PresetRef)
+	if loginLookupKey == "" {
+		loginLookupKey = strings.TrimSpace(recipe.ModelRef)
+	}
+	login, err := resolvePiLoginLaunch(resolver, loginLookupKey, recipe.ProviderRef)
 	if err != nil || login == nil {
 		return fail()
 	}
 	preset := login.Preset
+	if req.StableRefs != nil {
+		if reqModel := strings.TrimSpace(req.StableRefs.ModelRef); reqModel != "" && reqModel != loginLookupKey && reqModel != preset.Model {
+			return fail()
+		}
+	}
 	recipe.ProviderRef = config.PiLoginProviderID(preset.Provider)
-	recipe.PresetRef = recipe.ModelRef
+	recipe.PresetRef = loginLookupKey
+	recipe.ModelRef = loginLookupKey
 	// Claude 订阅账号轮换（design §6.3 + 任务 F，F07 提前到 env 构建前）：先取
 	// 凭据 admission 描述（blocked → 计划构建失败，入口关闭）。登录会话（含 WSL，
 	// 共享 Windows agent 根）消费 canonical auth.json，携带 admission，并在 env

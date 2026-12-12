@@ -207,6 +207,7 @@ func (s *ConfigService) changePiLoginPreset(key string, preset *PiLoginPreset) e
 			listener(preset, nil)
 		}
 	}
+	s.notifyChange()
 	return nil
 }
 
