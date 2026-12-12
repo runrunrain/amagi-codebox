@@ -4,6 +4,16 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，版本章节沿用仓库现有 Git 标签。
 
+## [1.3.165] - 2026-12-12
+
+### Added
+
+- 远程启动设置与移动端 CLI 启动器全量同步：桌面端 `DashboardDefaults`、提供商/预设、路径与终端配置变更后自动刷新远程 `HostSummary` 缓存；移动端 `CliLauncher` 与服务端 `BuildPlan` 统一支持宿主机原生/全局模式保留引用（`agy/native`、`agy/native/default`、`opencode/global`），并在缺省时与桌面端默认启动项保持一致。
+
+### Fixed
+
+- 清理前端 `__custom__` 占位 Shell 值写入配置的问题，并修复 `AgyShell` 默认值回退逻辑。
+
 ## [1.3.164] - 2026-12-11
 
 ### Fixed
