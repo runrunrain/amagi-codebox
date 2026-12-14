@@ -69,7 +69,7 @@ describe('SettingsPage (P2-A 桌面端专属管理引导与系统信息)', () =>
 
     const infoSection = wrapper.find('[data-testid="host-info-section"]')
     expect(infoSection.exists()).toBe(true)
-    expect(infoSection.text()).toContain('v1.0.5')
+    expect(infoSection.text()).toContain('v' + import.meta.env.VITE_CODEBOX_VERSION)
     expect(infoSection.text()).toContain('1.3.65')
     expect(infoSection.text()).toContain('测试手机')
     expect(infoSection.text()).toContain('已配对 (Cookie 凭据受保护)')

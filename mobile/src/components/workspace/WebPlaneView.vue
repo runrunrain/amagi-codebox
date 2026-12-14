@@ -28,8 +28,9 @@ const props = withDefaults(
     url: string;
     sessionId: string;
     ended?: boolean;
+    active?: boolean;
   }>(),
-  { ended: false },
+  { ended: false, active: true },
 );
 
 const emit = defineEmits<{
@@ -40,13 +41,24 @@ const emit = defineEmits<{
 type WebPlanePhase = 'loading' | 'loaded' | 'error';
 
 const phase = ref<WebPlanePhase>('loading');
+const frame = ref<HTMLIFrameElement>();
 // 标明移动端宿主，内置 Web 平面据此压缩重复导航与输入区。
 function withMobileLayout(url: string): string {
-  const hashIdx = url.indexOf('#');
-  const base = hashIdx === -1 ? url : url.slice(0, hashIdx);
-  const hash = hashIdx === -1 ? '' : url.slice(hashIdx);
-  const sep = base.includes('?') ? '&' : '?';
-  return `${base}${sep}layout=mobile${hash}`;
+  // 只挂载当前会话在同一台电脑上的代理页。不能让状态响应指定任意 iframe。
+  try {
+    const parsed = new URL(url, window.location.origin);
+    if (parsed.origin !== window.location.origin || parsed.username || parsed.password ||
+        decodeURIComponent(parsed.pathname) !== `/webui/${props.sessionId}/`) return '';
+    parsed.searchParams.set('layout', 'mobile');
+    // Set skin on attachment only. Reloading a live iframe for a system theme
+    // change would destroy unsent text while the user is typing.
+    if (import.meta.env.MODE === 'android' && document.documentElement.dataset.theme === 'light') {
+      parsed.searchParams.set('skin', 'light');
+    }
+    return parsed.pathname + parsed.search + parsed.hash;
+  } catch {
+    return '';
+  }
 }
 const frameSrc = ref(withMobileLayout(props.url));
 const frameKey = ref(0);
@@ -58,6 +70,7 @@ const frameKey = ref(0);
  * 来源，与桌面 WebPlaneHost.onFrameMessage 同构）；解析失败静默忽略。
  */
 function onWindowMessage(event: MessageEvent): void {
+  if (!props.active || props.ended || !frame.value || event.source !== frame.value.contentWindow) return;
   const url = parseOpenUrlMessage(event.data, extractCapabilityToken(frameSrc.value));
   if (url === null) return;
   openExternalUrl(url);
@@ -69,6 +82,10 @@ let watchdog: ReturnType<typeof setTimeout> | null = null;
 
 function armWatchdog(): void {
   clearWatchdog();
+  if (!frameSrc.value) {
+    phase.value = 'error';
+    return;
+  }
   watchdog = setTimeout(() => {
     if (phase.value === 'loading') {
       phase.value = 'error';
@@ -105,9 +122,8 @@ function handleRetry(): void {
 }
 
 watch(
-  () => props.url,
-  (newUrl) => {
-    if (!newUrl) return;
+  () => [props.url, props.sessionId],
+  ([newUrl]) => {
     frameSrc.value = withMobileLayout(newUrl);
     phase.value = 'loading';
     frameKey.value++;
@@ -132,8 +148,9 @@ onBeforeUnmount(() => {
     <!-- iframe 嵌入 WebUI 页面（C1/C4 冻结属性） -->
     <iframe
       v-if="frameSrc"
+      ref="frame"
       :key="frameKey"
-      :inert="ended"
+      :inert="ended || !active"
       class="web-plane-frame"
       :src="frameSrc"
       sandbox="allow-scripts allow-forms"
@@ -151,7 +168,7 @@ onBeforeUnmount(() => {
       data-testid="webplane-loading"
     >
       <div class="plane-spinner" aria-hidden="true" />
-      <span class="plane-loading-text">Web 会话平面加载中…</span>
+      <span class="plane-loading-text">正在打开会话网页…</span>
     </div>
 
     <!-- 加载失败遮罩 -->
@@ -168,7 +185,7 @@ onBeforeUnmount(() => {
           <line x1="12" y1="16" x2="12.01" y2="16" />
         </svg>
       </div>
-      <strong class="plane-error-title">Web 会话平面加载失败</strong>
+      <strong class="plane-error-title">会话网页加载失败</strong>
       <span class="plane-error-desc">会话网页服务不可达或页面加载超时</span>
       <div class="plane-error-actions">
         <button
@@ -178,6 +195,7 @@ onBeforeUnmount(() => {
         >
           重试
         </button>
+        <slot />
       </div>
     </div>
 
@@ -273,6 +291,8 @@ onBeforeUnmount(() => {
 
 .plane-error-actions {
   display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   margin-top: 8px;

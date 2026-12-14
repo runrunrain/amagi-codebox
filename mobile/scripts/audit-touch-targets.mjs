@@ -6,7 +6,7 @@
  * （button / a[href] / input（含 checkbox/radio，排除 hidden）/ select /
  * textarea / summary / [role=button|menuitem|tab|
  * link|switch|checkbox|option] / 带 @click 的非交互标签），并交叉引用
- * <style> 中对应 class 的 min-height/height/padding 声明，给出三级判定：
+ * <style> 中对应 class 或局部标签选择器的 min-height/height 声明，给出三级判定：
  *   · pass    — 声明 min-height ≥44px（或 height ≥44px）
  *   · risk    — 声明了固定 height/min-height <44px，或无高度声明（需运行时复核）
  *   · exempt  — 命中 EXEMPTIONS 注册表（须附豁免理由；运行时同样豁免）
@@ -58,7 +58,7 @@
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parse as parseSfc } from '@vue/compiler-sfc'
+import { compileStyle, parse as parseSfc } from '@vue/compiler-sfc'
 import { baseParse } from '@vue/compiler-dom'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
@@ -239,60 +239,70 @@ function diffMultisets(a, b) {
   return { missing, extra }
 }
 
-/** 解析 <style>：class → 高度相关声明（min-height/height/padding）。 */
-function parseStyles(styleBlocks) {
-  const css = styleBlocks.join('\n')
-  const classMap = new Map()
-  const ruleRe = /([^{}]+)\{([^{}]*)\}/g
-  let m
-  while ((m = ruleRe.exec(css)) !== null) {
-    const selectors = m[1].split(',').map((s) => s.trim())
-    const body = m[2]
-    const decl = {}
-    // 负向回顾：line-height 不得命中 height；padding-top/-bottom 优先于 padding。
-    const declRe = /(?<![\w-])(min-height|height|padding(?:-top|-bottom)?)\s*:\s*([^;]+)/g
-    let d
-    while ((d = declRe.exec(body)) !== null) decl[d[1]] = d[2].trim()
-    if (Object.keys(decl).length === 0) continue
-    for (const sel of selectors) {
-      const cls = sel.match(/\.([a-zA-Z0-9_-]+)/)?.[1]
-      if (!cls) continue
-      classMap.set(cls, { ...classMap.get(cls), ...decl })
-    }
+/** 直接使用 Vue 编译器的 CSS AST，避免把注释、line-height、子元素或伪元素的
+ *  尺寸算到控件上。只接受简单选择器，纯标签规则仅在当前 scoped SFC 中有效。
+ *  媒体查询等条件内的小尺寸仍报风险，大尺寸不能单独证明所有视口都达标。 */
+function parseStyles(styleBlocks, filename) {
+  const rules = []
+  for (const style of styleBlocks) {
+    if (style.src || style.module || (style.lang && style.lang !== 'css')) continue
+    // 读取原选择器，避免编译后自动附加的 [data-v-…] 干扰识别。
+    const result = compileStyle({ source: style.content, filename, id: 'data-v-audit', scoped: false })
+    if (result.errors.length) throw new Error(`${filename}: ${result.errors.join('\n')}`)
+    result.rawResult.root.walkRules((rule) => {
+      const heights = []
+      for (const node of rule.nodes) {
+        if (node.type === 'decl' && ['min-height', 'height'].includes(node.prop)) {
+          heights.push({ prop: node.prop, value: node.value, important: node.important })
+        }
+      }
+      if (!heights.length) return
+      for (const selector of rule.selectors) {
+        const match = /^([a-z][\w-]*)?(?:\.([\w-]+))?$/i.exec(selector.trim())
+        if (!match || (!match[2] && (!style.scoped || !match[1]))) continue
+        rules.push({ tag: match[1]?.toLowerCase(), cls: match[2], heights, conditional: rule.parent.type !== 'root' })
+      }
+    })
   }
-  return classMap
+  return rules
 }
 
 function pxOf(value) {
   if (!value) return null
-  const m = String(value).match(/([\d.]+)px/)
+  const m = String(value).match(/^(\d+(?:\.\d+)?)px$/i)
   return m ? Number(m[1]) : null
 }
 
-/** 单元素判定：取所有 class 中最有利的高度证据。 */
-function classify(item, classMap) {
+/** 同一属性按 !important、简单选择器优先级和源码顺序判定，例如基础类
+ *  26px、后续交互修饰类 44px 时应采用后者。条件规则只作为风险证据。 */
+function classify(item, rules) {
   const exemption = EXEMPTIONS.find((e) => `${item.file}#${item.classes}`.includes(e.match.replace(/#$/, '')))
   // 全屏遮罩/背景点击层（dismiss overlay/backdrop）：目标尺寸=整个视口，
   // 天然 ≥44px——归 pass 并注明语义，不进入 risk 清单噪声。
   if (/overlay|backdrop/.test(item.classes) && !exemption) {
     return { verdict: 'pass', evidence: { cls: item.classes, note: '全屏 dismiss 层' }, exemption: null }
   }
-  let best = null
-  for (const cls of item.classes.split(/\s+/).filter(Boolean)) {
-    const decl = classMap.get(cls)
-    if (!decl) continue
-    const minH = pxOf(decl['min-height'])
-    const h = pxOf(decl.height)
-    const candidate = { cls, minH, h, decl }
-    if (!best || (candidate.minH ?? candidate.h ?? -1) > (best.minH ?? best.h ?? -1)) best = candidate
+  const classes = new Set(item.classes.split(/\s+/))
+  const chosen = {}
+  for (const { tag, cls, heights, conditional } of rules) {
+    if ((tag && tag !== item.tag) || (cls && !classes.has(cls))) continue
+    for (const { prop, value, important } of heights) {
+      const priority = (important ? 100 : 0) + (cls ? 10 : 0) + (tag ? 1 : 0)
+      if (conditional) {
+        if ((pxOf(value) ?? 0) < MIN_TARGET) {
+          const evidence = { tag, cls, conditional, decl: { [prop]: value } }
+          return { verdict: exemption ? 'exempt' : 'risk', evidence, exemption }
+        }
+      } else if (!chosen[prop] || chosen[prop].priority <= priority) {
+        chosen[prop] = { tag, cls, value, priority }
+      }
+    }
   }
-  if (best) {
-    const eff = best.minH ?? best.h
-    if (eff !== null && eff >= MIN_TARGET) return { verdict: exemption ? 'exempt' : 'pass', evidence: best, exemption }
-    if (eff !== null && eff < MIN_TARGET) return { verdict: exemption ? 'exempt' : 'risk', evidence: best, exemption }
-  }
-  // 无高度声明：input/textarea 由字体+padding 撑开；button 未知 → risk（待运行时复核）
-  return { verdict: exemption ? 'exempt' : 'risk', evidence: best, exemption }
+  const source = chosen['min-height'] ?? chosen.height
+  const decl = { 'min-height': chosen['min-height']?.value, height: chosen.height?.value }
+  const evidence = source ? { tag: source.tag, cls: source.cls, minH: pxOf(decl['min-height']), h: pxOf(decl.height), decl } : null
+  const pass = (pxOf(source?.value) ?? 0) >= MIN_TARGET
+  return { verdict: exemption ? 'exempt' : pass ? 'pass' : 'risk', evidence, exemption }
 }
 
 // ---------------------------------------------------------------------------
@@ -321,10 +331,9 @@ for (const file of files) {
       `${rel}: 双实现枚举不一致 — AST 缺 ${JSON.stringify(missing)} / AST 多 ${JSON.stringify(extra)}`,
     )
   }
-  const styles = (descriptor.styles ?? []).map((s) => s.content)
-  const classMap = parseStyles(styles)
+  const rules = parseStyles(descriptor.styles, rel)
   for (const item of astItems) {
-    all.push({ ...item, ...classify(item, classMap) })
+    all.push({ ...item, ...classify(item, rules) })
   }
 }
 
@@ -366,7 +375,7 @@ if (jsonIdx !== -1 && args[jsonIdx + 1]) {
 
 if (args.includes('--write-oracle')) {
   const oracle = {
-    note: 'R2 冻结的枚举 identity oracle（谛听 M4-002：独立 Vue AST 枚举 123 项对齐生成）。模板有意变更后须重新独立验证并 --write-oracle 更新；gate 以 identity 多重集比对。',
+    note: '浏览器与 Android 客户端可交互元素清单。模板变更后请独立核对并用 --write-oracle 更新。',
     generatedAt: new Date().toISOString(),
     total: all.length,
     identities: [...toMultiset(all).entries()].flatMap(([k, n]) => Array(n).fill(k)).sort(),

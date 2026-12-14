@@ -1,0 +1,66 @@
+apply plugin: 'com.android.application'
+
+def mobileDir = rootDir.parentFile
+def versionFile = new File(mobileDir.parentFile, 'wails.json')
+def productVersion = new groovy.json.JsonSlurper().parse(versionFile).info.productVersion
+def versionScript = new File(mobileDir.parentFile, 'scripts/version.mjs')
+def productCode = providers.exec {
+    commandLine 'node', versionScript, '--code', productVersion
+}.standardOutput.asText.get().trim().toInteger()
+def keyDir = new File(System.getProperty('user.home'), '.android/amagi-codebox')
+def signingFile = new File(keyDir, 'release.p12')
+def passwordFile = new File(keyDir, 'release.password')
+
+android {
+    namespace 'com.amagi.codebox'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.amagi.codebox"
+        minSdk 26
+        targetSdk 35
+        versionCode productCode
+        versionName productVersion
+    }
+    signingConfigs {
+        if (!project.hasProperty('unsigned') && signingFile.isFile() && passwordFile.isFile()) {
+            release {
+                storeFile signingFile
+                storePassword passwordFile.text.trim()
+                keyAlias 'codebox'
+                keyPassword storePassword
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+            versionNameSuffix '-debug'
+        }
+        release {
+            signingConfig signingConfigs.findByName('release')
+        }
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets { main.assets.srcDir(new File(mobileDir, 'dist-android')) }
+}
+
+// Keep the APK build separate from mobile/dist, which is embedded by Go.
+def buildClient = tasks.register('buildAndroidClient', Exec) {
+    workingDir mobileDir
+    inputs.files(versionFile, versionScript)
+    inputs.files(fileTree(mobileDir) {
+        include 'src/**', 'public/**', '*.json', '*.ts', 'index.html'
+    })
+    outputs.dir new File(mobileDir, 'dist-android')
+    if (System.getProperty('os.name').toLowerCase().contains('windows')) {
+        commandLine 'cmd.exe', '/d', '/c', 'npm.cmd', 'run', 'build:android'
+    } else {
+        commandLine 'npm', 'run', 'build:android'
+    }
+}
+preBuild.dependsOn(buildClient)

@@ -13,16 +13,17 @@
  *   场景 4 达标 checkbox ：注入 ≥44px checkbox → 必须 exit 1
  *                          （纯 oracle 漂移——合法新增控件也不得静默扩张，
  *                           有意变更须重新独立验证 + --write-oracle）。
+ *   场景 5 样式选择器    ：混合局部标签、class、条件规则和伪元素，逐个核对结果。
  *
  * 临时目录清理（M4-R4-001 / R5）：每场景在 finally 中 rmSync 临时副本（成功失败都清）；
  * makeCopy() 初始化失败亦自清（先登记路径再 try/catch，cpSync 抛错先 rmSync 再 re-throw）；
  * 残留门置于最外层 finally，确保 makeCopy/场景同步异常也不会跳过「无新增残留」断言。
  *
  * 用法：node mobile/scripts/audit-touch-targets.selftest.mjs
- * 退出码：0 = 四场景符合预期 且 无临时目录残留；1 = 任一场景不符合 或 有残留。
+ * 退出码：0 = 全部场景符合预期 且 无临时目录残留；1 = 任一场景不符合 或 有残留。
  * ---------------------------------------------------------------------------
  */
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -48,7 +49,9 @@ function listSelftestDirs() {
 function makeCopy() {
   const tmp = mkdtempSync(join(tmpdir(), TMP_PREFIX))   // 先登记路径（无论后续是否抛错都纳入清理范围）
   try {
-    cpSync(join(MOBILE, 'src'), join(tmp, 'src'), { recursive: true })
+    // Node 22 的 Windows 目录快速复制在跨卷临时目录上可能抛出 EIO。
+    // 传入 filter 让 cpSync 逐项复制，保留同一份完整源码快照。
+    cpSync(join(MOBILE, 'src'), join(tmp, 'src'), { recursive: true, filter: () => true })
     mkdirSync(join(tmp, 'scripts'), { recursive: true })
     cpSync(join(HERE, 'audit-touch-targets.oracle.json'), join(tmp, 'scripts', 'audit-touch-targets.oracle.json'))
     return tmp
@@ -68,9 +71,46 @@ function injectProbe(root, filename, styleDecl) {
   )
 }
 
+function injectStyleProbe(root) {
+  const dir = join(root, PROBE_DIR)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'SyntheticCssProbe.vue'), `
+<template>
+  <button aria-label="scoped-button" />
+  <summary aria-label="scoped-summary" />
+  <button aria-label="child" class="switch"><span /></button>
+  <button aria-label="small" class="small" />
+  <button aria-label="modifier" class="base large" />
+  <button aria-label="important" class="important" />
+  <button aria-label="small-mobile" class="mobile" />
+  <input aria-label="descendant-only" />
+  <select aria-label="line-height-only" />
+  <textarea aria-label="media-only" />
+  <a href="#" aria-label="global-only" />
+</template>
+<style scoped>
+  .small { min-height: 20px; }
+  button, summary { min-height: 44px; }
+  .switch span::before { height: 20px; }
+  .base { min-height: 26px; }
+  .large { min-height: 44px; }
+  .important { min-height: 20px !important; }
+  .important { min-height: 48px; }
+  .wrapper input { min-height: 44px; }
+  /* select { height: 60px; } */
+  select { line-height: 44px; }
+  @media (max-width: 320px) {
+    textarea { min-height: 44px; }
+    .mobile { min-height: 26px; }
+  }
+</style>
+<style>a { height: 44px; }</style>`)
+}
+
 function runGate(root) {
-  const r = spawnSync(process.execPath, [AUDIT, '--root', root, '--gate'], { encoding: 'utf-8' })
-  return { code: r.status ?? -1, out: `${r.stdout}\n${r.stderr}` }
+  const report = join(root, 'report.json')
+  const r = spawnSync(process.execPath, [AUDIT, '--root', root, '--gate', '--json', report], { encoding: 'utf-8' })
+  return { code: r.status ?? -1, out: `${r.stdout}\n${r.stderr}`, report: JSON.parse(readFileSync(report, 'utf8')) }
 }
 
 const scenarios = [
@@ -84,19 +124,30 @@ const scenarios = [
     name: '注入 20×20 checkbox（不达标原生控件）',
     inject: ['SyntheticCheckboxProbe.vue', 'width: 20px; height: 20px;'],
     expectCode: 1,
-    expectOut: ['GATE FAIL', 'risk', 'oracle'],
+    expectOut: ['GATE FAIL', 'oracle'],
+    expectedRisk: ['selftest probe'],
   },
   {
     name: '注入 20×20 radio（不达标原生控件）',
     inject: ['SyntheticRadioProbe.vue', 'width: 20px; height: 20px;'],
     expectCode: 1,
-    expectOut: ['GATE FAIL', 'risk', 'oracle'],
+    expectOut: ['GATE FAIL', 'oracle'],
+    expectedRisk: ['selftest probe'],
   },
   {
     name: '注入 ≥44px checkbox（达标但未经 oracle 冻结的新增）',
     inject: ['SyntheticCheckboxOkProbe.vue', 'width: 44px; min-height: 44px;'],
     expectCode: 1,
     expectOut: ['GATE FAIL', 'oracle'],
+    expectedPass: ['selftest probe'],
+  },
+  {
+    name: '局部标签和 class 的尺寸、优先级与条件规则',
+    inject: injectStyleProbe,
+    expectCode: 1,
+    expectOut: ['GATE FAIL', 'oracle'],
+    expectedPass: ['scoped-button', 'scoped-summary', 'child', 'modifier'],
+    expectedRisk: ['small', 'important', 'small-mobile', 'descendant-only', 'line-height-only', 'media-only', 'global-only'],
   },
 ]
 
@@ -108,9 +159,16 @@ try {
   for (const s of scenarios) {
     const root = makeCopy()
     try {
-      if (s.inject) injectProbe(root, s.inject[0], s.inject[1])
-      const { code, out } = runGate(root)
+      if (typeof s.inject === 'function') s.inject(root)
+      else if (s.inject) injectProbe(root, s.inject[0], s.inject[1])
+      const { code, out, report } = runGate(root)
       const missing = s.expectOut.filter((needle) => !out.includes(needle))
+      for (const [verdict, labels] of [['pass', s.expectedPass], ['risk', s.expectedRisk]]) {
+        for (const label of labels ?? []) {
+          const found = report[verdict].some(item => item.file.startsWith('src/__selftest_probe__/') && item.label === label)
+          if (!found) missing.push(`${verdict}: ${label}`)
+        }
+      }
       const ok = code === s.expectCode && missing.length === 0
       console.log(`${ok ? 'PASS' : 'FAIL'}  ${s.name}：exit ${code}（期望 ${s.expectCode}）`)
       if (!ok) {
@@ -139,4 +197,4 @@ if (failed > 0) {
   console.error(`\nSELFTEST FAIL：${failed} 项不符合预期（场景盲点或临时目录泄漏）`)
   process.exit(1)
 }
-console.log(`\nSELFTEST PASS：${scenarios.length}/${scenarios.length} 场景符合预期 + 无临时目录残留——checkbox/radio 枚举与门禁不盲`)
+console.log(`\nSELFTEST PASS：${scenarios.length}/${scenarios.length} 场景符合预期，控件枚举与样式探针通过，无临时目录残留`)

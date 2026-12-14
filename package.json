@@ -7,6 +7,10 @@
     "npm": ">=10"
   },
   "scripts": {
+    "version:sync": "node scripts/version.mjs --sync",
+    "version:check": "node scripts/version.mjs --check",
+    "build:android": "npm --prefix mobile ci --prefer-offline && node mobile/scripts/android-release.mjs",
+    "build:release": "node scripts/build-release.mjs",
     "build:mobile": "npm --prefix mobile ci && npm --prefix mobile run build",
     "build:claude-webui": "npm --prefix webui-claude ci && npm --prefix webui-claude run build",
     "build:embedded-web": "npm run build:mobile && npm run build:claude-webui",

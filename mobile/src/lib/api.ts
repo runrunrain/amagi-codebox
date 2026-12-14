@@ -29,7 +29,6 @@ import {
   V1_ENDPOINT_SESSIONS_WEBUI,
   ERROR_CODE_NET_UNREACHABLE,
   ERROR_CODE_SERVICE_DOWN,
-  ERROR_CODE_AUTH_UNPAIRED,
   type ApiError,
   type ErrorCode,
   type ErrorLayer,
@@ -109,10 +108,24 @@ async function request<T>(
       ? endpoint.path
       : endpoint.path.replace('{id}', encodeURIComponent(options.sessionId));
   const body = options.body;
+  const controller = new AbortController();
+  // Bound DNS/network stalls, including response reads. Never retry a mutation.
+  const timeout = setTimeout(() => controller.abort(), endpoint === V1_ENDPOINT_HOST_SUMMARY ? 10000 : 35000);
+  try {
+    return await send<T>(endpoint, path, body, controller.signal);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function send<T>(endpoint: RestEndpoint, path: string, body: unknown, signal: AbortSignal): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${REST_BASE_PATH}${path}`, {
       method: endpoint.method,
+      signal,
+      redirect: 'error',
+      cache: 'no-store',
       credentials: 'same-origin',
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -149,7 +162,13 @@ async function request<T>(
   let apiError: ApiError | null = null;
   try {
     const parsed: unknown = await response.json();
-    if (isRecord(parsed) && typeof parsed.code === 'string' && typeof parsed.message === 'string') {
+    // A proxy may return its own 401/403 or even a JSON login challenge.
+    // Only a v1 authentication error can invalidate a paired device.
+    if (isRecord(parsed) && typeof parsed.code === 'string' && typeof parsed.message === 'string'
+      && (!parsed.code.startsWith('auth.') || (
+        parsed.layer === 'auth' && typeof parsed.requestId === 'string' && parsed.requestId.length > 0
+        && (response.status === 401 || endpoint === V1_ENDPOINT_PAIRING_COMPLETE)
+      ))) {
       apiError = parsed as unknown as ApiError;
     }
   } catch {
@@ -168,18 +187,12 @@ async function request<T>(
     });
   }
 
-  // 状态码兜底：无契约错误体时仍给出可分类的 code，而不是笼统失败。
-  const fallbackCode: ErrorCode =
-    response.status === 401 || response.status === 403
-      ? ERROR_CODE_AUTH_UNPAIRED
-      : ERROR_CODE_NET_UNREACHABLE;
-  const fallbackLayer: ErrorLayer =
-    response.status === 401 || response.status === 403 ? 'auth' : 'connection';
+  // Missing or unrecognised response bodies tell us nothing about the Cookie.
   throw new ApiRequestError({
     message: `Request failed with status ${response.status}`,
-    code: fallbackCode,
-    layer: fallbackLayer,
-    actionHint: fallbackLayer === 'auth' ? 're-pair' : 'retry',
+    code: ERROR_CODE_NET_UNREACHABLE,
+    layer: 'connection',
+    actionHint: 'retry',
     status: response.status,
     requestId: null,
   });
@@ -198,7 +211,15 @@ export async function completePairing(code: string, deviceName: string): Promise
 
 /** 宿主摘要（需设备 Cookie 凭据）。 */
 export async function getHostSummary(): Promise<HostSummary> {
-  return request<HostSummary>(V1_ENDPOINT_HOST_SUMMARY);
+  const host = await request<HostSummary>(V1_ENDPOINT_HOST_SUMMARY);
+  if (!host || host.apiVersion !== 'v1' || !Array.isArray(host.cliAvailability)) {
+    throw new ApiRequestError({
+      message: '未收到有效的 CodeBox 远程服务响应，请检查连接地址和代理设置。',
+      code: ERROR_CODE_SERVICE_DOWN, layer: 'connection', actionHint: 'check-desktop',
+      status: 200, requestId: null,
+    });
+  }
+  return host;
 }
 
 // ---------------------------------------------------------------------------

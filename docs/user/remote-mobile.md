@@ -2,7 +2,7 @@
 
 面向 Amagi CodeBox 的终端用户。本篇说明如何启用远程控制、v1 远程 API 的设备配对与认证机制、移动端接入方式，以及桌面端作为客户端连接其他 CodeBox 实例（Remote Client）的用法。远程控制默认关闭；启用后桌面端在指定端口同时提供 v1 REST API、WebSocket 终端桥接与（可选的）移动端静态资源。
 
-> 路径与端点以仓库当前代码（`internal/remote/`）为准。`README.md` 的"远程控制 API"小节是早期精简描述，与实际注册的路由存在差异；本篇以代码为单一真相源。
+> 第一次使用 Android 客户端，可以直接阅读[安装与配对指南](../../mobile/README.md)。
 
 相关参考：
 
@@ -23,7 +23,7 @@
 | 设备与配对 | 配对窗口、设备登记簿（`devices.json`）、撤销 | `internal/remote/device.go`、`device_store.go` |
 | v1 会话面 | v1 REST + `/ws/v1` 单一 WebSocket 消费通道 | `internal/remote/contract/version.go`、`ws_v1_session.go` |
 | `App` 转发层 | Wails 绑定方法，前端调用入口 | `app.go` |
-| `mobile/` | 独立的 Capacitor 移动端应用 | `mobile/` |
+| `mobile/` | Android 客户端及移动网页 | `mobile/android/`、`mobile/src/` |
 | Remote Client | 桌面端作为客户端连接其他 CodeBox 实例 | `internal/remoteclient`、`app_remoteclient.go` |
 
 ---
@@ -137,7 +137,9 @@ legacy REST 路由（`internal/remote/handlers.go` 的 `registerRoutes`，均需
 
 ### 形态
 
-`mobile/` 是独立的 Capacitor 应用，应用 ID `com.amagi.codebox`（`mobile/capacitor.config.ts`）。同一份代码可产出两种形态：纯静态 Web 页面（`dist/`，可部署到任意 HTTP 服务器）与 Android APK。移动端是**独立构建**（`npm run build:mobile`），通过 `//go:embed all:mobile/dist` 嵌入主二进制——它不是桌面 Vue 前端的子集，是另一套 Vue 3 应用。
+Android 客户端的包名为 `com.amagi.codebox`，安装包内置 Vue 界面，使用系统 WebView 和 Android 原生功能。客户端可以离线打开配对页。会话运行在电脑上，需要手机能连接电脑的远程服务。
+
+浏览器版通过 `npm run build:mobile` 构建到 `mobile/dist`，由 Go 内嵌并从远程服务同源提供。APK 使用单独的 `mobile/dist-android`，请参阅[构建与签名说明](../../mobile/README.md)。
 
 ### 主要页面
 
@@ -156,7 +158,14 @@ legacy REST 路由（`internal/remote/handlers.go` 的 `registerRoutes`，均需
 
 从大厅打开 Pi、Claude Code、Codex、OpenCode 或 Antigravity 会话，即进入统一的 Web 视图。原有终端和时间线书签也会进入该会话网页。Pi 使用插件页面，Claude Code 显示消息和工具卡，其余三种 Harness 在网页内呈现自己的菜单和确认提示。需要输入时可在页头获取控制权。网页未就绪时可在当前页重新连接。
 
-### 连接方式（配对码为主路径）
+### 使用 Android 客户端
+
+1. 安装已签名的 APK。将手机和电脑接入同一可信网络，在电脑「设置 → 远程控制」启用服务，允许局域网访问，生成配对二维码。
+2. 在应用内点「扫码连接」，核对地址，确认配对。也可选择「从相册识别」，或在「手动输入」中粘贴配对链接。使用系统相机打开链接会进入浏览器，浏览器和应用各自保存授权。
+3. 进入会话后点「接管控制」即可输入。会话网页不可用时，可进入远程终端。返回会话大厅不会停止电脑上的进程。
+4. 下次从「我的电脑」直接连接。忘记电脑会清除手机上对应的连接记录和设备 Cookie。要取消设备的服务端权限，请在电脑上的可信设备列表中撤销。
+
+### 使用手机浏览器
 
 1. 桌面端在"设置 → 远程控制"启用远程服务，确认 LAN 暴露（host 切为 `0.0.0.0`），然后在配对卡发起短时配对窗口。
 2. 桌面端展示二维码，内容是 `http://<局域网IP>:<端口>/#/connect?...` 网页 URL——监听 `0.0.0.0` 时自动选择可达的局域网 IP，而不是把不可访问的 `0.0.0.0` 写入二维码。
@@ -164,6 +173,16 @@ legacy REST 路由（`internal/remote/handlers.go` 的 `registerRoutes`，均需
 4. 降级处理：在 Connect 页手动填写 Server URL 与一次性配对码。
 
 首次连接成功后，服务端写入 HttpOnly 设备 Cookie；一次性配对码不会写入 `localStorage`。设备登记在桌面端"可信设备卡"可见，可随时撤销。
+
+### 网页重开或更换代理后的授权
+
+浏览器通过设备 Cookie 恢复授权，默认有效期为配对后 30 天。更换网络出口 IP 不会撤销授权。重新打开会话大厅或设置页时，网页会向电脑验证现有 Cookie。若代理要求登录或暂时拦截请求，请先恢复网络，再返回网页或点「重试诊断」。
+
+若电脑仍列出设备，网页却要求配对，请先检查以下几项。
+
+1. 用配对时的浏览器、用户配置和电脑地址打开。应用内浏览器、系统浏览器、无痕窗口和安卓客户端可能各自保存凭据。域名和 IP 即使指向同一台电脑，也不共享设备 Cookie。
+2. 让该地址通过可信网络直连，或确认代理转发 Cookie 和 Set-Cookie。不要手动复制凭据。
+3. 电脑的可信设备列表只表示登记记录。若浏览器已清理站点数据、凭据到期或电脑已撤销设备，请重新生成配对码。确认旧记录不再使用后，可在电脑上撤销它。
 
 ---
 

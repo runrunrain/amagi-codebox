@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useWorkspaceStore } from '../stores/workspace';
 import { KNOWN_CLI_TYPES } from '../lib/contract';
@@ -16,13 +16,19 @@ const store = useWorkspaceStore();
 
 const sessionId = computed(() => String(route.params.sessionId ?? ''));
 
+// 仅 APK 内含独立终端；同源浏览器部署继续使用桌面端提供的会话网页。
+const AndroidTerminal = import.meta.env.MODE === 'android'
+  ? defineAsyncComponent(() => import('../components/workspace/AndroidTerminal.vue'))
+  : null;
+const inTerminal = ref(false);
+
 const canProbe = computed(() => store.sessionState !== 'removed' && store.sessionState !== 'unavailable' &&
   KNOWN_CLI_TYPES.some(type => type === store.detail?.cliType));
 const running = computed(() => store.sessionState === 'running');
 const { state: webuiState, url: webuiUrl, refresh: refreshWebUI } = useSessionWebUI(sessionId, canProbe, running);
 const ended = computed(() => webuiState.value === 'ended' || store.sessionState === 'stopped' || store.sessionState === 'exited');
 const webplaneControlHintVisible = computed(() =>
-  !!webuiUrl.value && !ended.value && store.sessionState === 'running' && store.control.state !== 'you',
+  !inTerminal.value && !!webuiUrl.value && !ended.value && store.sessionState === 'running' && store.control.state !== 'you',
 );
 
 // 三态副行文案（对齐 store.writeBlockReason 既有风格：desktop/other/none 细分）
@@ -42,23 +48,48 @@ function closeMenu(): void {
   if (sheet.value?.open) sheet.value.close();
 }
 
+function handleBack(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && sheet.value?.open) {
+    event.preventDefault();
+    closeMenu();
+  }
+}
+
+function showTerminal(value: boolean): void {
+  closeMenu();
+  inTerminal.value = !!AndroidTerminal && value;
+}
+
+const canStop = computed(() => running.value && store.control.state === 'you' && store.wsState === 'attached' && !store.authLost);
+const canShowTerminal = computed(() => AndroidTerminal && store.detail && !store.authLost && !store.loadError && store.sessionState !== 'removed');
+
 // --- 停止运行（显式按钮 → PG-06 确认） ---
 const stopConfirmOpen = ref(false);
 
 async function confirmStop(): Promise<void> {
-  const ok = await store.stopRunning();
-  if (ok) stopConfirmOpen.value = false;
+  if (!canStop.value) return;
+  const id = sessionId.value;
+  await store.stopRunning();
+  if (sessionId.value === id) stopConfirmOpen.value = false;
 }
+
+watch(canStop, enabled => {
+  if (!enabled) stopConfirmOpen.value = false;
+});
 
 // --- 生命周期 ---
 onMounted(() => {
+  document.addEventListener('keydown', handleBack);
   void store.open(sessionId.value);
 });
 onUnmounted(() => {
+  document.removeEventListener('keydown', handleBack);
   store.close();
 });
 watch(sessionId, (id, prev) => {
   closeMenu();
+  stopConfirmOpen.value = false;
+  inTerminal.value = false;
   if (id && id !== prev) void store.open(id);
 });
 
@@ -76,7 +107,14 @@ const contextLabel = computed(() => {
   const detail = store.detail;
   if (!detail) return '';
   const folder = detail.workdir?.split(/[\\/]/).filter(Boolean).pop();
-  return [cliLabel(detail.cliType), folder].filter(Boolean).join(' · ');
+  // 默认标题常常就是「引擎 · 目录」。副行优先展示控制与连接状态，避免两行重复。
+  const parts = [cliLabel(detail.cliType), folder].filter(part => part && !title.value.includes(part));
+  if (inTerminal.value) parts.unshift('终端');
+  if (!headerStatus.value) {
+    const state = !running.value ? 'session' : store.control.state === 'you' ? 'control' : 'connection';
+    parts.unshift(store.statusLayers.find(layer => layer.key === state)?.text);
+  }
+  return parts.filter(Boolean).join(' · ');
 });
 
 const headerStatus = computed(() => {
@@ -109,11 +147,11 @@ const noticeLevel = computed(() => store.primaryNotice);
       </div>
       <ControlBar
         :control="store.control"
-        :busy="store.wsState !== 'attached' || noticeLevel === 'fatal'"
+        :busy="store.wsState !== 'attached' || noticeLevel === 'fatal' || store.changingControl || (!running && store.control.state !== 'you')"
         :webplane-hint="webplaneControlHintVisible ? webplaneControlHintDetail : null"
         @acquire="store.acquire()" @release="store.release()"
       />
-      <button v-if="store.sessionState === 'running' && store.control.state === 'you'" type="button" class="menu-btn" aria-label="更多操作" aria-haspopup="dialog" @click="openMenu">
+      <button v-if="canShowTerminal || canStop" type="button" class="menu-btn" aria-label="更多操作" aria-haspopup="dialog" @click="openMenu">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
       </button>
     </header>
@@ -124,8 +162,18 @@ const noticeLevel = computed(() => store.primaryNotice);
           <h2 id="options-title">会话选项</h2>
           <button type="button" class="sheet-close" aria-label="关闭会话选项" autofocus @click="closeMenu">×</button>
         </div>
-        <button v-if="store.sessionState === 'running' && store.control.state === 'you'" type="button"
-          class="menu-item" @click="closeMenu(); stopConfirmOpen = true">停止运行</button>
+        <template v-if="canShowTerminal && store.detail">
+          <div class="session-info">
+            <strong>{{ title }}</strong>
+            <span v-if="store.detail.workdir">{{ store.detail.workdir }}</span>
+            <span>{{ store.statusLayers.map(layer => layer.key === 'history' ? '历史' + layer.text : layer.text).join(' · ') }}</span>
+          </div>
+          <button class="menu-item" type="button" @click="showTerminal(!inTerminal)">
+            {{ inTerminal ? '返回会话网页' : '打开远程终端' }}
+          </button>
+        </template>
+        <button v-if="canStop" type="button"
+          class="menu-item menu-item--danger" @click="closeMenu(); stopConfirmOpen = true">停止运行</button>
       </div>
     </dialog>
 
@@ -178,22 +226,29 @@ const noticeLevel = computed(() => store.primaryNotice);
 
     <template v-if="store.detail && !store.authLost && !store.loadError && store.sessionState !== 'removed'">
       <WebPlaneView
+        v-show="!inTerminal"
         v-if="webuiUrl" :key="sessionId" :url="webuiUrl" :session-id="sessionId"
-        :ended="ended" @retry="refreshWebUI"
-      />
-      <div v-else-if="ended" class="webplane-unavailable-card" role="status" data-testid="webplane-ended">
+        :ended="ended" :active="!inTerminal" @retry="refreshWebUI"
+      >
+        <button v-if="AndroidTerminal" type="button" class="fallback-btn" @click="showTerminal(true)">打开远程终端</button>
+      </WebPlaneView>
+      <AndroidTerminal v-if="inTerminal && AndroidTerminal" :key="'terminal-' + sessionId" @web="showTerminal(false)" />
+      <div v-else-if="!webuiUrl && ended" class="webplane-unavailable-card" role="status" data-testid="webplane-ended">
         <strong>会话已结束</strong>
         <button type="button" class="fallback-btn" @click="router.replace({ name: 'lobby' })">返回大厅</button>
+        <button v-if="AndroidTerminal" type="button" class="fallback-btn" @click="showTerminal(true)">查看终端输出</button>
       </div>
-      <div v-else-if="webuiState === 'probing'" class="webplane-probing" role="status" data-testid="webplane-probing">
+      <div v-else-if="!webuiUrl && webuiState === 'probing'" class="webplane-probing" role="status" data-testid="webplane-probing">
         <div class="webplane-spinner" aria-hidden="true" />
         <span>正在连接会话网页…</span>
+        <button v-if="AndroidTerminal" type="button" class="fallback-btn" @click="showTerminal(true)">打开远程终端</button>
       </div>
-      <div v-else class="webplane-unavailable-card" role="status" data-testid="webplane-unavailable">
+      <div v-else-if="!webuiUrl" class="webplane-unavailable-card" role="status" data-testid="webplane-unavailable">
         <strong>会话网页暂不可用</strong>
         <span v-if="store.detail.cliType === 'pi'">请确认桌面端已为此会话加载 amagi-pi 插件。</span>
         <span v-else-if="store.detail.cliType === 'claudecode'">请确认桌面端已为此会话启用 Claude Code Web 视图。</span>
         <button type="button" class="fallback-btn" @click="refreshWebUI">重新连接</button>
+        <button v-if="AndroidTerminal" type="button" class="fallback-btn" @click="showTerminal(true)">打开远程终端</button>
       </div>
     </template>
 
@@ -211,8 +266,8 @@ const noticeLevel = computed(() => store.primaryNotice);
 </template>
 
 <style>
-/* 会话阅读页与其确认弹层共用深色面板。 */
-:root:has(.workspace-page) {
+/* 浏览器保留深色工作区。Android 明亮主题下让标题栏与会话网页同步。 */
+:root:not([data-android][data-theme="light"]):has(.workspace-page) {
   /* The sandboxed pages supply their own dark palette and transparent canvas.
      Chromium requires matching document color schemes for that transparency. */
   color-scheme: normal;
@@ -226,8 +281,9 @@ const noticeLevel = computed(() => store.primaryNotice);
   --VT-text-disabled: #858990;
   --VT-secondary: var(--VT-text-secondary);
   --VT-gap: var(--VT-text-secondary);
-  --VT-accent: #61caff;
-  --VT-accent-strong: #62c9ff;
+  --VT-accent: #ffb395;
+  --VT-accent-strong: #ffc2a9;
+  --VT-on-accent: #231a16;
   --VT-success: #86d2a3;
   --VT-warning: #e8bb7a;
   --VT-danger: #ff9995;
@@ -275,7 +331,7 @@ const noticeLevel = computed(() => store.primaryNotice);
 .state-indicator { min-width: 0; max-width: 75%; }
 .state-indicator[data-tone="warning"] { color: var(--VT-warning); }
 .state-indicator[data-tone="danger"] { color: var(--VT-danger); }
-.session-context:not(:empty)::before { content: '· '; }
+.state-indicator + .session-context:not(:empty)::before { content: '· '; }
 
 .back-btn, .menu-btn, .sheet-close {
   flex: none;
@@ -320,6 +376,19 @@ const noticeLevel = computed(() => store.primaryNotice);
 .sheet-head { display: flex; align-items: center; justify-content: space-between; }
 .sheet-head h2 { font-size: 17px; }
 .sheet-close { background: transparent; border: 0; font-size: 24px; }
+.session-info {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--VT-canvas);
+  color: var(--VT-text-secondary);
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.session-info strong { color: var(--VT-text); font-size: 15px; }
 .menu-item {
   display: flex;
   align-items: center;
@@ -334,6 +403,7 @@ const noticeLevel = computed(() => store.primaryNotice);
   cursor: pointer;
 }
 .menu-item + .menu-item { border-top: 1px solid var(--VT-border); }
+.menu-item--danger { color: var(--VT-danger); }
 .menu-item::after { content: '›'; color: var(--VT-text-secondary); }
 .menu-item:focus-visible { outline-offset: -3px; }
 .banner {
@@ -450,6 +520,11 @@ const noticeLevel = computed(() => store.primaryNotice);
 .webplane-unavailable-card > strong {
   font-size: 16px;
   color: var(--VT-text);
+}
+
+.webplane-unavailable-card, .webplane-probing {
+  overflow-y: auto;
+  justify-content: safe center;
 }
 
 .webplane-unavailable-card > span {

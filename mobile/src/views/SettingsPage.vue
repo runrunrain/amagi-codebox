@@ -1,488 +1,171 @@
 <script setup lang="ts">
-/**
- * SettingsPage — 移动伴侣端设置与桌面端管理引导页
- * ---------------------------------------------------------------------------
- * 权威依据：执行计划 Phase 2 (P2-A)；调研报告素材 D §2/§3。
- *
- * 架构说明：
- *   · 移动端作为轻量伴侣控制界面，提供远程会话监控、启动与终端交互能力；
- *   · 三个 legacy 页面（Dashboard / Providers / Settings）服务端要求 loopback-only
- *     且依赖 Bearer 鉴权，在移动端功能性不可用；
- *   · 本页下线 legacy apiClient，全面消费 v1 契约（useAuthStore / useLobbyStore），
- *     提供清晰明确的「请在桌面端管理」静态引导与真实宿主状态展示。
- * ---------------------------------------------------------------------------
- */
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { useLobbyStore } from '../stores/lobby'
+import { client, isAndroid, native, setAppearance } from '../lib/android'
+import { getHostSummary, toApiRequestError } from '../lib/api'
+import { ERROR_CODE_AUTH_REVOKED, ERROR_CODE_AUTH_UNPAIRED, ERROR_CODE_AUTH_WINDOW_EXPIRED } from '../lib/contract'
+import BrandMark from '../components/BrandMark.vue'
 
 const router = useRouter()
+const version = import.meta.env.VITE_CODEBOX_VERSION
 const auth = useAuthStore()
 const lobby = useLobbyStore()
-
-const serverUrl = computed(() => (typeof window !== 'undefined' ? window.location.origin : ''))
-const hostVersion = computed(() => auth.host?.serverVersion ?? lobby.host?.serverVersion ?? '已连接')
-const apiVersion = computed(() => auth.host?.apiVersion ?? lobby.host?.apiVersion ?? 'v1')
+const serverUrl = window.location.origin
+const host = computed(() => auth.host ?? lobby.host)
+const checking = ref(false)
+const result = ref('')
+const healthy = ref(false)
+let disposed = false
+const authLabel = computed(() => {
+  if (checking.value) return '正在验证…'
+  if (result.value && !healthy.value) return '网络异常，待验证'
+  return { unknown: '待验证', unpaired: '未配对', revoked: '已撤销', expired: '已失效', paired: '已配对 (Cookie 凭据受保护)' }[auth.status]
+})
+const themes = [['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']] as const
+const guides = [
+  ['providers', '模型服务商配置 (Providers)', '在电脑的服务商设置中管理预设和密钥。密钥由电脑上的系统钥匙串或本地加密服务保管。'],
+  ['server', '服务端与网络配置 (Host Settings)', '在电脑「设置 → 远程控制」中调整端口、开启局域网访问，或在可信设备列表中撤销手机授权。'],
+  ['dashboard', '使用量与统计大盘 (Dashboard)', '在电脑的用量统计中查看模型消耗、成本和各会话的明细。'],
+] as const
 
 function goLobby() {
-  router.push('/lobby')
+  void router.push('/lobby')
 }
-
-function handleDisconnect() {
-  auth.clearLocal()
-  router.push('/connect')
+function disconnect() {
+  if (isAndroid) native('home')
+  else {
+    auth.clearLocal()
+    void router.push('/connect')
+  }
 }
+async function checkConnection() {
+  if (checking.value) return
+  checking.value = true
+  const start = performance.now()
+  try {
+    const info = await getHostSummary()
+    if (disposed) return
+    auth.applyAuthorized(info)
+    healthy.value = true
+    result.value = '已连接 · 响应 ' + Math.round(performance.now() - start) + ' ms'
+  } catch (error) {
+    if (disposed) return
+    const err = toApiRequestError(error)
+    if (err.code === ERROR_CODE_AUTH_UNPAIRED || err.code === ERROR_CODE_AUTH_WINDOW_EXPIRED || err.code === ERROR_CODE_AUTH_REVOKED) {
+      if (err.code === ERROR_CODE_AUTH_UNPAIRED && !auth.isPaired && !auth.hasDeviceProjection) auth.applyUnpaired()
+      else auth.invalidateAuthorization(err.code === ERROR_CODE_AUTH_REVOKED ? 'revoked' : 'expired')
+      void router.replace('/connect')
+    } else {
+      healthy.value = false
+      result.value = '未能连接，请检查电脑的远程服务和当前网络。'
+    }
+  } finally { checking.value = false }
+}
+function recheck() {
+  if (!document.hidden) void checkConnection()
+}
+onMounted(() => {
+  if (auth.status === 'unknown') void checkConnection()
+  window.addEventListener('online', recheck)
+  document.addEventListener('visibilitychange', recheck)
+})
+onBeforeUnmount(() => {
+  disposed = true
+  window.removeEventListener('online', recheck)
+  document.removeEventListener('visibilitychange', recheck)
+})
 </script>
 
 <template>
   <div class="settings-page" data-testid="settings-page">
-    <!-- 页头导航 -->
-    <header class="settings-header">
-      <button
-        type="button"
-        class="header-back-btn"
-        aria-label="返回会话大厅"
-        data-testid="settings-back-btn"
-        @click="goLobby"
-      >
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="15 18 9 12 15 6" />
-        </svg>
-        <span>大厅</span>
+    <header>
+      <button class="back" aria-label="返回会话大厅" data-testid="settings-back-btn" @click="goLobby">
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
       </button>
       <h1 class="header-title">设置与管理</h1>
-      <div class="header-placeholder" aria-hidden="true"></div>
     </header>
-
-    <main class="settings-content">
-      <!-- 桌面端专属管理提示区 -->
-      <section class="guide-section" data-testid="desktop-mgmt-section" aria-labelledby="mgmt-heading">
-        <div class="section-title-wrap">
-          <h2 id="mgmt-heading" class="section-title">桌面端专属管理</h2>
-          <span class="badge badge--desktop">桌面端操作</span>
-        </div>
-        <p class="section-intro">
-          CodeBox 移动端作为伴侣控制面，专注于远程监控与终端交互。以下配置与高级审计涉及系统安全与本地存储，仅限在桌面端 CodeBox 管理：
-        </p>
-
-        <div class="guide-cards">
-          <!-- Card 1: Providers -->
-          <article class="guide-card" data-testid="desktop-providers-guide">
-            <div class="card-icon card-icon--purple" aria-hidden="true">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 2L2 7l10 5 10-5-10-5z" />
-                <path d="M2 17l10 5 10-5" />
-                <path d="M2 12l10 5 10-5" />
-              </svg>
-            </div>
-            <div class="card-body">
-              <div class="card-header">
-                <h3 class="card-title">模型服务商配置 (Providers)</h3>
-                <span class="card-tag">Desktop Only</span>
-              </div>
-              <p class="card-desc">
-                添加或修改 AI 服务商、调整模型端点与参数，以及通过系统钥匙串（macOS Keychain / Windows DPAPI）加密存储 API Key，请在桌面端「服务商设置」中完成。移动端创建新会话时自动沿用已配置好的服务商与预设。
-              </p>
-            </div>
-          </article>
-
-          <!-- Card 2: Server Settings -->
-          <article class="guide-card" data-testid="desktop-server-guide">
-            <div class="card-icon card-icon--green" aria-hidden="true">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
-              </svg>
-            </div>
-            <div class="card-body">
-              <div class="card-header">
-                <h3 class="card-title">服务端与网络配置 (Host Settings)</h3>
-                <span class="card-tag">Desktop Only</span>
-              </div>
-              <p class="card-desc">
-                远程控制启用开关、监听端口、LAN 网络接口绑定、日志等级及开机自启属于宿主全局系统配置，请直接在桌面端「远程控制」面板中调整。
-              </p>
-            </div>
-          </article>
-
-          <!-- Card 3: Dashboard & Usage -->
-          <article class="guide-card" data-testid="desktop-dashboard-guide">
-            <div class="card-icon card-icon--blue" aria-hidden="true">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="3" width="7" height="7" />
-                <rect x="14" y="3" width="7" height="7" />
-                <rect x="3" y="14" width="7" height="7" />
-                <rect x="14" y="14" width="7" height="7" />
-              </svg>
-            </div>
-            <div class="card-body">
-              <div class="card-header">
-                <h3 class="card-title">使用量与统计大盘 (Dashboard)</h3>
-                <span class="card-tag">Desktop Only</span>
-              </div>
-              <p class="card-desc">
-                各 CLI 会话详细的 Token 消耗、本地 SQLite 记账与成本分析报表已在桌面端就绪。移动端会话大厅与工作区实时提供运行中会话的状态投影与交互。
-              </p>
-            </div>
-          </article>
-        </div>
-      </section>
-
-      <!-- 移动伴侣与宿主连接信息 -->
-      <section class="status-section" data-testid="host-info-section" aria-labelledby="status-heading">
-        <h2 id="status-heading" class="section-title">系统与配对信息</h2>
-        <div class="info-table" role="table" aria-label="系统与配对信息详情">
-          <div class="info-row" role="row">
-            <span class="info-label" role="rowheader">移动端应用版本</span>
-            <span class="info-value" role="cell">v1.0.5</span>
-          </div>
-          <div class="info-row" role="row">
-            <span class="info-label" role="rowheader">宿主版本</span>
-            <span class="info-value" role="cell">{{ hostVersion }}</span>
-          </div>
-          <div class="info-row" role="row">
-            <span class="info-label" role="rowheader">契约 API 版本</span>
-            <span class="info-value" role="cell">{{ apiVersion }}</span>
-          </div>
-          <div class="info-row" role="row">
-            <span class="info-label" role="rowheader">当前配对设备</span>
-            <span class="info-value" role="cell">{{ auth.device?.name ?? '已授权伴侣设备' }}</span>
-          </div>
-          <div class="info-row" role="row">
-            <span class="info-label" role="rowheader">配对状态</span>
-            <span class="info-value highlight-success" role="cell">
-              {{ auth.isPaired ? '已配对 (Cookie 凭据受保护)' : '未配对' }}
-            </span>
-          </div>
-          <div class="info-row" role="row">
-            <span class="info-label" role="rowheader">宿主访问地址</span>
-            <span class="info-value truncate" role="cell" :title="serverUrl">{{ serverUrl }}</span>
-          </div>
-        </div>
-      </section>
-
-      <!-- 底部快捷操作 -->
-      <section class="actions-section" data-testid="settings-actions">
-        <button
-          type="button"
-          class="btn-primary"
-          data-testid="go-lobby-btn"
-          @click="goLobby"
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="2" y="3" width="20" height="14" rx="2" />
-            <line x1="8" y1="21" x2="16" y2="21" />
-            <line x1="12" y1="17" x2="12" y2="21" />
-          </svg>
-          <span>进入会话大厅</span>
-        </button>
-
-        <button
-          type="button"
-          class="btn-danger-outline"
-          data-testid="disconnect-btn"
-          @click="handleDisconnect"
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-            <polyline points="16 17 21 12 16 7" />
-            <line x1="21" y1="12" x2="9" y2="12" />
-          </svg>
-          <span>断开设备配对</span>
-        </button>
-      </section>
-    </main>
+    <section data-testid="host-info-section">
+      <div class="device">
+        <BrandMark/>
+        <div><b>{{ client.label || 'Amagi CodeBox' }}</b><p>{{ serverUrl }}</p></div>
+      </div>
+      <dl>
+        <div><dt>配对设备</dt><dd>{{ auth.device?.name || client.device || '当前设备' }}</dd></div>
+        <div v-if="auth.device"><dt>配对日期</dt><dd>{{ new Date(auth.device.pairedAt).toLocaleDateString('zh-CN') }}</dd></div>
+        <div><dt>授权状态</dt><dd :class="{ success: auth.isPaired && !checking && (!result || healthy) }">{{ authLabel }}</dd></div>
+        <div><dt>电脑端版本</dt><dd>{{ host?.serverVersion || '未知' }} · API {{ host?.apiVersion || 'v1' }}</dd></div>
+        <div><dt>客户端版本</dt><dd>v{{ version }}</dd></div>
+      </dl>
+      <button class="test" :disabled="checking" @click="checkConnection">
+        {{ checking ? '正在检查…' : '测试连接' }}
+      </button>
+      <p v-if="result && !checking" role="status" class="feedback" :class="{ success: healthy }">{{ result }}</p>
+    </section>
+    <h2>显示</h2>
+    <section class="preferences">
+      <div class="themes" role="group" aria-label="应用主题">
+        <button v-for="[id, title] in themes" :key="id" :aria-pressed="client.theme === id"
+          @click="setAppearance(id)">{{ title }}</button>
+      </div>
+      <button v-if="isAndroid" class="awake" role="switch" :aria-checked="client.awake"
+        @click="setAppearance(client.theme, !client.awake)">
+        查看会话时保持亮屏 <span aria-hidden="true"/>
+      </button>
+    </section>
+    <section class="guides" data-testid="desktop-mgmt-section">
+      <details>
+        <summary>在电脑上管理的功能</summary>
+        <article v-for="[id, title, desc] in guides" :key="id" :data-testid="'desktop-' + id + '-guide'">
+          <h3>{{ title }} <span lang="en">Desktop Only</span></h3>
+          <p>{{ desc }}</p>
+        </article>
+      </details>
+    </section>
+    <div class="actions" data-testid="settings-actions">
+      <button class="primary" data-testid="go-lobby-btn" @click="goLobby">返回会话大厅</button>
+      <button data-testid="disconnect-btn" @click="disconnect">{{ isAndroid ? '切换电脑' : '返回配对页' }}</button>
+      <p>{{ isAndroid ? '切换电脑会保留配对。要清除本机授权，请在首页选择「忘记电脑」。' : '返回配对页会清除本地设备信息。要取消授权，请在电脑上撤销此设备。' }}</p>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.settings-page {
-  display: flex;
-  flex-direction: column;
-  min-height: 100%;
-  background: #0d1117;
-  color: #c9d1d9;
-}
-
-.settings-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 52px;
-  padding: 0 16px;
-  background: #161b22;
-  border-bottom: 1px solid #30363d;
-  flex-shrink: 0;
-}
-
-.header-back-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0 8px;
-  margin-left: -8px;
-  background: transparent;
-  border: none;
-  color: #58a6ff;
-  font-size: 15px;
-  font-weight: 500;
-  cursor: pointer;
-  border-radius: 6px;
-}
-
-.header-back-btn:hover {
-  background: rgba(88, 166, 255, 0.1);
-}
-
-.header-back-btn:focus-visible {
-  outline: 2px solid #58a6ff;
-  outline-offset: 2px;
-}
-
-.header-title {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 600;
-  color: #f0f6fc;
-}
-
-.header-placeholder {
-  width: 44px;
-}
-
-.settings-content {
-  flex: 1;
-  padding: 20px 16px calc(24px + env(safe-area-inset-bottom, 0px));
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  max-width: 640px;
-  margin: 0 auto;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.section-title-wrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-
-.section-title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  color: #f0f6fc;
-}
-
-.badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 12px;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.badge--desktop {
-  background: rgba(88, 166, 255, 0.15);
-  color: #58a6ff;
-  border: 1px solid rgba(88, 166, 255, 0.3);
-}
-
-.section-intro {
-  margin: 0 0 14px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: #8b949e;
-}
-
-.guide-cards {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.guide-card {
-  display: flex;
-  gap: 14px;
-  padding: 14px;
-  background: #161b22;
-  border: 1px solid #30363d;
-  border-radius: 10px;
-}
-
-.card-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
-  flex-shrink: 0;
-}
-
-.card-icon--purple {
-  background: rgba(210, 168, 255, 0.15);
-  color: #d2a8ff;
-}
-
-.card-icon--green {
-  background: rgba(63, 185, 80, 0.15);
-  color: #3fb950;
-}
-
-.card-icon--blue {
-  background: rgba(88, 166, 255, 0.15);
-  color: #58a6ff;
-}
-
-.card-body {
-  flex: 1;
-  min-width: 0;
-}
-
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-
-.card-title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: #f0f6fc;
-}
-
-.card-tag {
-  font-size: 11px;
-  color: #8b949e;
-  background: #21262d;
-  padding: 1px 6px;
-  border-radius: 4px;
-  white-space: nowrap;
-}
-
-.card-desc {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: #8b949e;
-}
-
-.status-section {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.info-table {
-  background: #161b22;
-  border: 1px solid #30363d;
-  border-radius: 10px;
-  overflow: hidden;
-}
-
-.info-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 14px;
-  border-bottom: 1px solid #21262d;
-  font-size: 13px;
-}
-
-.info-row:last-child {
-  border-bottom: none;
-}
-
-.info-label {
-  color: #8b949e;
-  flex-shrink: 0;
-  margin-right: 12px;
-}
-
-.info-value {
-  color: #f0f6fc;
-  font-weight: 500;
-  text-align: right;
-}
-
-.highlight-success {
-  color: #3fb950;
-}
-
-.truncate {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 220px;
-}
-
-.actions-section {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: 4px;
-}
-
-.btn-primary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 16px;
-  background: #238636;
-  color: #ffffff;
-  border: 1px solid rgba(240, 246, 252, 0.1);
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s ease;
-}
-
-.btn-primary:hover {
-  background: #2ea043;
-}
-
-.btn-primary:focus-visible {
-  outline: 2px solid #58a6ff;
-  outline-offset: 2px;
-}
-
-.btn-danger-outline {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 16px;
-  background: transparent;
-  color: #f85149;
-  border: 1px solid rgba(248, 81, 73, 0.3);
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-
-.btn-danger-outline:hover {
-  background: rgba(248, 81, 73, 0.1);
-  border-color: #f85149;
-}
-
-.btn-danger-outline:focus-visible {
-  outline: 2px solid #f85149;
-  outline-offset: 2px;
-}
+.settings-page { max-width: 600px; margin: 0 auto; padding: 4px 18px 28px; line-height: 1.5; overflow-wrap: anywhere; }
+header,.device,dl div,.awake { display: flex; align-items: center; gap: 12px; }
+header { min-height: 62px; margin-bottom: 8px; }
+h1 { font-size: 19px; }
+h2 { margin: 22px 0 8px 4px; font-size: 15px; }
+h3 { font-size: 14px; }
+section { background: var(--paper); border: 1px solid var(--VT-border); box-shadow: var(--shadow); border-radius: 18px; padding: 0 16px; font-size: 14px; }
+.device { padding: 16px 0; }
+.device svg { flex-shrink: 0; }
+.device b { font-size: 17px; }
+p,dt { font-size: 13px; color: var(--VT-text-secondary); }
+dl div { min-height: 42px; justify-content: space-between; border-top: 1px solid var(--VT-border); padding: 8px 0; }
+dt { flex-shrink: 0; }
+dd { text-align: end; font-size: 13px; font-weight: 500; }
+button,summary { min-height: 44px; font-size: 15px; cursor: pointer; color: inherit; font-weight: 550; background: none; border: 0; }
+.back { display: grid; place-items: center; width: 44px; margin-left: -10px; margin-right: -6px; }
+.test { width: 100%; border-top: 1px solid var(--VT-border); color: var(--VT-accent-strong); min-height: 50px; }
+.feedback { text-align: center; padding-bottom: 12px; color: var(--VT-danger); }
+.success { color: var(--VT-success); }
+.preferences { padding: 12px; }
+.themes { display: grid; grid-template-columns: repeat(3, 1fr); border-radius: 12px; padding: 4px; background: var(--VT-surface); }
+.themes button { font-size: 14px; color: var(--VT-text-secondary); border-radius: 10px; }
+.themes [aria-pressed=true] { color: var(--VT-on-accent); background: var(--VT-accent-strong); }
+.awake { width: 100%; justify-content: space-between; padding: 0 4px; margin-top: 8px; font-size: 14px; }
+.awake span { display: block; padding: 3px; border-radius: 25px; background: var(--VT-border-strong); width: 44px; }
+.awake span::before { content: ''; display: block; background: white; border-radius: 50%; width: 20px; height: 20px; }
+.awake[aria-checked=true] span { background: var(--VT-accent-strong); }
+.awake[aria-checked=true] span::before { margin-left: auto; background: var(--VT-on-accent); }
+.guides { margin-top: 14px; }
+summary { line-height: 52px; font-size: 14px; }
+article { padding: 14px 0; border-top: 1px solid var(--VT-border); }
+article span { font-size: 11px; color: var(--VT-text-secondary); }
+article p { margin-top: 6px; }
+.actions { display: grid; gap: 10px; margin-top: 22px; text-align: center; }
+.actions button { border-radius: 14px; background: var(--VT-surface); min-height: 50px; }
+.actions .primary { background: var(--VT-accent-strong); color: var(--VT-on-accent); }
 </style>

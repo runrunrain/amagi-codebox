@@ -30,6 +30,34 @@ function render(catalog?: LaunchSettings) {
 }
 
 describe('CliLauncher', () => {
+  it('keeps a deliberate choice of host defaults during background sync and only sends explicit refs', async () => {
+    const wrapper = render(settings);
+    await wrapper.get('.cli-card:nth-child(4)').trigger('click');
+    await wrapper.get('[name=workdir]').setValue('');
+    await wrapper.get('[name=shellRef]').setValue('');
+    await wrapper.setProps({ settings: structuredClone(settings), refreshingSettings: true });
+    expect(wrapper.get('button[type=submit]').attributes('disabled')).toBeDefined();
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.emitted('launch')).toBeUndefined();
+    await wrapper.setProps({ refreshingSettings: false });
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.emitted('launch')?.[0]).toEqual([{ cliType: 'pi', providerRef: 'a', presetRef: 'pi/a' }]);
+  });
+
+  it('surfaces sync failures and explains when the selected directory was removed', async () => {
+    const wrapper = render(settings);
+    await wrapper.get('.cli-card:nth-child(4)').trigger('click');
+    await wrapper.get('[name=workdir]').setValue('/repo');
+    await wrapper.setProps({ syncError: true });
+    expect(wrapper.get('[role=alert]').text()).toContain('未能同步配置');
+    await wrapper.setProps({
+      syncError: false,
+      settings: { ...settings, workdirs: settings.workdirs.slice(0, 1) },
+    });
+    expect(wrapper.get('[role=status]').text()).toContain('原选项已失效');
+    expect(wrapper.get<HTMLSelectElement>('[name=workdir]').element.value).toBe('/workspace');
+  });
+
   it('opens a choice-only form for each supported CLI', async () => {
     const wrapper = render(settings);
     const cards = wrapper.findAll('.cli-card');

@@ -41,6 +41,17 @@ describe('WebPlaneView.vue', () => {
     expect(noFragment.find('iframe').attributes('src')).toBe('/webui/sess-1/?layout=mobile');
   });
 
+  it.each(['https://example.com/webui/sess-1/', '//example.com/webui/sess-1/', '/webui/sess-2/', 'javascript:alert(1)'])(
+    '拒绝非当前会话代理地址 %s，并允许恢复正确网址', async url => {
+      const wrapper = mount(WebPlaneView, { props: { url, sessionId: 'sess-1' } });
+      expect(wrapper.find('iframe').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="webplane-error"]').exists()).toBe(true);
+      await wrapper.setProps({ url: '/webui/sess-1/#/t=test' });
+      expect(wrapper.get('iframe').attributes('src')).toBe('/webui/sess-1/?layout=mobile#/t=test');
+      wrapper.unmount();
+    },
+  );
+
   it('初始处于 loading 态，iframe 触发 load 事件后进入 loaded 态', async () => {
     const wrapper = mount(WebPlaneView, {
       props: {
@@ -153,6 +164,25 @@ describe('WebPlaneView.vue', () => {
   // 守卫语义在 lib/openUrlBridge 单测；此处验证组件接线与生命周期。
   // -------------------------------------------------------------------------
   const OPEN_URL_TOKEN = 'AbCdEfGhIjKlMnOpQrStUv';
+
+  it('仅可见的会话 iframe 可以通过外链桥打开网页', async () => {
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
+    const wrapper = mount(WebPlaneView, {
+      attachTo: document.body,
+      props: { url: `/webui/sess-1/#/t=${OPEN_URL_TOKEN}`, sessionId: 'sess-1' },
+    });
+    const source = wrapper.get('iframe').element.contentWindow;
+    const data = { type: 'amagi:open-url', token: OPEN_URL_TOKEN, url: 'https://example.com/docs' };
+    window.dispatchEvent(new MessageEvent('message', { data, source: window }));
+    expect(openSpy).not.toHaveBeenCalled();
+    window.dispatchEvent(new MessageEvent('message', { data, source }));
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    await wrapper.setProps({ active: false });
+    expect(wrapper.get('iframe').attributes('inert')).toBeDefined();
+    window.dispatchEvent(new MessageEvent('message', { data, source }));
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+  });
 
   it('open-url 桥：token 匹配的 http(s) 消息 → 调用 window.open（_blank + noopener）', () => {
     const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);

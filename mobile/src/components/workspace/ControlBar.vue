@@ -72,12 +72,12 @@ async function run(action: 'acquire' | 'release'): Promise<void> {
   border: none;
   border-radius: 22px;
   background: transparent;
-  color: var(--VT-accent);
+  color: var(--VT-accent-strong);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
-.control-action--release, .observer { color: var(--VT-text-secondary); }
+.control-action--release { color: var(--VT-control); background: var(--VT-surface); }
 .control-action:disabled { opacity: 0.5; cursor: not-allowed; }
-.observer { font-size: 12px; }
+.observer { font-size: 12px; color: var(--VT-text-secondary); }
 </style>

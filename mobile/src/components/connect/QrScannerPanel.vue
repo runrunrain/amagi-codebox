@@ -52,24 +52,34 @@ async function start(): Promise<void> {
     return;
   }
   try {
-    const { Html5Qrcode } = await import('html5-qrcode');
+    const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import('html5-qrcode');
     if (stopped) return;
-    scanner = new Html5Qrcode(REGION_ID);
-    await scanner.start(
+    // WebView's BarcodeDetector can crash the app on devices without Google
+    // Play services. Use the bundled offline decoder on every Android device.
+    const active = new Html5Qrcode(REGION_ID, {
+      formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
+      useBarCodeDetectorIfSupported: false,
+      verbose: false,
+    });
+    scanner = active;
+    await active.start(
       { facingMode: 'environment' },
-      { fps: 10, qrbox: { width: 220, height: 220 } },
+      { fps: 8, qrbox: (w, h) => {
+        const side = Math.floor(Math.min(w, h) * 0.82);
+        return { width: side, height: side };
+      } },
       (decodedText) => {
-        emit('decoded', decodedText);
+        if (!stopped) emit('decoded', decodedText);
       },
       () => {
         // 帧级"未识别到二维码"是常态，不视为错误。
       },
     );
     if (stopped) {
-      if (scanner.isScanning) {
-        await scanner.stop();
+      if (active.isScanning) {
+        await active.stop();
       }
-      scanner.clear();
+      active.clear();
       scanner = null;
       return;
     }
@@ -208,7 +218,7 @@ defineExpose({ stop });
 .qr-retry {
   border: none;
   background: var(--VT-accent-strong);
-  color: #fff;
+  color: var(--VT-on-accent, #fff);
 }
 
 .qr-cancel:focus-visible,

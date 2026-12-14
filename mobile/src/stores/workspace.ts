@@ -14,7 +14,7 @@
  * ---------------------------------------------------------------------------
  */
 
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, reactive, ref } from 'vue';
 import { defineStore } from 'pinia';
 import {
   ERROR_CODE_AUTH_REVOKED,
@@ -44,7 +44,7 @@ import {
   encodeUtf8ToBase64,
   type WsClientState,
 } from '../lib/ws';
-import { InputOutbox, INPUT_OUTBOX_MAX_ATTEMPTS } from '../lib/inputOutbox';
+import { InputOutbox, INPUT_OUTBOX_MAX_ATTEMPTS, type AcceptResult } from '../lib/inputOutbox';
 import { createTimingRecorder } from '../lib/timing';
 import {
   transformOutputLines,
@@ -277,10 +277,13 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
   const commandHistory = ref<string[]>([]);
   /** 停止运行提交态（防连点）。 */
   const stopping = ref(false);
+  const changingControl = ref(false);
 
   let client: SessionWsClient | null = null;
   let openGeneration = 0;
+  let sessionRevision = 0;
   let outbox: InputOutbox | null = null;
+  const inputHalted = ref(false);
   /** CG-03 input-ack capability active（attached.inputAckMode === canonical）。 */
   const hasInputAckCapability = ref(false);
   // M3-C outbox 可视镜像：attemptNo/状态经 send 回调与 ACK/halt 同步。
@@ -328,14 +331,19 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
 
   // --- outbox 镜像辅助（M3-C） ---
 
+  /** 排队时就创建镜像，避免前一条快捷键尚未确认，下一条草稿却绑定了它的 ACK。 */
+  function registerOutboxEntry(id: string): void {
+    const entry = reactive<OutboxMirrorEntry>({
+      key: `ob-${++outboxKeyCounter}`, state: 'sending', attemptNo: 0, userEntryId: null,
+    });
+    mirrorByMsgId.set(id, entry);
+    outboxMirror.value.push(entry);
+  }
+
   /** send 回调观察点：每次 wire attempt（含 timer 重试/reattach 立即重试）计数。 */
   function noteOutboxAttempt(frame: InputFrame): void {
-    let m = mirrorByMsgId.get(frame.id);
-    if (!m) {
-      m = { key: `ob-${++outboxKeyCounter}`, state: 'sending', attemptNo: 0, userEntryId: null };
-      mirrorByMsgId.set(frame.id, m);
-      outboxMirror.value.push(m);
-    }
+    const m = mirrorByMsgId.get(frame.id);
+    if (!m) return;
     m.attemptNo += 1;
     mirrorByRequestId.set(frame.requestId, m);
     syncUserDelivery(m);
@@ -353,6 +361,7 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
 
   /** 冻结 flush：outbox halt + 镜像/用户卡同步（控制权变化/terminal/授权失效）。 */
   function haltOutboxMirror(): void {
+    inputHalted.value = true;
     outbox?.halt();
     for (const m of outboxMirror.value) {
       if (m.state === 'sending') {
@@ -624,6 +633,7 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
   function handleWsEvent(event: DecodedServerEvent): void {
     switch (event.type) {
       case 'session.attached': {
+        sessionRevision++;
         // M3-002：reattach 续传决策须在 attached snapshot 原子应用之后（见本块末尾）。
         const isReattach = hasCompletedAttach.value;
         attachedOnce.value = true;
@@ -697,7 +707,7 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
           const restartInHistory = event.history.some(
             (fr) => fr.type === 'session.state' && fr.restartBoundary === true,
           );
-          if (control.value.state === 'you' && sessionState.value === 'running' && !restartInHistory) {
+          if (hasInputAckCapability.value && control.value.state === 'you' && sessionState.value === 'running' && !restartInHistory) {
             outbox?.onReattach();
           } else {
             // 权威丢失 / 新 run：冻结 pending（不重发），但非永久——authority 恢复后
@@ -791,12 +801,15 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
         break;
       }
       case 'session.state': {
+        sessionRevision++;
         sessionState.value = event.state;
         if (event.restartBoundary === true) {
           // 重启边界是 live replay 帧（占 seq），经 frontier 投影门。
           projectLiveReplayFrame(event);
           // M3-002：restart = 新 run，冻结 pending input（不跨 run 重发）。非永久冻结：
           // 新 run 仍可接受新 input（区别于 terminal 会话态的永久 halt）。
+          freezeOutboxMirror();
+        } else if (event.state === 'stopped') {
           freezeOutboxMirror();
         } else if (event.state === 'exited' || event.state === 'removed' || event.state === 'unavailable') {
           // M3-002：terminal 会话态 → 永久冻结 pending input。
@@ -846,6 +859,7 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
         break;
       }
       case 'auth.revoked': {
+        haltOutboxMirror();
         authLost.value = 'revoked';
         break;
       }
@@ -857,27 +871,30 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
         if (event.code === ERROR_CODE_CONTROL_FORBIDDEN && control.value.state !== 'you') {
           break;
         }
-        lastError.value = { code: event.code, message: event.message, actionHint: event.actionHint };
-        if (
-          event.code === ERROR_CODE_AUTH_REVOKED ||
-          event.code === ERROR_CODE_AUTH_UNPAIRED ||
-          event.code === ERROR_CODE_AUTH_WINDOW_EXPIRED
-        ) {
-          authLost.value = 'revoked';
+        if (handleAuthError(event.code)) break;
+        if (event.code === ERROR_CODE_CONTROL_FORBIDDEN) {
+          freezeOutboxMirror();
+          control.value = { state: 'none' };
+          lastError.value = { code: event.code, message: '控制权已失效，请重新获取后再输入。', actionHint: event.actionHint };
+          break;
         }
+        lastError.value = { code: event.code, message: event.message, actionHint: event.actionHint };
         break;
       }
       case 'unknown': {
         // fail-closed（addendum §4.4）：按 fallback 保守降级，不读取任何原始字段。
         if (event.fallback === 'force-unauthorized') {
+          haltOutboxMirror();
           authLost.value = 'revoked';
         } else if (event.fallback === 'force-read-only') {
+          freezeOutboxMirror();
           control.value = { state: 'none' };
           degradedNotice.value = '收到无法识别的控制信息，已按只读观察处理。';
         } else if (event.fallback === 'mark-history-gap') {
           historyState.value = 'gap';
           degradedNotice.value = '部分历史可能不完整（收到无法识别的历史信息）。';
         } else if (event.fallback === 'mark-session-unavailable') {
+          freezeOutboxMirror();
           sessionState.value = 'unavailable';
           degradedNotice.value = '会话状态暂不可信，已按不可用处理。';
         }
@@ -909,7 +926,6 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
     controlNotice.value = null;
     lastError.value = null;
     degradedNotice.value = null;
-    entries.value = [];
     settledFrontier.value = 0;
     latestSeenSeq.value = 0;
     hasCompletedAttach.value = false;
@@ -928,18 +944,17 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
     localReleaseSeq = 0;
     pendingLocalReleaseGen = 0;
     attachedCount = 0;
-    hasInputAckCapability.value = false;
+    inputHalted.value = false;
     outboxMirror.value = [];
     mirrorByMsgId.clear();
     mirrorByRequestId.clear();
     outboxSettledCount = 0;
     appliedSeqCounts.clear();
     appliedSeqTruncated = false;
-    rawTranscript.clear();
     resetOrderedOutputDecoder();
-    draft.value = '';
     sending.value = false;
     stopping.value = false;
+    changingControl.value = false;
     loading.value = true;
     try {
       const d = await getSessionDetail(id);
@@ -965,8 +980,11 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
     client = new SessionWsClient({
       sessionId: id,
       getLastSeq: () => (hasCompletedAttach.value ? settledFrontier.value : undefined),
-      onEvent: handleWsEvent,
+      onEvent: event => {
+        if (generation === openGeneration) handleWsEvent(event);
+      },
       onStateChange: (change) => {
+        if (generation !== openGeneration) return;
         const prev = wsState.value;
         wsState.value = change.state;
         reconnectAttempt.value = change.attempt;
@@ -1014,6 +1032,7 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
       now: () => Date.now(),
       setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
       clearTimeout: (h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>),
+      onAccepted: registerOutboxEntry,
       send: (frame) => {
         const sent = client?.sendInputFrame(frame) ?? false;
         // M3-C 镜像：attempt 已发生（outbox 内部计数），与 wire 成败无关。
@@ -1040,8 +1059,14 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
     openGeneration++;
     client?.dispose();
     client = null;
+    wsState.value = 'closed';
     outbox?.dispose();
     outbox = null;
+    hasInputAckCapability.value = false;
+    commandHistory.value = [];
+    draft.value = '';
+    rawTranscript.clear();
+    entries.value = [];
     if (restoredTimer) {
       clearTimeout(restoredTimer);
       restoredTimer = null;
@@ -1061,6 +1086,10 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
 
   const canWrite = computed(
     () =>
+      !authLost.value &&
+      !inputHalted.value &&
+      !stopping.value &&
+      !changingControl.value &&
       control.value.state === 'you' &&
       wsState.value === 'attached' &&
       sessionState.value === 'running' &&
@@ -1071,26 +1100,43 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
 
   /** 观察者/不可写原因（Composer 禁用提示）。 */
   const writeBlockReason = computed<string | null>(() => {
+    if (authLost.value) return '授权已失效';
+    if (stopping.value) return '正在停止会话';
+    if (changingControl.value) return '正在更新控制权';
+    if (sessionState.value !== 'running') return '会话未在运行，无法输入';
+    if (inputHalted.value) return '输入已暂停，请返回大厅后重新打开会话';
     if (control.value.state === 'desktop') return '桌面端正在控制，你可观察但无法输入';
     if (control.value.state === 'other') return `控制权在 ${(control.value as { deviceName: string }).deviceName}，你可观察但无法输入`;
     if (control.value.state === 'none') return '需要先获取控制权才能输入';
     if (wsState.value !== 'attached') return '连接未就绪，恢复后才能输入';
-    if (sessionState.value !== 'running') return '会话未在运行，无法输入';
     // CG-03 M3-001：capability 缺失（absent/unknown inputAckMode）= 只读，提示升级桌面端。
     if (!hasInputAckCapability.value) return '当前服务端不支持输入确认，请升级桌面端后重试';
     return null;
   });
 
+  function acceptInput(input: string): boolean {
+    if (!canWrite.value || !outbox || !input) return false;
+    const result: AcceptResult = outbox.accept(encodeUtf8ToBase64(input));
+    if (!result.accepted && result.reason) {
+      const message = {
+        'input.too_large': '内容过长，未发送。请缩短内容后重试。',
+        'outbox.full': '等待确认的输入过多，这次输入未发送。请稍后再试。',
+        secure_id_unavailable: '暂时无法确认输入，请重新进入会话。',
+      }[result.reason];
+      lastError.value = { code: result.reason, message, actionHint: 'retry' };
+    }
+    return result.accepted;
+  }
+
   /** 发送草稿（防连点：sending 期间重入直接丢弃；draft 确认发送后才清空/上屏）。 */
   function sendDraft(): boolean {
-    const text = draft.value.trim();
+    const text = draft.value;
     // CG-03 M3-001：所有 product input 统一经 canonical outbox（CSPRNG MessageID +
     // session ledger + ACK + 幂等）。canWrite 已保证 capability 激活；不再 legacy 直发。
-    if (sending.value || text.length === 0 || !canWrite.value || !client || !outbox) return false;
+    if (sending.value || !text.trim() || !canWrite.value || !client || !outbox) return false;
     sending.value = true;
     try {
-      const r = outbox.accept(encodeUtf8ToBase64(`${text}\r`));
-      if (r.accepted) {
+      if (acceptInput(`${text}\r`)) {
         const ue: UserEntry = {
           entryId: `user-${nextOrder()}`,
           sortKey: latestSeenSeq.value + 0.25 + entries.value.length * 1e-6,
@@ -1101,7 +1147,7 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
           attemptNo: 0,
         };
         insertEntry(ue);
-        // 关联镜像（队尾最新 pending 镜像即本条；accept 同步触发首次 attempt）。
+        // 关联镜像（accept 同步注册，队尾最新 pending 镜像即本条）。
         const m = outboxMirror.value[outboxMirror.value.length - 1];
         if (m && m.userEntryId === null) {
           m.userEntryId = ue.entryId;
@@ -1122,8 +1168,7 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
    * CG-03 M3-001：结构化应答同样经 canonical outbox（CSPRNG MessageID + ledger +
    * ACK + 幂等），不再 legacy 直发。canWrite 已保证 capability 激活。 */
   function sendAnswer(input: string): boolean {
-    if (!canWrite.value || !outbox || input.length === 0) return false;
-    return outbox.accept(encodeUtf8ToBase64(input)).accepted;
+    return acceptInput(input);
   }
 
   /**
@@ -1132,8 +1177,7 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
    * 严格沿用 canWrite 与 canonical outbox 控制权过滤（对齐 P-04 语义）。
    */
   function sendRaw(data: string): boolean {
-    if (!canWrite.value || !outbox || data.length === 0) return false;
-    return outbox.accept(encodeUtf8ToBase64(data)).accepted;
+    return acceptInput(data);
   }
 
   /** 历史指令复用：回填草稿（不直接发送）。 */
@@ -1141,37 +1185,60 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
     draft.value = text;
   }
 
+  function handleAuthError(code: string): boolean {
+    if (code !== ERROR_CODE_AUTH_REVOKED && code !== ERROR_CODE_AUTH_UNPAIRED && code !== ERROR_CODE_AUTH_WINDOW_EXPIRED) return false;
+    haltOutboxMirror();
+    authLost.value = code === ERROR_CODE_AUTH_REVOKED ? 'revoked' : 'expired';
+    return true;
+  }
+
   /** 停止运行（显式按钮；控制者；协议 confirm 在 api 层固定）。 */
   async function stopRunning(): Promise<boolean> {
-    if (stopping.value || control.value.state !== 'you') return false;
+    if (stopping.value || changingControl.value || authLost.value || control.value.state !== 'you' ||
+        sessionState.value !== 'running' || wsState.value !== 'attached') return false;
+    const generation = openGeneration;
+    const before = control.value;
+    const revision = sessionRevision;
     stopping.value = true;
     try {
       const d = await stopSession(sessionId.value);
+      if (generation !== openGeneration || authLost.value) return false;
+      if (revision !== sessionRevision) return true;
       detail.value = d;
       sessionState.value = d.state;
-      control.value = d.control;
+      if (control.value === before) control.value = d.control;
+      freezeOutboxMirror();
       return true;
     } catch (rawErr) {
+      if (generation !== openGeneration) return false;
       const err = toApiRequestError(rawErr);
-      if (err.code === ERROR_CODE_AUTH_REVOKED || err.code === ERROR_CODE_AUTH_UNPAIRED) {
-        authLost.value = 'revoked';
-      } else {
+      if (!handleAuthError(err.code)) {
         lastError.value = { code: err.code, message: err.message, actionHint: err.actionHint };
       }
       return false;
     } finally {
-      stopping.value = false;
+      if (generation === openGeneration) stopping.value = false;
     }
   }
 
   /** 获取/释放控制权（REST；冲突如实呈现，不静默覆盖）。 */
   async function acquire(): Promise<boolean> {
+    if (changingControl.value || stopping.value || authLost.value || wsState.value !== 'attached') return false;
+    const generation = openGeneration;
+    const before = control.value;
+    changingControl.value = true;
     try {
-      control.value = await acquireControl(sessionId.value);
+      const acquired = await acquireControl(sessionId.value);
+      if (generation !== openGeneration || authLost.value) return false;
+      // WS 可能已先于 REST 响应送达接管、撤销或重连快照。旧响应不能恢复写权限。
+      if (before !== control.value) return control.value.state === 'you';
+      control.value = acquired;
       controlNotice.value = null;
       return true;
     } catch (rawErr) {
+      if (generation !== openGeneration) return false;
       const err = toApiRequestError(rawErr);
+      if (handleAuthError(err.code)) return false;
       // E-06 conflict（design §7）：acquire 409 在同一区域标 conflict，不改权威 state。
       // 持有者名优先取权威 control 快照（WS control.state 事件在 state==='other' 时必带
       // deviceName，见 contract/ws.go）；快照未及到达时回落通用文案。「稍后重试」对持续
@@ -1187,23 +1254,33 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
           deviceName: holder ?? null,
           text: holder
             ? `控制权冲突：${holder} 正持有控制权，请先在该设备释放或稍后重试`
-            : '控制权冲突：另一设备刚取得控制权，请稍后重试',
+            : control.value.state === 'desktop'
+              ? '桌面端正在控制，请先在电脑上释放控制权'
+              : '控制权冲突：另一设备刚取得控制权，请稍后重试',
         };
       } else {
         lastError.value = { code: err.code, message: err.message, actionHint: err.actionHint };
       }
       return false;
+    } finally {
+      if (generation === openGeneration) changingControl.value = false;
     }
   }
 
   async function release(): Promise<boolean> {
+    if (changingControl.value || stopping.value || authLost.value || wsState.value !== 'attached') return false;
+    const sessionGeneration = openGeneration;
+    const before = control.value;
+    changingControl.value = true;
     // R4-001：REST 发起前登记 intent generation——server 在 release 事务内同步把
     // control.state(reason=released) 入 subscriber FIFO，WS 事件可先于 HTTP response
     // 到达；响应后才置标记的旧实现会把主动释放误显为 E-06「控制权已收回」。
     const generation = ++localReleaseSeq;
     pendingLocalReleaseGen = generation;
     try {
-      control.value = await releaseControl(sessionId.value);
+      const released = await releaseControl(sessionId.value);
+      if (sessionGeneration !== openGeneration || authLost.value) return false;
+      if (control.value === before) control.value = released;
       // intent 保持 armed 直至 correlated control.state(none, released) 事件消费
       // （WS 事件丢失时残留 intent 无害：后续 reason=released+prevControl=you 只能
       // 来自本设备自己的 release，语义仍正确）。
@@ -1214,13 +1291,17 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
       freezeOutboxMirror();
       return true;
     } catch (rawErr) {
+      if (sessionGeneration !== openGeneration) return false;
       // REST 失败：撤销本次 intent（本代仍 pending 才撤，避免误撤销更新一代）。
       if (pendingLocalReleaseGen === generation) {
         pendingLocalReleaseGen = 0;
       }
       const err = toApiRequestError(rawErr);
+      if (handleAuthError(err.code)) return false;
       lastError.value = { code: err.code, message: err.message, actionHint: err.actionHint };
       return false;
+    } finally {
+      if (sessionGeneration === openGeneration) changingControl.value = false;
     }
   }
 
@@ -1489,6 +1570,7 @@ export const useWorkspaceStore = defineStore('remote-workspace', () => {
     sending,
     commandHistory,
     stopping,
+    changingControl,
     canWrite,
     writeBlockReason,
     // 行为

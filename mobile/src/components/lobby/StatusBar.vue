@@ -26,6 +26,7 @@ export interface StatusLayer {
 
 const props = defineProps<{
   layers: StatusLayer[];
+  compact?: boolean;
   detailsOnly?: boolean;
   /** 压缩视图（如 Web 平面视图）：异常层仅在胶囊行以色调提示，不自动展开明细列表
    * ——Web 平面 iframe 自带会话状态（已连接等），外层五层明细的强制展开会挤占
@@ -39,6 +40,14 @@ const hasAbnormal = computed(() => props.layers.some((l) => l.tone === 'warning'
  * 压缩视图（suppressAutoExpand）下异常不强制展开——胶囊色调仍提示。 */
 const manualExpanded = ref(false);
 const expanded = computed(() => (hasAbnormal.value && !props.suppressAutoExpand) || manualExpanded.value);
+
+function closeDetails() {
+  if (!manualExpanded.value) return false;
+  manualExpanded.value = false;
+  return true;
+}
+
+defineExpose({ closeDetails });
 
 watch(hasAbnormal, (abnormal) => {
   // 异常出现时不改手动偏好，仅由 expanded 计算属性自动展开。
@@ -60,7 +69,7 @@ const LAYER_ICONS: Record<StatusLayer['key'], string> = {
 </script>
 
 <template>
-  <section class="status-bar" aria-label="连接与授权状态">
+  <section class="status-bar" :class="{ 'status-bar--compact': compact }" aria-label="连接与授权状态">
     <div v-if="!detailsOnly" class="status-chips" :class="{ 'status-chips--expanded': expanded }" role="status" aria-live="polite">
       <span
         v-for="layer in layers"
@@ -74,12 +83,14 @@ const LAYER_ICONS: Record<StatusLayer['key'], string> = {
         <span class="chip-text">{{ layer.label }}：{{ layer.text }}</span>
       </span>
       <button
+        v-if="!compact || !hasAbnormal"
         type="button"
         class="chip-toggle"
         :aria-expanded="expanded"
         :aria-label="expanded ? '收起状态明细' : '展开状态明细'"
         @click="manualExpanded = !manualExpanded"
       >
+        <span v-if="compact">{{ expanded ? '收起' : '详情' }}</span>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" :class="{ 'chevron--up': expanded }">
           <polyline points="6 9 12 15 18 9" />
         </svg>
@@ -201,6 +212,49 @@ const LAYER_ICONS: Record<StatusLayer['key'], string> = {
   outline: 2px solid var(--VT-accent);
   outline-offset: 2px;
   border-radius: 8px;
+}
+
+.status-bar--compact {
+  padding: 0;
+  gap: 0;
+}
+
+.status-bar--compact .status-chips {
+  flex-wrap: wrap;
+  overflow: visible;
+  min-height: 44px;
+  padding-left: 12px;
+  background: var(--VT-surface);
+  border-radius: 14px;
+  border: 1px solid var(--VT-border);
+  gap: 4px 14px;
+}
+
+.status-bar--compact .chip {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  gap: 4px;
+  font-weight: 500;
+  white-space: normal;
+}
+
+.status-bar--compact .chip:nth-child(n+3) {
+  display: none;
+}
+
+.status-bar--compact .chip-toggle {
+  margin: 0 0 0 auto;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+  gap: 4px;
+}
+
+.status-bar--compact .layer-details { margin-top: 6px; }
+
+@media (max-width: 350px) {
+  .status-bar--compact .chip-toggle span { display: none; }
 }
 
 .chevron--up {

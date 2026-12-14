@@ -10,12 +10,15 @@
  *   · 状态呈现：图标 + 文字 + 颜色三通道，禁用彩色圆点。
  * ---------------------------------------------------------------------------
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import type { SessionState, SessionSummary } from '../../lib/contract';
-import { cliLabel, controlProjection } from '../../stores/lobby';
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
+import type { SessionDetail, SessionState, SessionSummary } from '../../lib/contract';
+import { cliLabel, controlProjection, useLobbyStore } from '../../stores/lobby';
 
 const props = defineProps<{
   session: SessionSummary;
+  ordinal?: number;
+  busy?: boolean;
+  disabled?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -28,6 +31,9 @@ const emit = defineEmits<{
 }>();
 
 const control = computed(() => controlProjection(props.session.control));
+const label = computed(() => cliLabel(props.session.cliType));
+const prefixedTitle = computed(() => props.session.title.startsWith(label.value + ' · '));
+const displayName = computed(() => props.session.title + (props.ordinal ? ' #' + props.ordinal : ''));
 
 // --- 运行状态三通道映射（图标 + 文字 + 颜色；removed 永不出现在列表，design §5.3） ---
 const STATE_MAP: Record<Exclude<SessionState, 'removed'>, { label: string; tone: 'ok' | 'warning' | 'neutral'; icon: string }> = {
@@ -53,33 +59,66 @@ const relativeActivity = computed(() => {
 // --- overflow 菜单 ---
 const menuOpen = ref(false);
 const menuRef = ref<HTMLElement | null>(null);
+const menuButton = ref<HTMLButtonElement | null>(null);
+const lobby = useLobbyStore();
+const detail = ref<SessionDetail | null>(null);
+const detailState = ref<'hidden' | 'loading' | 'shown' | 'error'>('hidden');
+let detailRequest = 0;
 
-function toggleMenu() {
-  menuOpen.value = !menuOpen.value;
+async function toggleDetail() {
+  if (detailState.value === 'loading') return;
+  if (detailState.value === 'shown') {
+    detailState.value = 'hidden';
+    detail.value = null;
+    return;
+  }
+  const request = ++detailRequest;
+  detailState.value = 'loading';
+  const result = await lobby.inspectSession(props.session.id);
+  if (request !== detailRequest) return;
+  detail.value = result;
+  detailState.value = result ? 'shown' : 'error';
+}
+
+function formatTime(value: string) {
+  const time = new Date(value);
+  return Number.isNaN(time.getTime()) ? value : time.toLocaleString('zh-CN', { hour12: false });
+}
+
+async function openMenu() {
+  if (props.disabled) return;
+  menuOpen.value = true;
+  document.addEventListener('keydown', onMenuKeydown, true);
+  await nextTick();
+  menuRef.value?.querySelector<HTMLButtonElement>('button[role="menuitem"]:not([disabled]), .menu-cancel')?.focus();
 }
 
 function closeMenu() {
   menuOpen.value = false;
+  ++detailRequest;
+  detailState.value = 'hidden';
+  detail.value = null;
+  document.removeEventListener('keydown', onMenuKeydown, true);
+  menuButton.value?.focus({ preventScroll: true });
 }
 
-function onDocPointerDown(event: Event) {
-  if (!menuOpen.value) return;
-  const root = menuRef.value;
-  if (root && event.target instanceof Node && !root.contains(event.target)) closeMenu();
+function onMenuKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    closeMenu();
+    return;
+  }
+  if (!menuRef.value || !['ArrowUp', 'ArrowDown', 'Tab'].includes(event.key)) return;
+  const buttons = [...menuRef.value.querySelectorAll<HTMLButtonElement>('button:not([disabled])')];
+  const current = buttons.findIndex((element) => element === document.activeElement);
+  const step = event.key === 'ArrowUp' || event.shiftKey ? -1 : 1;
+  event.preventDefault();
+  buttons[(current + step + buttons.length) % buttons.length]?.focus();
 }
-
-function onDocKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && menuOpen.value) closeMenu();
-}
-
-onMounted(() => {
-  document.addEventListener('pointerdown', onDocPointerDown);
-  document.addEventListener('keydown', onDocKeydown);
-});
 
 onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', onDocPointerDown);
-  document.removeEventListener('keydown', onDocKeydown);
+  ++detailRequest;
+  document.removeEventListener('keydown', onMenuKeydown, true);
 });
 
 function onCardClick() {
@@ -107,23 +146,28 @@ function onMenuAction(action: MenuAction) {
     <button
       type="button"
       class="card-open"
-      :aria-label="`打开会话 ${session.title}`"
+      :aria-label="`打开会话 ${displayName}`"
       @click="onCardClick"
     >
       <span class="card-main">
-        <!-- 顶行：CLI 类型 + 运行状态（三通道） -->
         <span class="card-top">
-        <span class="cli-badge">{{ cliLabel(session.cliType) }}</span>
-        <span class="state-chip" :class="`state-chip--${stateMeta.tone}`">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path :d="stateMeta.icon" />
-          </svg>
-          {{ stateMeta.label }}
-        </span>
+          <span class="state-chip" :class="`state-chip--${stateMeta.tone}`">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path :d="stateMeta.icon" />
+            </svg>
+            {{ stateMeta.label }}
+          </span>
+          <span class="activity-time" :title="session.lastActivityAt">最后活动 · {{ relativeActivity }}</span>
         </span>
 
-        <!-- 名称（host 生成的安全 title，不含 provider/model/终端内容） -->
-        <span class="session-title" role="heading" aria-level="3">{{ session.title }}</span>
+        <!-- The desktop's default title already contains the CLI. Avoid
+             repeating it while retaining arbitrary custom titles verbatim. -->
+        <span class="session-title" role="heading" aria-level="3">
+          <template v-if="prefixedTitle"><span class="cli-badge">{{ label }}</span>{{ session.title.slice(label.length) }}</template>
+          <span v-else-if="session.title === label" class="cli-badge">{{ label }}</span>
+          <template v-else>{{ session.title }}</template>
+          <span v-if="ordinal" class="ordinal"> #{{ ordinal }}</span>
+        </span>
 
         <!-- 控制者投影 + 最后活动 -->
         <span class="card-meta">
@@ -133,23 +177,22 @@ function onMenuAction(action: MenuAction) {
             </svg>
             {{ control.text }}
           </span>
-          <span class="activity-time">最后活动 · {{ relativeActivity }}</span>
+          <span v-if="!prefixedTitle && session.title !== label" class="cli-badge">{{ label }}</span>
+          <span v-if="busy" role="status">处理中…</span>
         </span>
       </span>
     </button>
 
-    <!-- overflow 危险菜单。M4-R1：移除 M4-A 前的 @click.stop/@keydown.stop
-         遗留——article 已无点击处理器（打开动作在兄弟按钮 .card-open 上），
-         冒泡停止只剩副作用（Esc 在菜单内无法关闭）；移除后 Esc 经 document
-         监听器正常关闭菜单，包装 div 不再被审计误计为交互元素。 -->
-    <div ref="menuRef" class="card-menu">
+    <div class="card-menu">
       <button
         type="button"
+        ref="menuButton"
         class="menu-btn"
-        aria-haspopup="menu"
+        :disabled="disabled"
+        aria-haspopup="dialog"
         :aria-expanded="menuOpen"
-        :aria-label="`会话 ${session.title} 的操作菜单`"
-        @click="toggleMenu"
+        :aria-label="`会话 ${displayName} 的操作菜单`"
+        @click="openMenu"
       >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <circle cx="12" cy="5" r="1.8" />
@@ -158,64 +201,91 @@ function onMenuAction(action: MenuAction) {
         </svg>
       </button>
 
-      <div v-if="menuOpen" class="menu-pop" role="menu">
-        <!-- 控制权操作 -->
-        <button
-          v-if="session.control.state === 'none'"
-          type="button"
-          role="menuitem"
-          class="menu-item"
-          @click="onMenuAction('acquire')"
-        >
-          获取控制权
-        </button>
-        <button
-          v-else-if="session.control.state === 'you'"
-          type="button"
-          role="menuitem"
-          class="menu-item"
-          @click="onMenuAction('release')"
-        >
-          释放控制权
-        </button>
-        <div v-else class="menu-item menu-item--note" role="menuitem" aria-disabled="true">
-          控制权被占用，无法获取
-        </div>
+      <Teleport to="body">
+        <div v-if="menuOpen" class="menu-overlay" @click.self="closeMenu">
+          <div ref="menuRef" class="menu-sheet menu-pop" role="dialog" aria-modal="true" :aria-label="`管理会话 ${displayName}`">
+            <div class="menu-heading">
+              <p class="menu-title">{{ displayName }}</p>
+              <button
+                type="button"
+                class="menu-detail"
+                :aria-expanded="detailState !== 'hidden'"
+                :disabled="detailState === 'loading'"
+                @click="toggleDetail"
+              >
+                {{ detailState === 'shown' ? '收起' : detailState === 'error' ? '重试' : '详情' }}
+              </button>
+            </div>
+            <p v-if="detailState === 'loading'" class="detail-note" role="status">正在读取会话详情…</p>
+            <p v-else-if="detailState === 'error'" class="detail-note" role="alert">无法读取详情，请检查连接或刷新列表。</p>
+            <dl v-else-if="detail" class="detail-list">
+              <dt>工作目录</dt><dd>{{ detail.workdir || '桌面端默认目录' }}</dd>
+              <dt>启动时间</dt><dd>{{ formatTime(detail.startedAt) }}</dd>
+              <dt>最后活动</dt><dd>{{ formatTime(session.lastActivityAt) }}</dd>
+            </dl>
+            <div role="menu" aria-label="会话操作">
+              <!-- 控制权操作 -->
+              <button
+                v-if="session.control.state === 'none'"
+                type="button"
+                role="menuitem"
+                class="menu-item"
+                @click="onMenuAction('acquire')"
+              >
+                获取控制权
+              </button>
+              <button
+                v-else-if="session.control.state === 'you'"
+                type="button"
+                role="menuitem"
+                class="menu-item"
+                @click="onMenuAction('release')"
+              >
+                释放控制权
+              </button>
+              <div v-else class="menu-item menu-item--note" role="menuitem" aria-disabled="true">
+                控制权被占用，无法获取
+              </div>
 
-        <div class="menu-divider" aria-hidden="true"></div>
+              <div class="menu-divider" aria-hidden="true"></div>
 
-        <!-- 危险操作：观察者语义（无控制权禁用 + 原因） -->
-        <button
-          type="button"
-          role="menuitem"
-          class="menu-item menu-item--danger"
-          :disabled="!control.writable"
-          @click="onMenuAction('stop')"
-        >
-          停止会话…
-        </button>
-        <button
-          type="button"
-          role="menuitem"
-          class="menu-item menu-item--danger"
-          :disabled="!control.writable"
-          @click="onMenuAction('restart')"
-        >
-          重启会话…
-        </button>
-        <button
-          type="button"
-          role="menuitem"
-          class="menu-item menu-item--danger"
-          :disabled="!control.writable"
-          @click="onMenuAction('remove')"
-        >
-          移除会话…
-        </button>
-        <div v-if="!control.writable" class="menu-reason" role="note">
-          {{ control.reason }}
+              <!-- 危险操作：观察者语义（无控制权禁用 + 原因） -->
+              <button
+                type="button"
+                role="menuitem"
+                class="menu-item menu-item--danger"
+                :disabled="!control.writable"
+                @click="onMenuAction('stop')"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3"/></svg>
+                停止会话…
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                class="menu-item menu-item--danger"
+                :disabled="!control.writable"
+                @click="onMenuAction('restart')"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10a8 8 0 1 1 .5 6M4 4v6h6"/></svg>
+                重启会话…
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                class="menu-item menu-item--danger"
+                :disabled="!control.writable"
+                @click="onMenuAction('remove')"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3m3 0-1 15H7L6 6m4 4v7m4-7v7"/></svg>
+                移除会话…
+              </button>
+            </div>
+            <div v-if="!control.writable" class="menu-reason" role="note">{{ control.reason }}</div>
+            <button type="button" class="menu-cancel" @click="closeMenu">取消</button>
+          </div>
         </div>
-      </div>
+      </Teleport>
     </div>
   </article>
 </template>
@@ -226,9 +296,10 @@ function onMenuAction(action: MenuAction) {
   align-items: flex-start;
   gap: 4px;
   padding: 14px;
-  background: var(--VT-surface);
+  background: var(--paper, var(--VT-surface));
+  box-shadow: var(--shadow, none);
   border: 1px solid var(--VT-border);
-  border-radius: 10px;
+  border-radius: 16px;
 }
 
 /* M4-A：打开动作真实按钮（原 article[role=button] 交互样式迁移至此）。 */
@@ -245,7 +316,7 @@ function onMenuAction(action: MenuAction) {
   font: inherit;
   text-align: left;
   cursor: pointer;
-  border-radius: 10px 0 0 10px;
+  border-radius: 16px 0 0 16px;
 }
 
 .card-open:focus-visible {
@@ -270,19 +341,12 @@ function onMenuAction(action: MenuAction) {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .cli-badge {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.3px;
-  padding: 3px 8px;
-  border-radius: 5px;
-  border: 1px solid var(--VT-border-strong);
-  color: var(--VT-text);
-  background: var(--VT-canvas);
-  line-height: 1.4;
-  flex-shrink: 0;
+  color: var(--VT-accent-strong);
+  font-weight: 600;
 }
 
 .state-chip {
@@ -294,11 +358,11 @@ function onMenuAction(action: MenuAction) {
   color: var(--VT-text);
 }
 
-.state-chip--ok svg {
+.state-chip--ok {
   color: var(--VT-success);
 }
 
-.state-chip--warning svg {
+.state-chip--warning {
   color: var(--VT-warning);
 }
 
@@ -316,11 +380,15 @@ function onMenuAction(action: MenuAction) {
   word-break: break-word;
 }
 
+.ordinal { font-size: 13px; color: var(--VT-text-secondary); font-variant-numeric: tabular-nums; }
+
 .card-meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px 12px;
+  font-size: 12px;
+  color: var(--VT-text-secondary);
 }
 
 .control-chip {
@@ -375,37 +443,96 @@ function onMenuAction(action: MenuAction) {
   outline-offset: 2px;
 }
 
-.menu-pop {
-  position: absolute;
-  top: 36px;
-  right: -6px;
-  z-index: 50;
-  min-width: 200px;
-  background: var(--VT-canvas);
-  border: 1px solid var(--VT-border-strong);
-  border-radius: 10px;
-  padding: 6px;
+.menu-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
   display: flex;
-  flex-direction: column;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, .4);
+  overscroll-behavior: contain;
 }
 
-.menu-item {
-  display: block;
-  width: 100%;
+.menu-sheet {
+  width: min(100%, 460px);
+  padding: 16px 18px calc(12px + env(safe-area-inset-bottom, 0px));
+  border-radius: 20px 20px 0 0;
+  background: var(--VT-canvas);
+  color: var(--VT-text);
+  max-height: calc(100% - 12px - env(safe-area-inset-top, 0px));
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.menu-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 4px 6px 12px;
+}
+
+.menu-title {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.menu-detail {
+  flex: none;
   min-height: 44px;
+  min-width: 44px;
+  font-size: 14px;
+  font-weight: 600;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: var(--VT-accent-strong);
+}
+
+.detail-list, .detail-note {
+  padding: 0 12px 14px;
+  color: var(--VT-text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.detail-list {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 14px;
+}
+.detail-list dd { color: var(--VT-text); user-select: text; }
+
+.menu-item, .menu-cancel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
   padding: 10px 12px;
   border: none;
   background: transparent;
   color: var(--VT-text);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   text-align: left;
   cursor: pointer;
-  border-radius: 6px;
+  border-radius: 10px;
 }
 
-.menu-item:focus-visible {
+.menu-item:not(.menu-item--danger):is(button) {
+  color: var(--VT-control);
+  background: var(--VT-surface);
+}
+
+.menu-cancel {
+  justify-content: center;
+  margin-top: 10px;
+  background: var(--VT-surface);
+}
+
+.menu-cancel:focus-visible, .menu-item:focus-visible {
   outline: 2px solid var(--VT-accent);
   outline-offset: -2px;
 }
@@ -437,6 +564,11 @@ function onMenuAction(action: MenuAction) {
   line-height: 1.5;
   color: var(--VT-text-secondary);
   border-top: 1px dashed var(--VT-border);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .menu-overlay { align-items: center; }
+  .menu-sheet { border-radius: 20px; }
 }
 
 @media (hover: hover) {

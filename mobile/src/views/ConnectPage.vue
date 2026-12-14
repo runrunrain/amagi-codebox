@@ -54,6 +54,8 @@ const webApiAvailable =
 const diagnosis = ref<DiagnosisKind>('checking');
 const diagnosisDetail = ref('');
 const retrying = ref(false);
+let disposed = false;
+let pendingLink: PairingDeepLink | null = null;
 
 /** 版本不兼容（bad_request + details.reason，I-11）判定。 */
 function isUnsupportedApiVersion(err: ApiRequestError): boolean {
@@ -69,10 +71,15 @@ async function runDiagnosis(): Promise<void> {
   diagnosisDetail.value = '';
   try {
     const host = await getHostSummary();
+    if (disposed) return;
     auth.applyAuthorized(host);
+    // A successful retry clears tentative expiry. Keep a confirmed revocation
+    // from the preceding session visible on the first landing.
+    if (kickBanner.value !== 'revoked' || retrying.value) kickBanner.value = null;
     diagnosis.value = 'authorized';
     diagnosisDetail.value = `宿主服务 ${host.serverVersion} · API ${host.apiVersion}`;
   } catch (rawErr) {
+    if (disposed) return;
     const err = toApiRequestError(rawErr);
     // Major-07 精确四类映射：先读 auth 真因（revoked → expired → unpaired），
     // service-down 只留给真正的连接层/5xx/非契约错误；授权类失败绝不可落
@@ -90,26 +97,29 @@ async function runDiagnosis(): Promise<void> {
       diagnosisDetail.value = '这台设备的授权已被桌面端撤销，需要重新配对。';
     } else if (
       err.code === ERROR_CODE_AUTH_WINDOW_EXPIRED ||
-      (hadCredentials && (err.code === ERROR_CODE_AUTH_UNPAIRED || err.status === 401))
+      (hadCredentials && err.code === ERROR_CODE_AUTH_UNPAIRED)
     ) {
       // E-04：配对凭据失效——真实后端对过期凭据返回 401 auth.window_expired
       // （routes_v1.go authExpired 分支并清 Cookie）；凭据被清/畸形（后端
-      // auth.unpaired + 清 Cookie）或无契约体的 401，只要本机持有凭据投影，
-      // 同样按凭据失效分类，不得误报为服务未开启。
+      // auth.unpaired）也需要重新验证。代理的裸 401/403 不属于设备认证错误。
       auth.invalidateAuthorization('expired');
       kickBanner.value = 'expired';
       diagnosis.value = 'unpaired';
       diagnosisDetail.value = '配对凭据已失效，请重新完成短时配对恢复访问。';
     } else if (err.code === ERROR_CODE_AUTH_UNPAIRED) {
-      auth.applyUnpaired();
+      if (!kickBanner.value) auth.applyUnpaired();
       diagnosis.value = 'unpaired';
+      if (!kickBanner.value) {
+        diagnosisDetail.value = '电脑仍列出这台设备？请用配对时的浏览器和地址打开，检查代理是否允许 Cookie。';
+      }
     } else if (isUnsupportedApiVersion(err)) {
-      auth.applyUnpaired();
       diagnosis.value = 'service-down';
       diagnosisDetail.value = '宿主报告的协议版本与这台设备不兼容。';
     } else if (err.code === ERROR_CODE_NET_UNREACHABLE) {
       diagnosis.value = 'net-unreachable';
-      diagnosisDetail.value = err.status === null ? '' : `HTTP ${err.status}`;
+      diagnosisDetail.value = err.status === 401 || err.status === 403 || err.status === 407
+        ? `HTTP ${err.status} · 未收到电脑的验证结果，请检查代理或网络登录设置，再重试连接。`
+        : err.status === null ? '' : `HTTP ${err.status}`;
     } else {
       // service.down（如安全状态 503）/ 5xx / 非契约错误体：地址可达但服务异常。
       diagnosis.value = 'service-down';
@@ -119,11 +129,13 @@ async function runDiagnosis(): Promise<void> {
 }
 
 async function retryDiagnosis(): Promise<void> {
+  if (retrying.value || diagnosis.value === 'checking' || submitting.value) return;
   retrying.value = true;
   try {
     await runDiagnosis();
   } finally {
     retrying.value = false;
+    finishLink();
   }
 }
 
@@ -442,6 +454,10 @@ const connectionChip = computed(() => {
 });
 
 const authChip = computed(() => {
+  if (diagnosis.value === 'checking') return { text: '授权：验证中', tone: 'secondary' as const };
+  if (diagnosis.value === 'net-unreachable' || diagnosis.value === 'service-down') {
+    return { text: '授权：待验证', tone: 'secondary' as const };
+  }
   if (auth.status === 'paired') return { text: '授权：已配对', tone: 'success' as const };
   if (auth.status === 'revoked') return { text: '授权：已撤销', tone: 'danger' as const };
   if (auth.status === 'expired') return { text: '授权：已失效', tone: 'warning' as const };
@@ -451,24 +467,39 @@ const authChip = computed(() => {
 // ---------------------------------------------------------------------------
 // 生命周期
 // ---------------------------------------------------------------------------
+function onResume() {
+  if (document.hidden || pairEntry.value !== 'none' || submitting.value) return;
+  void retryDiagnosis();
+}
+
+// Keep a scanned link only in memory while the network is unavailable.
+// Consume it at most once, and only after a definitive host response.
+function finishLink() {
+  if (disposed || !pendingLink) return;
+  if (diagnosis.value !== 'unpaired' && diagnosis.value !== 'authorized') return;
+  const link = pendingLink;
+  pendingLink = null;
+  if (diagnosis.value === 'unpaired') beginAutomaticPairing(link);
+  else void router.replace({ name: 'lobby' });
+}
+
 onMounted(() => {
   if (!webApiAvailable) return;
+  window.addEventListener('online', onResume);
+  document.addEventListener('visibilitychange', onResume);
   // 必须先读取再清地址栏。旧顺序由 initKickBanner 先 replaceState，导致 QR
   // 深链中的 code 在 readDeepLink 前丢失，表现为“扫码打开了页面但没有连接”。
   const deepLink = readDeepLink();
+  if (deepLink.code) pendingLink = deepLink;
   initKickBanner();
-  void runDiagnosis().then(() => {
-    // 深链带入配对码：诊断落在未配对态时自动完成配对并进入大厅。
-    if (deepLink.code && auth.status !== 'paired') {
-      beginAutomaticPairing(deepLink);
-    } else if (deepLink.code) {
-      stripPairingParams();
-      void router.replace({ name: 'lobby' });
-    }
-  });
+  void runDiagnosis().then(finishLink);
 });
 
 onBeforeUnmount(() => {
+  disposed = true;
+  pendingLink = null;
+  window.removeEventListener('online', onResume);
+  document.removeEventListener('visibilitychange', onResume);
   stopCountdown();
 });
 </script>
@@ -522,11 +553,14 @@ onBeforeUnmount(() => {
       <main class="page-main">
         <!-- E-03 / E-04 踢回横幅 -->
         <div v-if="kickBanner" class="kick-banner" role="alert">
-          <template v-if="kickBanner === 'revoked'">
+          <template v-if="kickBanner === 'revoked' && diagnosis === 'authorized'">
+            之前的授权已被桌面端撤销。当前浏览器凭据已通过验证。
+          </template>
+          <template v-else-if="kickBanner === 'revoked'">
             这台设备的授权已被桌面端撤销。如需继续访问，请回桌面重新发起配对。
           </template>
           <template v-else>
-            配对凭据已失效（可能因服务重启或凭据轮换）。本机草稿保留；请重新配对恢复访问。
+            配对凭据已失效或未随请求送达。请用原浏览器和原地址访问，确认代理允许 Cookie 后重试连接。若已清除站点数据或凭据已过期，请重新配对。
           </template>
         </div>
 
@@ -896,7 +930,7 @@ onBeforeUnmount(() => {
 .btn-primary {
   border: none;
   background: var(--VT-accent-strong);
-  color: #fff;
+  color: var(--VT-on-accent, #fff);
 }
 
 .btn-primary:disabled {

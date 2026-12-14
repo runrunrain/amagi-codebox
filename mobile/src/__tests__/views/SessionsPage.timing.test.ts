@@ -26,11 +26,13 @@ vi.mock('../../../src/lib/api', async (importOriginal) => {
   return {
     ...orig,
     getHostSummary: vi.fn(),
+    createSession: vi.fn(),
+    getSessionDetail: vi.fn(),
     listSessions: vi.fn(),
   };
 });
 
-import { ApiRequestError, getHostSummary, listSessions } from '../../../src/lib/api';
+import { ApiRequestError, createSession, getHostSummary, getSessionDetail, listSessions } from '../../../src/lib/api';
 import {
   CLI_TYPE_CLAUDE_CODE,
   ERROR_CODE_AUTH_REVOKED,
@@ -106,6 +108,92 @@ describe('M3-006 T0/T1 生产锚点（真实路由导航）', () => {
   afterEach(() => {
     activeWrapper?.unmount();
     activeWrapper = null;
+  });
+
+  it('combines title, CLI and device search with status filters without changing host order', async () => {
+    vi.mocked(listSessions).mockResolvedValue([
+      SESSION,
+      { ...SESSION, id: 'other', title: '工程', cliType: 'pi', control: { state: 'other', deviceName: 'Pad' } },
+      { ...SESSION, id: 'closed', title: '工程', state: 'exited', control: { state: 'none' } },
+    ]);
+    const wrapper = await enterLobby(pinia, buildRouter());
+    await wrapper.get('.search-btn').trigger('click');
+    await wrapper.get('.session-search').setValue(' 工程  paD PI ');
+    expect(wrapper.findAll('.session-card')).toHaveLength(1);
+    expect(wrapper.get('.session-card').text()).toContain('Pad');
+    await wrapper.get('.list-filter').setValue('mine');
+    expect(wrapper.findAll('.session-card')).toHaveLength(0);
+    await wrapper.get('.no-match button').trigger('click');
+    expect(wrapper.findAll('.session-title').map(card => card.text())).toEqual([SESSION.title, '工程 #2', '工程 #1']);
+    await wrapper.get('.list-filter').setValue('inactive');
+    expect(wrapper.get('.session-card').text()).toContain('已退出');
+    expect(useLobbyStore().sessions).toHaveLength(3);
+  });
+
+  it('distinguishes duplicate titles across polling and only gets full details on request', async () => {
+    vi.mocked(listSessions).mockResolvedValueOnce([SESSION, { ...SESSION, id: 'older' }])
+      .mockResolvedValueOnce([{ ...SESSION, id: 'latest' }, SESSION, { ...SESSION, id: 'older' }]);
+    vi.mocked(getSessionDetail).mockResolvedValueOnce({
+      ...SESSION, workdir: '/project/detail', startedAt: SESSION.lastActivityAt, earliestSeq: 0, latestSeq: 0,
+    });
+    const wrapper = await enterLobby(pinia, buildRouter());
+    const numbers = () => wrapper.findAll('.ordinal').map(el => el.text());
+    expect(numbers()).toEqual(['#2', '#1']);
+    await useLobbyStore().refreshSessions();
+    expect(numbers()).toEqual(['#3', '#2', '#1']);
+    await wrapper.findAll('.menu-btn')[1].trigger('click');
+    expect(getSessionDetail).not.toHaveBeenCalled();
+    document.querySelector<HTMLButtonElement>('.menu-detail')?.click();
+    await flushPromises();
+    expect(getSessionDetail).toHaveBeenCalledWith(SESSION.id);
+    expect(document.querySelector('.detail-list')?.textContent).toContain('/project/detail');
+    document.querySelector<HTMLButtonElement>('.menu-cancel')?.click();
+    await flushPromises();
+    expect(document.querySelector('.detail-list')).toBeNull();
+  });
+
+  it('backs out of a menu, launch form and search in order, without performing any session action', async () => {
+    vi.mocked(listSessions).mockResolvedValue([SESSION]);
+    const wrapper = await enterLobby(pinia, buildRouter());
+    await wrapper.get('.search-btn').trigger('click');
+    await wrapper.get('.cli-card').trigger('click');
+    await wrapper.get('.menu-btn').trigger('click');
+    const back = async () => {
+      const key = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      document.dispatchEvent(key);
+      await flushPromises();
+      return key.defaultPrevented;
+    };
+    expect(document.querySelector('.menu-pop')).toBeTruthy();
+    expect(await back()).toBe(true);
+    expect(document.querySelector('.menu-pop')).toBeNull();
+    expect(wrapper.find('.launch-settings').exists()).toBe(true);
+    expect(await back()).toBe(true);
+    expect(wrapper.find('.launch-settings').exists()).toBe(false);
+    expect(wrapper.find('.session-search').exists()).toBe(true);
+    expect(await back()).toBe(true);
+    expect(wrapper.find('.session-search').exists()).toBe(false);
+    expect(await back()).toBe(false);
+  });
+
+  it('offers a shortcut to the newly created session and clears stale search results', async () => {
+    const created = { ...SESSION, id: 'new-session' };
+    vi.mocked(listSessions).mockResolvedValueOnce([SESSION]).mockResolvedValueOnce([created, SESSION]);
+    vi.mocked(createSession).mockResolvedValueOnce({
+      ...created, workdir: '/project', startedAt: SESSION.lastActivityAt, earliestSeq: 0, latestSeq: 0,
+    });
+    const router = buildRouter();
+    const wrapper = await enterLobby(pinia, router);
+    await wrapper.get('.search-btn').trigger('click');
+    await wrapper.get('.session-search').setValue('missing');
+    await wrapper.get('.cli-card').trigger('click');
+    await wrapper.get('.launch-settings').trigger('submit');
+    await flushPromises();
+    expect(wrapper.find('.launch-settings').exists()).toBe(false);
+    expect(wrapper.findAll('.session-card')).toHaveLength(2);
+    await wrapper.get('.open-created').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.params.sessionId).toBe(created.id);
   });
 
   it('正常分支（列表非空）：T lane observed，固定 schema，无 console 默认输出', async () => {

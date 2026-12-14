@@ -66,6 +66,8 @@ export interface InputOutboxDeps {
   clearTimeout: (handle: unknown) => void;
   /** wire 发送：构造好的 InputFrame；返回是否已发送。 */
   send: (frame: InputFrame) => boolean;
+  /** 同步登记所有已入队的逻辑输入，包括正在等待上一条 ACK 的条目。 */
+  onAccepted?: (id: MessageID) => void;
 }
 
 export interface AcceptResult {
@@ -165,6 +167,7 @@ export class InputOutbox {
       chargedBytes: charged,
     };
     this.entries.push(entry);
+    this.deps.onAccepted?.(id);
     this.tryStartHead();
     return { accepted: true };
   }

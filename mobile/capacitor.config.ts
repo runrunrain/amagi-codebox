@@ -1,3 +1,5 @@
+// Legacy Capacitor tooling only. The Android project owns its assets and
+// navigation policy. Build it with Gradle (see README.md), without cap sync.
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {

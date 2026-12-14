@@ -123,6 +123,16 @@ describe('getHostSummary', () => {
     expect((err as ApiRequestError).status).toBeNull();
   });
 
+  it.each([
+    [401, 'Proxy authentication required'],
+    [403, '<html>Forbidden</html>'],
+    [401, '{"code":"auth.unpaired","message":"login required"}'],
+    [200, '{"login":"required"}'],
+  ] as const)('代理返回 %i 时不能判断设备未配对或已授权', async (status, body) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status })));
+    await expect(getHostSummary()).rejects.toMatchObject({ layer: 'connection', status });
+  });
+
   it('非契约错误体 503 → 兜底分类 connection/retry', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('bad gateway', { status: 503 }));
     vi.stubGlobal('fetch', fetchMock);

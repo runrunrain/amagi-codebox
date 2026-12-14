@@ -38,12 +38,14 @@ import {
   type HostSummary,
   type CreateSessionRequest,
   type SessionID,
+  type SessionDetail,
   type SessionSummary,
 } from '../lib/contract';
 import {
   acquireControl,
   createSession,
   getHostSummary,
+  getSessionDetail,
   listSessions,
   releaseControl,
   removeSession,
@@ -249,6 +251,7 @@ export const useLobbyStore = defineStore('remote-lobby', () => {
   /** 启动器：每个 CLI 独立的提交态（防连点）。 */
   const launching = ref<CLIType | null>(null);
   const launchError = ref<ClassifiedLaunchError | null>(null);
+  const createdSessionId = ref<SessionID | null>(null);
 
   /** 控制权冲突反馈（AC：冲突不静默覆盖）。 */
   const controlConflict = ref<{ sessionId: SessionID; message: string } | null>(null);
@@ -290,9 +293,8 @@ export const useLobbyStore = defineStore('remote-lobby', () => {
   // 运行中/停止中的会话（已停止/已退出的关闭会话不再返回），排序与桌面端一致
   // （startedAt 降序，跨轮询稳定）。此处不做二次过滤，仅原样呈现服务端投影；
   // 卡片组件保留 stopped/exited 渲染分支，仅为兼容旧版宿主可能残留的关闭会话。
-  const visibleSessions = computed(() => sessions.value);
   const runningCount = computed(() => sessions.value.filter((s) => s.state === 'running').length);
-  const controlledCount = computed(() => visibleSessions.value.filter((s) => s.control.state === 'you').length);
+  const controlledCount = computed(() => sessions.value.filter((s) => s.control.state === 'you').length);
 
   function handleAuthFailure(err: ApiRequestError): boolean {
     if (err.code === ERROR_CODE_AUTH_REVOKED) {
@@ -311,8 +313,40 @@ export const useLobbyStore = defineStore('remote-lobby', () => {
   let hostVersion = 0;
   let refreshHostSeq = 0;
   const refreshingHost = ref(false);
+  const hostSyncError = ref(false);
   const operationError = ref<ClassifiedError | null>(null);
   function dismissOperationError() { operationError.value = null; }
+
+  // Invalidate requests as a group when the view is left. A response from a
+  // previous pairing must not repopulate the next device's session list.
+  let generation = 0;
+  function leave() {
+    ++generation;
+    ++listVersion;
+    ++loadVersion;
+    ++hostVersion;
+    ++refreshHostSeq;
+    loading.value = loaded.value = refreshingHost.value = hostSyncError.value = false;
+    launching.value = null;
+    createdSessionId.value = null;
+    sessions.value = [];
+    host.value = null;
+    lastReceipt.value = null;
+    loadError.value = operationError.value = launchError.value = controlConflict.value = null;
+    listTiming = null;
+  }
+
+  /** Full paths are only fetched when requested. Never cache them with summaries. */
+  async function inspectSession(id: SessionID): Promise<SessionDetail | null> {
+    const current = generation;
+    try {
+      const detail = await getSessionDetail(id);
+      return current === generation && detail.id === id ? detail : null;
+    } catch (rawErr) {
+      if (current === generation) handleAuthFailure(toApiRequestError(rawErr));
+      return null;
+    }
+  }
 
   /** 大厅加载/刷新：host/summary（含 CLI availability）+ 会话列表。 */
   async function load(): Promise<void> {
@@ -330,7 +364,10 @@ export const useLobbyStore = defineStore('remote-lobby', () => {
     try {
       const nextHost = await getHostSummary();
       if (version !== loadVersion) return;
-      if (hostRequest === hostVersion) host.value = nextHost;
+      if (hostRequest === hostVersion) {
+        host.value = nextHost;
+        hostSyncError.value = false;
+      }
       try {
         const list = await listSessions();
         if (version !== loadVersion || listRequest !== listVersion) return;
@@ -363,9 +400,10 @@ export const useLobbyStore = defineStore('remote-lobby', () => {
       const nextHost = await getHostSummary();
       if (version !== hostVersion) return;
       host.value = nextHost;
+      hostSyncError.value = false;
     } catch (rawErr) {
       if (version !== hostVersion) return;
-      handleAuthFailure(toApiRequestError(rawErr));
+      if (!handleAuthFailure(toApiRequestError(rawErr))) hostSyncError.value = true;
     } finally {
       if (seq === refreshHostSeq) refreshingHost.value = false;
     }
@@ -390,20 +428,26 @@ export const useLobbyStore = defineStore('remote-lobby', () => {
   /** 启动新会话；可覆盖宿主默认的安全会话设置。 */
   async function launch(req: CreateSessionRequest): Promise<boolean> {
     const cliType = req.cliType;
-    if (launching.value !== null) return false; // 防连点：一次一个启动
+    if (launching.value !== null) return false;
+    const current = generation;
+    createdSessionId.value = null;
     launching.value = cliType;
     launchError.value = null;
     try {
-      await createSession(req);
+      const created = await createSession(req);
+      if (current !== generation) return false;
       await refreshSessions();
+      if (current !== generation || authLost.value) return false;
+      createdSessionId.value = created.id;
       return true;
     } catch (rawErr) {
+      if (current !== generation) return false;
       const err = toApiRequestError(rawErr);
       if (handleAuthFailure(err)) return false;
       launchError.value = classifyLaunchError(err, cliType);
       return false;
     } finally {
-      launching.value = null;
+      if (current === generation) launching.value = null;
     }
   }
 
@@ -412,12 +456,15 @@ export const useLobbyStore = defineStore('remote-lobby', () => {
    * 成功写回执并刷新列表；失败分类呈现（控制权类错误进冲突反馈，不笼统失败）。
    */
   async function runDangerousOperation(operation: DangerousOperation, session: SessionSummary): Promise<boolean> {
+    const current = generation;
     controlConflict.value = null;
+    lastReceipt.value = null;
     operationError.value = null;
     try {
       if (operation === 'stop') await stopSession(session.id);
       else if (operation === 'restart') await restartSession(session.id);
       else await removeSession(session.id);
+      if (current !== generation) return false;
       lastReceipt.value = {
         operation,
         sessionTitle: session.title,
@@ -426,6 +473,7 @@ export const useLobbyStore = defineStore('remote-lobby', () => {
       await refreshSessions();
       return true;
     } catch (rawErr) {
+      if (current !== generation) return false;
       const err = toApiRequestError(rawErr);
       if (handleAuthFailure(err)) return false;
       if (err.code === ERROR_CODE_CONTROL_BUSY || err.code === ERROR_CODE_CONTROL_FORBIDDEN) {
@@ -446,13 +494,16 @@ export const useLobbyStore = defineStore('remote-lobby', () => {
 
   /** 获取控制权；409 control.busy → 冲突反馈（不静默覆盖）。 */
   async function acquire(session: SessionSummary): Promise<boolean> {
+    const current = generation;
     controlConflict.value = null;
     operationError.value = null;
     try {
       await acquireControl(session.id);
+      if (current !== generation) return false;
       await refreshSessions();
       return true;
     } catch (rawErr) {
+      if (current !== generation) return false;
       const err = toApiRequestError(rawErr);
       if (handleAuthFailure(err)) return false;
       if (err.code === ERROR_CODE_CONTROL_BUSY) {
@@ -475,13 +526,16 @@ export const useLobbyStore = defineStore('remote-lobby', () => {
 
   /** 释放控制权（you→none）。 */
   async function release(session: SessionSummary): Promise<boolean> {
+    const current = generation;
     controlConflict.value = null;
     operationError.value = null;
     try {
       await releaseControl(session.id);
+      if (current !== generation) return false;
       await refreshSessions();
       return true;
     } catch (rawErr) {
+      if (current !== generation) return false;
       const err = toApiRequestError(rawErr);
       if (handleAuthFailure(err)) return false;
       if (err.code === ERROR_CODE_CONTROL_FORBIDDEN) {
@@ -514,12 +568,14 @@ export const useLobbyStore = defineStore('remote-lobby', () => {
     loaded,
     host,
     refreshingHost,
+    hostSyncError,
     sessions,
     loadError,
     operationError,
     dismissOperationError,
     authLost,
     launching,
+    createdSessionId,
     launchError,
     controlConflict,
     lastReceipt,
@@ -527,6 +583,8 @@ export const useLobbyStore = defineStore('remote-lobby', () => {
     runningCount,
     controlledCount,
     load,
+    leave,
+    inspectSession,
     refreshHostSummary,
     refreshSessions,
     launch,

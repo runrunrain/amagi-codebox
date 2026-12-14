@@ -523,6 +523,104 @@ describe('settledFrontier 连续 possession（design §3）', () => {
 });
 
 describe('Composer 防重复与控制权过滤', () => {
+  it('排队的快捷键与中文草稿分别确认，旧 ACK 不能把后续草稿标记为成功', async () => {
+    const { store, client } = await openStore();
+    fireAttached(client, attachedEvent({ inputAckMode: 'session-window-v1' }));
+    expect(store.sendRaw('\x1b[A')).toBe(true);
+    store.draft = '检查本地修改';
+    expect(store.sendDraft()).toBe(true);
+    expect(store.outboxView.pendingCount).toBe(2);
+    expect(client.sentInputFrames).toHaveLength(1);
+    const ack = (index: number) => {
+      const { requestId, id } = client.sentInputFrames[index];
+      client.opts.onEvent({ type: 'input.ack', requestId, id, sessionId: 'sess-1' });
+    };
+    ack(0);
+    ack(0);
+    expect(store.outboxView.pendingCount).toBe(1);
+    expect(client.sentInputFrames[1].data).toBe(b64('检查本地修改\r'));
+    expect(store.timelineItems.find(i => i.kind === 'user')).toMatchObject({ delivery: 'sending', attemptNo: 1 });
+    ack(1);
+    expect(store.outboxView.pendingCount).toBe(0);
+    expect(store.timelineItems.find(i => i.kind === 'user')).toMatchObject({ delivery: 'settled' });
+    store.close();
+  });
+
+  it('超长输入保留原稿并说明失败，切换会话后清空历史、草稿和原始流', async () => {
+    const { store, client } = await openStore();
+    fireAttached(client, attachedEvent({ inputAckMode: 'session-window-v1' }));
+    store.draft = '第一条';
+    expect(store.sendDraft()).toBe(true);
+    const longText = '文'.repeat(20000);
+    store.draft = longText;
+    expect(store.sendDraft()).toBe(false);
+    expect(store.lastError?.code).toBe('input.too_large');
+    expect(store.draft).toBe(longText);
+    expect(store.commandHistory).toEqual(['第一条']);
+    client.opts.onEvent({ type: 'output', sessionId: 'sess-1', seq: 1, chunk: b64('上次输出') });
+    await store.open('sess-2');
+    client.opts.onEvent({ type: 'output', sessionId: 'sess-1', seq: 1, chunk: b64('迟到的输出') });
+    expect(store.draft).toBe('');
+    expect(store.commandHistory).toEqual([]);
+    expect(store.getRawTranscript()).toBe('');
+    expect(store.outboxView.pendingCount).toBe(0);
+    store.close();
+  });
+
+  it('旧的控制权申请不能覆盖新的 WS 接管事件或另一个会话', async () => {
+    const { store, client } = await openStore();
+    fireAttached(client, attachedEvent({ inputAckMode: 'session-window-v1' }));
+    const fetch = mockFetch();
+    let resolve!: (response: Response) => void;
+    const response = { ok: true, status: 200, json: async () => ({ state: 'you' }) } as Response;
+    fetch.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    const first = store.acquire();
+    expect(store.changingControl).toBe(true);
+    expect(await store.acquire()).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    client.opts.onEvent({ type: 'control.state', sessionId: 'sess-1', state: 'desktop', reason: 'takeover' });
+    resolve(response);
+    expect(await first).toBe(false);
+    expect(store.control.state).toBe('desktop');
+    expect(store.canWrite).toBe(false);
+    fetch.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    const second = store.acquire();
+    mockFetch({ ...DETAIL, id: 'sess-2', control: { state: 'none' } });
+    await store.open('sess-2');
+    resolve(response);
+    expect(await second).toBe(false);
+    expect(store.control.state).toBe('none');
+    expect(store.changingControl).toBe(false);
+    store.close();
+  });
+
+  it('重连后缺少 ACK 能力，冻结已有队列，不能跨授权重发', async () => {
+    const { store, client } = await openStore();
+    fireAttached(client, attachedEvent({ inputAckMode: 'session-window-v1' }));
+    expect(store.sendRaw('\r')).toBe(true);
+    expect(store.sendRaw('\t')).toBe(true);
+    fireAttached(client);
+    expect(client.sentInputFrames).toHaveLength(1);
+    expect(store.canWrite).toBe(false);
+    expect(store.outboxView.haltedCount).toBe(2);
+    store.close();
+  });
+
+  it('服务端先拒绝写入时立即冻结旧队列，不等待后续控制权通知', async () => {
+    const { store, client } = await openStore();
+    fireAttached(client, attachedEvent({ inputAckMode: 'session-window-v1' }));
+    store.draft = '  保留缩进';
+    expect(store.sendDraft()).toBe(true);
+    const frame = client.sentInputFrames[0];
+    expect(frame.data).toBe(b64('  保留缩进\r'));
+    client.opts.onEvent({ type: 'error', requestId: frame.requestId, sessionId: 'sess-1', code: 'control.forbidden' });
+    expect(store.canWrite).toBe(false);
+    expect(store.outboxView.haltedCount).toBe(1);
+    expect(store.control.state).toBe('none');
+    expect(store.lastError?.code).toBe('control.forbidden');
+    store.close();
+  });
+
   it('控制者发送：canonical input 帧（text+\\r）；draft 清空（确认发送语义）→ 连续第二次发送被拒', async () => {
     const { store, client } = await openStore();
     fireAttached(client, attachedEvent({ inputAckMode: 'session-window-v1' }));

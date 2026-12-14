@@ -31,6 +31,7 @@
 *.woff2 binary
 *.ttf binary
 *.zip binary
+*.jar binary
 *.exe binary
 *.dll binary
 *.dylib binary

@@ -14,13 +14,11 @@
  *   · url 为 string、http(s) 白名单、长度 ≤2048。
  * 任一不过返回 null（静默忽略：伪造/过期消息不是用户可感知事件）。
  *
- * 与桌面的有意差异（打开动作）：桌面经 Go 绑定 BrowserOpenURL 交系统浏览器；移动端
- * 无 Wails 桥，用本机 window.open 打开。选型证据（Capacitor 8 Android 源码级核实：
- * BridgeWebChromeClient 未覆写 onCreateWindow、未 setSupportMultipleWindows，
- * BridgeWebViewClient.shouldOverrideUrlLoading → Bridge.launchIntent → Intent.ACTION_VIEW
- * 交系统浏览器）见 agent-outputs/luban/mobile-openurl-bridge-report.md。
+ * APK 通过顶层文档独有的 MessagePort 请求系统浏览器，原生端再次检查 URL 并弹窗确认。
  * ---------------------------------------------------------------------------
  */
+
+import { isAndroid, native } from './android'
 
 /** webui → 宿主「打开外部链接」的 postMessage type（跨仓冻结契约 v2.7.4，勿改）。 */
 export const OPEN_URL_MESSAGE_TYPE = 'amagi:open-url'
@@ -79,20 +77,15 @@ export function parseOpenUrlMessage(
  * 二次白名单（对齐桌面端 Go 侧 ValidateExternalURL 的纵深防御）：即便调用方已由
  * parseOpenUrlMessage 校验，本函数仍只放行 http(s)，其余一律拒绝且不产生副作用。
  *
- * 打开方式为 `window.open(url, '_blank', 'noopener,noreferrer')`：
- *   · `_blank` + 默认多窗口策略（Capacitor 8 Android 未 setSupportMultipleWindows）
- *     → 交 WebView 导航层，经 Bridge.launchIntent → Intent.ACTION_VIEW 由系统浏览器打开；
+ * 浏览器使用 `window.open(url, '_blank', 'noopener,noreferrer')`：
  *   · `noopener` 切断被打开页面与宿主 window.opener 的关联（noopener 语义）；
  *   · `noreferrer` 不向外部站点泄漏宿主页面地址（桌面 Go 打开同样不带 referrer）。
  * window.open 带 noopener 时按规范恒返回 null，故不以返回值判定成败；返回 true 表示
  * 已发起打开动作（本机动作成败由系统浏览器接管，宿主不感知）。
- *
- * 选型备选（@capacitor/browser）未采用：需新增原生插件依赖，而本仓壳工程（mobile/android）
- * escrow 至 M4-C、无可注册的 native 实现，插件调用在 Android 上会 reject
- * "not implemented on android"，反而使链接点击彻底失效；详见实现报告。
  */
 export function openExternalUrl(url: string): boolean {
   if (!HTTP_URL_PATTERN.test(url)) return false
-  window.open(url, '_blank', 'noopener,noreferrer')
+  if (isAndroid) native('external', { url })
+  else window.open(url, '_blank', 'noopener,noreferrer')
   return true
 }

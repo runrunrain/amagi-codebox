@@ -9,13 +9,14 @@
  *   unknown（启动未诊断）→ unpaired（未配对）→ paired（已授权）
  *   paired → revoked（E-03 设备被撤销）/ expired（E-04 配对失效）→ 清态踢回 PG-01
  *
- * 持久化：仅 device 投影落 localStorage（非密，供刷新后"这台设备曾配对过"
+ * 持久化：仅 device 投影落浏览器 localStorage 或 Android 电脑记录（非密，供刷新后"这台设备曾配对过"
  * 恢复入口展示）；授权事实永远以服务端 Cookie 校验为准，本地投影不冒充授权。
  * ---------------------------------------------------------------------------
  */
 
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
+import { client, isAndroid, native } from '../lib/android';
 import type { DeviceSummary, HostSummary, PairingCompleteResponse } from '../lib/contract';
 
 const DEVICE_PROJECTION_KEY = 'remote.device.projection';
@@ -24,7 +25,9 @@ export type AuthStatus = 'unknown' | 'unpaired' | 'paired' | 'revoked' | 'expire
 
 function loadDeviceProjection(): DeviceSummary | null {
   try {
-    const raw = localStorage.getItem(DEVICE_PROJECTION_KEY);
+    // WebStorage.deleteOrigin does not reliably clear localStorage on Android.
+    // Keep the app projection with the host entry, so forgetting it deletes both.
+    const raw = isAndroid ? client.projection : localStorage.getItem(DEVICE_PROJECTION_KEY);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (
@@ -56,7 +59,7 @@ export const useAuthStore = defineStore('remote-auth', () => {
     host.value = response.host;
     status.value = 'paired';
     try {
-      localStorage.setItem(DEVICE_PROJECTION_KEY, JSON.stringify(response.device));
+      if (!isAndroid) localStorage.setItem(DEVICE_PROJECTION_KEY, JSON.stringify(response.device));
     } catch {
       // 存储不可用（隐私模式等）：内存投影仍有效，不阻断配对成功路径。
     }
@@ -82,6 +85,7 @@ export const useAuthStore = defineStore('remote-auth', () => {
     host.value = null;
     status.value = reason === 'revoked' ? 'revoked' : 'expired';
     if (reason === 'revoked') {
+      if (isAndroid) native('revoked');
       // 已撤销设备不再是"曾配对"可信投影，一并清除，防止伪装恢复入口。
       device.value = null;
       try {

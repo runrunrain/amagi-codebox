@@ -125,6 +125,7 @@ async function mountAndWaitInstance(props: {
   wsAttached: boolean;
   readonly?: boolean;
   readonlyReason?: string | null;
+  separateInput?: boolean;
 }) {
   const before = state.instances.length;
   const wrapper = mount(RawTerminalView, { props });
@@ -157,6 +158,28 @@ describe('RawTerminalView', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('Android 独立输入框阻止回放触发自动回包，快照按终端网格合并折行', async () => {
+    const { wrapper, term } = await mountAndWaitInstance({
+      subscribe: makeSubscribe('测试\x1b[6n').subscribe, wsAttached: true, separateInput: true,
+    });
+    expect(term.options.disableStdin).toBe(true);
+    expect(term.options.scrollback).toBe(10_000);
+    term.emitData('\x1b[4;13R');
+    expect(wrapper.emitted('data')).toBeUndefined();
+    await wrapper.setProps({ readonly: true });
+    await wrapper.setProps({ readonly: false, fontSize: 14 });
+    expect(term.options.disableStdin).toBe(true);
+    expect(term.options.fontSize).toBe(14);
+    Object.assign(term, {
+      buffer: { active: { length: 4, getLine: (i: number) => ({
+        isWrapped: i === 1,
+        translateToString: () => ['中文', '输出', '下一行', ''][i],
+      }) } },
+    });
+    expect(wrapper.vm.snapshot()).toBe('中文输出\n下一行');
+    wrapper.unmount();
   });
 
   it('动态导入就绪 → ready：默认可交互模式放开 stdin 并可接收用户键入', async () => {

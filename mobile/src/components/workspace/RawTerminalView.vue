@@ -16,6 +16,7 @@
  * ---------------------------------------------------------------------------
  */
 import { onMounted, onUnmounted, ref, watch } from 'vue';
+import type { IBuffer } from '@xterm/xterm';
 import {
   buildXtermTheme,
   createBatchedWriter,
@@ -34,12 +35,15 @@ const props = withDefaults(
     readonly?: boolean;
     /** 处于只读模式的原因（由 store.writeBlockReason 提供）。 */
     readonlyReason?: string | null;
+    /** Android 使用独立输入框，终端回放（如 DSR 查询）绝不产生上行字节。 */
+    separateInput?: boolean;
     /** 终端字号（默认 12）。 */
     fontSize?: number;
   }>(),
   {
     readonly: false,
     readonlyReason: null,
+    separateInput: false,
     fontSize: 12,
   },
 );
@@ -49,6 +53,7 @@ const emit = defineEmits<{
   resize: [cols: number, rows: number];
   /** xterm 终端输入事件（键盘输入、虚拟键盘、粘贴等），由父级走 store.sendRaw。 */
   data: [input: string];
+  ready: [];
 }>();
 
 type LoadState = 'loading' | 'ready' | 'unavailable';
@@ -66,6 +71,8 @@ interface TerminalLike {
   cols: number;
   rows: number;
   options?: unknown;
+  buffer?: { active: IBuffer };
+  textarea?: HTMLTextAreaElement;
   onData?(cb: (data: string) => void): { dispose(): void };
   scrollLines?(n: number): void;
 }
@@ -83,6 +90,30 @@ let resizeObserver: ResizeObserver | null = null;
 let loadingHintTimer: ReturnType<typeof setTimeout> | null = null;
 let fitDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let disposed = false;
+
+/** 从已解码网格截取最近 2,000 行，保留 TUI 重绘结果和折行，避免泄露 ANSI 序列。 */
+function snapshot(): string {
+  const buffer = terminal?.buffer?.active;
+  if (!buffer) return '';
+  const lines: string[] = [];
+  for (let i = Math.max(0, buffer.length - 2000); i < buffer.length; i++) {
+    const line = buffer.getLine(i);
+    if (!line) continue;
+    const text = line.translateToString(true);
+    if (line.isWrapped && lines.length) lines[lines.length - 1] += text;
+    else lines.push(text);
+  }
+  return lines.join('\n').trimEnd();
+}
+
+defineExpose({ snapshot });
+
+watch(() => props.fontSize, size => {
+  if (terminal?.options) {
+    (terminal.options as { fontSize: number }).fontSize = size;
+    scheduleFit();
+  }
+});
 
 let touchStartY = 0;
 function onTouchStart(e: TouchEvent): void {
@@ -132,8 +163,8 @@ onMounted(async () => {
     (ro) => {
       const termOpts = (terminal as unknown as { options?: Record<string, unknown> })?.options;
       if (termOpts) {
-        termOpts.disableStdin = ro;
-        termOpts.cursorBlink = !ro;
+        termOpts.disableStdin = ro || props.separateInput;
+        termOpts.cursorBlink = !ro && !props.separateInput;
         termOpts.cursorStyle = ro ? 'bar' : 'block';
       }
     },
@@ -159,15 +190,15 @@ onMounted(async () => {
       fontSize: props.fontSize,
       lineHeight: 1.35,
       // 输入控制：只读模式下禁用 stdin；可写模式放开 stdin
-      disableStdin: props.readonly,
-      cursorBlink: !props.readonly,
+      disableStdin: props.readonly || props.separateInput,
+      cursorBlink: !props.readonly && !props.separateInput,
       cursorStyle: props.readonly ? 'bar' : 'block',
       // 读屏可达（R05 §9）：只读诊断下可用；重绘场景适度配置
-      screenReaderMode: props.readonly,
+      screenReaderMode: props.readonly || props.separateInput,
       // 原始流保真：PT 输出自带 \r\n，不做 EOL 改写。
       convertEol: false,
       // 适度上限避免内存膨胀
-      scrollback: props.readonly ? 1024 * 1024 : 10_000,
+      scrollback: props.readonly && !props.separateInput ? 1024 * 1024 : 10_000,
     }) as unknown as TerminalLike;
     const fit = new fitModule.FitAddon() as FitAddonLike;
     // loadAddon 为 xterm 实例方法；结构类型上未声明，运行时调用。
@@ -175,13 +206,17 @@ onMounted(async () => {
     terminal = term;
     fitAddon = fit;
     term.open(host);
+    if (props.separateInput && term.textarea) {
+      term.textarea.readOnly = true;
+      term.textarea.tabIndex = -1;
+    }
 
     // 挂载触屏滑动手势
     host.addEventListener('touchstart', onTouchStart, { passive: true });
     host.addEventListener('touchmove', onTouchMove, { passive: true });
 
     // 接通 stdin 输入通路（P1-A）：xterm onData 向上派发
-    if (typeof term.onData === 'function') {
+    if (!props.separateInput && typeof term.onData === 'function') {
       dataDisposable = term.onData((data: string) => {
         if (props.readonly) return;
         emit('data', data);
@@ -199,6 +234,7 @@ onMounted(async () => {
     // 先回放当前缓冲（P1-D 竞态修复）——引擎加载间隙到达的 attach 历史不丢。
     unsubscribe = props.subscribe((text) => writer?.push(text));
     state.value = 'ready';
+    emit('ready');
     // 视口/容器变化（含软键盘弹收）即 refit。观察能力缺失属老 WebView 降级——
     // 退回 window resize 监听，不升级为 E-10（引擎本身可用）。
     try {
@@ -277,14 +313,16 @@ onUnmounted(() => {
     <div v-else-if="state === 'unavailable'" class="raw-status raw-status--error" role="alert">
       <strong>诊断视图不可用</strong>
       <span>终端引擎未能加载<template v-if="unavailableReason">：{{ unavailableReason }}</template></span>
-      <span>请返回主阅读面，原始内容可由等宽块（MonoBlock）兜底查看。</span>
+      <span v-if="separateInput">请返回会话网页，或稍后重新打开终端。</span>
+      <span v-else>请返回主阅读面，原始内容可由等宽块（MonoBlock）兜底查看。</span>
     </div>
 
     <!-- 终端网格（二维仿真区；暖深墨面 + VT ANSI 映射） -->
     <div
-      v-show="state === 'ready'"
+      v-show="state !== 'unavailable'"
       ref="hostEl"
       class="raw-terminal-host"
+      :class="{ 'raw-terminal-host--loading': state === 'loading' }"
       :aria-label="readonly ? '终端原始输出（只读诊断网格）' : '终端仿真网格（可交互）'"
       data-testid="terminal-host"
     ></div>
@@ -293,6 +331,7 @@ onUnmounted(() => {
 
 <style scoped>
 .raw-terminal-view {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -341,6 +380,13 @@ onUnmounted(() => {
   min-height: 0;
   padding: 4px 0 4px 8px;
   overflow: hidden;
+}
+
+/* 初始化时也占据完整可测尺寸，确保回放首帧按真实列数而非 80×24 解释。 */
+.raw-terminal-host--loading {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
 }
 
 /* xterm 容器填满宿主（xterm.js 自带类名，非 scoped 选择器可命中子节点） */

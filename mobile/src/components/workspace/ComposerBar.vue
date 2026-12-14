@@ -9,7 +9,7 @@
  * · 写操作经控制权过滤：观察者禁用输入并明示原因（writeBlockReason）。
  * ---------------------------------------------------------------------------
  */
-import { nextTick, onMounted, ref, watch } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 /** outbox 可视投影（M3-C；store.outboxView 形状）。 */
 interface OutboxStripView {
@@ -56,8 +56,9 @@ async function toggleHistory(event: MouseEvent): Promise<void> {
   }
 }
 
-function onEscape(): void {
-  if (!historyOpen.value) return;
+function onEscape(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || !historyOpen.value || event.defaultPrevented) return;
+  event.preventDefault();
   historyOpen.value = false;
   panelTrigger?.focus();
 }
@@ -81,7 +82,11 @@ watch(
   () => autoGrow(),
 );
 
-onMounted(autoGrow);
+onMounted(() => {
+  void autoGrow();
+  document.addEventListener('keydown', onEscape);
+});
+onBeforeUnmount(() => document.removeEventListener('keydown', onEscape));
 
 function onInput(ev: Event): void {
   emit('update:draft', (ev.target as HTMLTextAreaElement).value);
@@ -99,13 +104,14 @@ function onReuse(text: string): void {
 </script>
 
 <template>
-  <div class="composer" @focusout="onFocusOut" @keydown.esc="onEscape">
+  <div class="composer" @focusout="onFocusOut">
     <p v-if="blockReason" class="composer-block-reason" role="note">{{ blockReason }}</p>
 
     <!-- outbox 可视条（M3-C）：待确认/自动重发反馈/停发态，如实呈现不伪造 confirmed -->
     <div
       v-if="outbox && (outbox.pendingCount > 0 || outbox.haltedCount > 0)"
       class="outbox-strip"
+      :class="{ 'outbox-strip--initial': !outbox.haltedCount && !outbox.resending && outbox.maxAttemptNo <= 1 }"
       role="status"
       aria-live="polite"
       data-testid="outbox-strip"
@@ -123,7 +129,7 @@ function onReuse(text: string): void {
         已达重试上限仍未确认：发送状态未知，请人工判断后重发
       </span>
       <span v-if="outbox.haltedCount > 0" class="outbox-text outbox-text--warn">
-        {{ outbox.haltedCount }} 条指令已停止发送（控制权已变化），内容保留在时间线
+        {{ outbox.haltedCount }} 条输入已停止重试，请核对终端输出
       </span>
     </div>
 
@@ -161,7 +167,8 @@ function onReuse(text: string): void {
           :value="draft"
           :disabled="!canWrite"
           rows="1"
-          placeholder="跟进会话…"
+          placeholder="输入指令并发送回车"
+          autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
           aria-label="输入指令"
           @input="onInput"
         ></textarea>
@@ -172,6 +179,7 @@ function onReuse(text: string): void {
           :aria-label="sending ? '发送中' : '发送'"
           title="发送"
           :disabled="!canWrite || sending || draft.trim().length === 0"
+          @mousedown.prevent
           @click="onSend"
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
@@ -209,6 +217,8 @@ function onReuse(text: string): void {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
+  max-height: max(2.5em, calc(var(--vvh, 100dvh) * 0.2));
+  overflow-y: auto;
   gap: 6px 8px;
   margin: 0 0 6px;
   padding: 6px 10px;
@@ -224,6 +234,12 @@ function onReuse(text: string): void {
 .outbox-strip > svg {
   flex-shrink: 0;
   color: var(--VT-warning);
+}
+
+/* 局域网的快速确认不会闪烁。队列本身仍实时更新、可由读屏访问。 */
+@media (prefers-reduced-motion: no-preference) {
+  .outbox-strip--initial { animation: show-pending 120ms 300ms both; }
+  @keyframes show-pending { from { opacity: 0; } to { opacity: 1; } }
 }
 
 .outbox-text--resending {
@@ -283,7 +299,7 @@ function onReuse(text: string): void {
   border-radius: 24px;
   background: var(--VT-surface);
 }
-.composer-row:focus-within { border-color: var(--VT-border-strong); }
+.composer-row:focus-within { border-color: var(--VT-accent); }
 .composer-history, .composer-send, .composer-stop {
   display: grid;
   place-items: center;
@@ -315,9 +331,10 @@ function onReuse(text: string): void {
   color: var(--VT-text);
 }
 .composer-input::placeholder { color: var(--VT-text-secondary); }
+.composer-input:focus-visible { outline: none; }
 .composer-row .composer-send, .composer-row .composer-stop {
   background: var(--VT-accent);
-  color: var(--VT-canvas);
+  color: var(--VT-on-accent, #fff);
   border: 4px solid var(--VT-surface);
 }
 .composer-row.has-draft .composer-stop {

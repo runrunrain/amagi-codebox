@@ -1,0 +1,64 @@
+name: Android build
+on:
+  workflow_call:
+    inputs:
+      ref:
+        required: true
+        type: string
+      tag:
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Resolve product version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ -n "$TAG" ]]; then
+            node scripts/version.mjs --sync "$TAG"
+          fi
+          npm run version:check
+          node --test scripts/version.test.mjs
+      - name: Install Android SDK and dependencies
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          npm --prefix mobile ci
+      - name: Test mobile client
+        run: npm --prefix mobile test
+      - name: Assemble unsigned APK and run lint
+        working-directory: mobile/android
+        run: sh gradlew --no-daemon -Punsigned :app:assembleRelease :app:lintRelease
+      - name: Verify version and application ID
+        run: |
+          name=$(node scripts/version.mjs)
+          code=$(node scripts/version.mjs --code)
+          apk=mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.amagi.codebox' versionCode='$code' versionName='$name'"
+      - uses: actions/upload-artifact@v7
+        if: inputs.tag != ''
+        with:
+          name: android-unsigned
+          path: mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1

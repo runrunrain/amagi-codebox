@@ -30,6 +30,7 @@ const emit = defineEmits<{
 
 const dialogRef = ref<HTMLElement | null>(null);
 const cancelRef = ref<HTMLButtonElement | null>(null);
+let previousFocus: HTMLElement | null = null;
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
@@ -58,14 +59,16 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 onMounted(async () => {
+  previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  document.addEventListener('keydown', onKeydown, true);
   await nextTick();
   // 安全默认：焦点落在取消按钮，避免误触危险动词。
   cancelRef.value?.focus();
-  document.addEventListener('keydown', onKeydown, true);
 });
 
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKeydown, true);
+  previousFocus?.focus({ preventScroll: true });
 });
 </script>
 
@@ -120,6 +123,11 @@ onBeforeUnmount(() => {
 
 .confirm-dialog {
   width: 100%;
+  max-width: 460px;
+  max-height: calc(100% - env(safe-area-inset-top, 0px) - 12px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
   background: var(--VT-canvas);
   border-radius: 16px 16px 0 0;
   padding: 20px 20px calc(20px + env(safe-area-inset-bottom, 0));
@@ -163,7 +171,7 @@ onBeforeUnmount(() => {
 .btn-cancel,
 .btn-danger {
   flex: 1;
-  min-height: 44px;
+  min-height: 48px;
   border-radius: 10px;
   font-size: 16px;
   font-weight: 600;
@@ -179,8 +187,7 @@ onBeforeUnmount(() => {
 .btn-danger {
   border: none;
   background: var(--VT-danger);
-  /* VT-on-dark 白字对 VT-danger 复算 5.38:1（≥4.5 PASS） */
-  color: var(--VT-on-dark);
+  color: var(--VT-on-accent, #fff);
 }
 
 .btn-cancel:disabled,

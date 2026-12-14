@@ -23,8 +23,6 @@
 .mobile-session #hdr-model, .mobile-session #hdr-hint { display: none; }
 .mobile-session .hdr:has(#conn[data-conn="live"]):has(#hdr-pending[hidden]):has(#hdr-round[hidden]) { display: none; }
 .mobile-session .quick-anchor .quick-panel { top: auto; bottom: calc(100% + 6px); }
-html.mobile-session.webui-embedded:not(.webui-embedded-light),
-html.mobile-session.webui-embedded:not(.webui-embedded-light) body { background: #090a0c; }
 .mobile-session .shell { padding-inline: 14px; }
 .mobile-session .turns-wrap { padding-top: 10px; }
 .mobile-session .msg-user { margin-inline-start: auto; width: fit-content; max-width: 83%; }

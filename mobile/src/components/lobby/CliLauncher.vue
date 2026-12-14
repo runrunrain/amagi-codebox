@@ -9,7 +9,7 @@
  *   · 启动失败分类由页面级面板呈现（AC-25），本组件只负责触发。
  * ---------------------------------------------------------------------------
  */
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { CLI_METAS, type CliMeta } from '../../stores/lobby';
 import {
   AGY_NATIVE_PROVIDER_REF,
@@ -25,6 +25,7 @@ const props = defineProps<{
   launching: CLIType | null;
   settings?: LaunchSettings;
   refreshingSettings?: boolean;
+  syncError?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -33,6 +34,11 @@ const emit = defineEmits<{
 }>();
 
 const selectedCLI = ref<CLIType | null>(null);
+const form = ref<HTMLFormElement | null>(null);
+const grid = ref<HTMLElement | null>(null);
+const availableCount = computed(() => CLI_METAS.filter(({ cliType }) => isAvailable(cliType)).length);
+const settingsChanged = ref(false);
+const explicitDefault = reactive({ workdir: false, shell: false });
 const draft = reactive({ workdir: '', providerRef: '', presetRef: '', modelRef: '', shellRef: '' });
 
 const cliSettings = computed(() => props.settings?.clis.find((item) => item.cliType === selectedCLI.value));
@@ -86,10 +92,29 @@ const noPresetsForProvider = computed(() =>
   cliSettings.value.providers.length > 0 &&
   !!draft.providerRef &&
   presets.value.length === 0);
-const launchBlocked = computed(() => presetConflict.value || noPresetsForProvider.value);
+const launchBlocked = computed(() => presetConflict.value || noPresetsForProvider.value || props.refreshingSettings);
+
+async function openSettings(cliType: CLIType) {
+  if (props.launching || !isAvailable(cliType)) return;
+  if (selectedCLI.value !== cliType) chooseCLI(cliType);
+  await nextTick();
+  form.value?.scrollIntoView?.({ block: 'nearest' });
+}
+
+function closeSettings(): boolean {
+  if (!selectedCLI.value) return false;
+  if (props.launching) return true;
+  grid.value?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true });
+  selectedCLI.value = null;
+  return true;
+}
+
+defineExpose({ closeSettings });
 
 function chooseCLI(cliType: CLIType): void {
   selectedCLI.value = cliType;
+  settingsChanged.value = false;
+  explicitDefault.workdir = explicitDefault.shell = false;
   draft.workdir = props.settings?.workdirs[0]?.path ?? '';
 
   const providers = cliSettings.value?.providers ?? [];
@@ -159,9 +184,10 @@ watch(() => props.settings, () => {
     (draft.shellRef && !props.settings?.shells.some((p) => p.path === draft.shellRef));
   if (stale) {
     chooseCLI(selectedCLI.value);
+    settingsChanged.value = true;
     return;
   }
-  if (!draft.workdir && (props.settings?.workdirs.length ?? 0) > 0) {
+  if (!draft.workdir && !explicitDefault.workdir && (props.settings?.workdirs.length ?? 0) > 0) {
     draft.workdir = props.settings!.workdirs[0].path;
   }
   if (!draft.providerRef && !hasUnlistedDefaultProvider.value && (cliSettings.value?.providers.length ?? 0) > 0) {
@@ -183,7 +209,7 @@ watch(() => props.settings, () => {
       draft.presetRef = presets.value[0].ref;
     }
   }
-  if (!draft.shellRef && !hasUnlistedDefaultShell.value && (props.settings?.shells.length ?? 0) > 0) {
+  if (!draft.shellRef && !explicitDefault.shell && !hasUnlistedDefaultShell.value && (props.settings?.shells.length ?? 0) > 0) {
     const matchedShell = props.settings!.shells.find((s) => s.path === defaults.value?.shellRef);
     draft.shellRef = matchedShell ? matchedShell.path : props.settings!.shells[0].path;
   }
@@ -206,17 +232,15 @@ function isAvailable(cliType: CLIType): boolean {
 
 /** 每类 CLI 的独立图标（图形通道；不依赖颜色区分）。 */
 const CLI_ICONS: Record<CLIType, string> = {
-  // Claude Code：星号笔触
-  claudecode: 'M12 3v18M5.6 7.5l12.8 9M18.4 7.5l-12.8 9',
+  claudecode: 'M12 2v20M5 5l14 14M19 5 5 19M2 12h20M8.5 3 15 21M21 8l-18 8M16 3 8 21M3 8l18 8',
   // OpenCode：尖括号
   opencode: 'M8 6l-6 6 6 6M16 6l6 6-6 6',
-  // Codex：方块内光标
-  codex: 'M4 4h16v16H4zM9 9h6M9 13h4',
+  codex: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM7 9l3 3-3 3M13 15h4',
   // Pi：希腊字母 π 笔触
-  pi: 'M7 8h10M9 8c0 4-1 7-2 8M15 8c0 4 .5 6.5 2 8M5 8c0-2 1-3 3-3h8c2 0 3 1 3 3',
-  // Antigravity CLI：带直径线的圆环（O 风格，与 pi 的 π 笔触区分）
-  agy: 'M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8zM8.5 12h7',
+  pi: 'M3 9c.5-2 2-3 4-3h14M9 6c0 6-.5 11-3 13M15 6v10c0 3 3 4 5 1',
+  agy: 'M2 19C8 17 7 5 12 5s4 12 10 14M8 16c2-3 6-3 8 0',
 };
+const compactLabels: Partial<Record<CLIType, string>> = { claudecode: 'Claude', agy: 'Agy' };
 
 function cliIcon(meta: CliMeta): string {
   return CLI_ICONS[meta.cliType];
@@ -225,8 +249,11 @@ function cliIcon(meta: CliMeta): string {
 
 <template>
   <section class="cli-launcher" aria-label="启动新会话">
-    <h2 class="launcher-title">启动新会话</h2>
-    <div class="launcher-grid">
+    <div class="launcher-heading">
+      <h2 class="launcher-title">启动新会话</h2>
+      <span>{{ availableCount }} / {{ CLI_METAS.length }} 可用</span>
+    </div>
+    <div class="launcher-grid" ref="grid">
       <button
         v-for="meta in CLI_METAS"
         :key="meta.cliType"
@@ -235,67 +262,74 @@ function cliIcon(meta: CliMeta): string {
         :class="{ 'cli-card--disabled': !isAvailable(meta.cliType) }"
         :disabled="!isAvailable(meta.cliType) || launching !== null"
         :aria-pressed="selectedCLI === meta.cliType"
-        @click="chooseCLI(meta.cliType)"
+        @click="openSettings(meta.cliType)"
       >
         <span class="cli-icon" aria-hidden="true">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path :d="cliIcon(meta)" />
           </svg>
         </span>
-        <span class="cli-label">{{ meta.label }}</span>
-        <span v-if="launching === meta.cliType" class="cli-state">启动中…</span>
-        <span v-else-if="!isAvailable(meta.cliType)" class="cli-state cli-state--unavailable">
+        <span class="cli-label" :class="{ 'full-label': compactLabels[meta.cliType] }">{{ meta.label }}</span>
+        <span v-if="compactLabels[meta.cliType]" class="cli-label short-label" aria-hidden="true">{{ compactLabels[meta.cliType] }}</span>
+        <span v-if="launching === meta.cliType" class="sr-only">启动中…</span>
+        <span v-else-if="!isAvailable(meta.cliType)" class="sr-only">
           宿主不可用：未安装/未配置，或宿主探测降级中
         </span>
-        <span v-else class="cli-state">{{ selectedCLI === meta.cliType ? '已选择' : '配置会话' }}</span>
       </button>
     </div>
-    <form v-if="selectedCLI" class="launch-settings" @submit.prevent="submit">
+    <p v-if="availableCount < CLI_METAS.length && !selectedCLI" class="availability-note">
+      {{ availableCount ? '灰色工具在电脑上不可用，请检查安装和配置。' : '暂时没有可用工具。请在电脑上检查安装和配置，再刷新。' }}
+    </p>
+    <form v-if="selectedCLI" ref="form" class="launch-settings" @submit.prevent="submit">
       <div class="settings-heading">
         <strong>{{ CLI_METAS.find((item) => item.cliType === selectedCLI)?.label }} 会话设置</strong>
         <div class="settings-actions">
           <button
             type="button"
             class="settings-refresh"
-            :disabled="refreshingSettings"
+            :disabled="refreshingSettings || !!launching"
             @click="emit('refresh-settings')"
           >
             {{ refreshingSettings ? '同步中…' : '同步配置' }}
           </button>
-          <button type="button" class="settings-close" aria-label="关闭会话设置" @click="selectedCLI = null">×</button>
+          <button type="button" class="settings-close" aria-label="关闭会话设置" :disabled="!!launching" @click="closeSettings">×</button>
         </div>
       </div>
+      <small v-if="syncError" role="alert">未能同步配置。当前仍显示上次的选项，请检查连接后重试。</small>
+      <small v-else-if="settingsChanged" role="status">原选项已失效。已更新为可用配置，请核对后启动。</small>
+      <small v-if="!isAvailable(selectedCLI)" role="alert">该工具在电脑上已不可用，请同步配置或选择其他工具。</small>
       <label>
         工作目录
-        <select class="settings-field" name="workdir" v-model="draft.workdir">
+        <select class="settings-field" name="workdir" v-model="draft.workdir" :disabled="!!launching" @change="explicitDefault.workdir = !draft.workdir">
           <option value="">使用宿主默认目录</option>
           <option v-for="item in settings?.workdirs ?? []" :key="item.path" :value="item.path">{{ item.label && item.label !== item.path ? `${item.label} · ${item.path}` : item.path }}</option>
         </select>
+        <span v-if="draft.workdir.length > 20" class="path-preview">{{ draft.workdir }}</span>
       </label>
       <label v-if="(cliSettings?.providers.length ?? 0) > 0">
         服务提供商
-        <select class="settings-field" name="providerRef" v-model="draft.providerRef" @change="applyProvider">
+        <select class="settings-field" name="providerRef" v-model="draft.providerRef" @change="applyProvider" :disabled="!!launching">
           <option v-if="hasUnlistedDefaultProvider || !draft.providerRef" value="">宿主默认{{ defaults?.providerRef ? ` · ${defaults.providerRef}` : '' }}</option>
           <option v-for="item in cliSettings?.providers ?? []" :key="item.ref" :value="item.ref">{{ item.label || item.ref }}</option>
         </select>
       </label>
       <label v-if="(cliSettings?.presets.length ?? 0) > 0">
         预设配置
-        <select class="settings-field" name="presetRef" v-model="draft.presetRef" @change="applyPreset" :disabled="!presets.length">
-          <option v-if="(hasUnlistedDefaultPreset && canInheritPreset) || !presets.length || !draft.presetRef" value="">{{ launchBlocked ? '暂无匹配预设' : '宿主默认' + (defaults?.presetRef ? ` · ${defaultPreset?.label || defaults.presetRef}` : '') }}</option>
+        <select class="settings-field" name="presetRef" v-model="draft.presetRef" @change="applyPreset" :disabled="!!launching || !presets.length">
+          <option v-if="(hasUnlistedDefaultPreset && canInheritPreset) || !presets.length || !draft.presetRef" value="">{{ presetConflict || noPresetsForProvider ? '暂无匹配预设' : '宿主默认' + (defaults?.presetRef ? ` · ${defaultPreset?.label || defaults.presetRef}` : '') }}</option>
           <option v-for="item in presets" :key="item.ref" :value="item.ref">{{ item.label || item.ref }}</option>
         </select>
       </label>
       <label v-if="showModelOverride">
         模型（可选覆盖）
-        <select class="settings-field" name="modelRef" v-model="draft.modelRef" :disabled="!models.length">
+        <select class="settings-field" name="modelRef" v-model="draft.modelRef" :disabled="!!launching || !models.length">
           <option value="">{{ inheritedModelLabel }}</option>
           <option v-for="model in models" :key="model" :value="model">{{ model }}</option>
         </select>
       </label>
       <label>
         Shell
-        <select class="settings-field" name="shellRef" v-model="draft.shellRef">
+        <select class="settings-field" name="shellRef" v-model="draft.shellRef" :disabled="!!launching" @change="explicitDefault.shell = !draft.shellRef">
           <option value="">{{ defaults?.shellRef ? `宿主默认 · ${defaults.shellRef}` : '使用宿主默认 Shell' }}</option>
           <option v-for="item in settings?.shells ?? []" :key="item.path" :value="item.path">{{ item.label || item.path }}</option>
         </select>
@@ -314,119 +348,148 @@ function cliIcon(meta: CliMeta): string {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  padding-top: 6px;
 }
 
-.launcher-title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--VT-text);
+.launcher-heading, .settings-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.launcher-title { font-size: 16px; font-weight: 700; }
+.launcher-heading span, .availability-note {
+  color: var(--VT-text-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
 }
 
 .launcher-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(4px, 1.6vw, 12px);
 }
 
 .cli-card {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  min-height: 44px;
-  padding: 12px 14px;
-  border: 1px solid var(--VT-border);
-  border-radius: 10px;
-  background: var(--VT-surface);
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 76px;
+  padding: 9px 0;
+  background: var(--paper, var(--VT-surface));
+  box-shadow: var(--shadow, none);
   color: var(--VT-text);
+  border: 1px solid var(--VT-border);
+  border-radius: 16px;
   cursor: pointer;
-  text-align: left;
-}
-
-.cli-card:active:not(:disabled) {
-  background: var(--VT-surface-raised);
 }
 
 .cli-card[aria-pressed="true"] {
+  background: var(--VT-accent-strong);
+  color: var(--VT-on-accent, #fff);
   border-color: var(--VT-accent-strong);
-  box-shadow: inset 0 0 0 1px var(--VT-accent-strong);
 }
-
-.cli-card:focus-visible {
-  outline: 2px solid var(--VT-accent);
-  outline-offset: 2px;
-}
-
-.cli-icon {
-  color: var(--VT-accent-strong);
-}
-
+.cli-card[aria-pressed="true"] .cli-icon { color: inherit; }
+.cli-icon { display: inline-flex; color: var(--VT-accent-strong); }
 .cli-label {
-  font-size: 14px;
-  font-weight: 700;
+  font-size: clamp(10px, 3vw, 13px);
+  font-weight: 600;
+  max-width: 100%;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
-
-.cli-state {
-  font-size: 12px;
-  color: var(--VT-text-secondary);
-  line-height: 1.4;
+.short-label { display: none; }
+@media (max-width: 620px) {
+  .full-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .short-label { display: block; }
 }
-
-.cli-state--unavailable {
-  color: var(--VT-text-disabled);
-}
-
-.cli-card--disabled {
-  cursor: not-allowed;
-}
-
-.cli-card--disabled .cli-icon {
-  color: var(--VT-text-disabled);
-}
-
-.cli-card--disabled .cli-label {
-  color: var(--VT-text-disabled);
-}
+.cli-card--disabled { cursor: not-allowed; background: transparent; border-style: dashed; }
+.cli-card--disabled .cli-icon, .cli-card--disabled .cli-label { color: var(--VT-text-secondary); }
 
 .launch-settings {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-  padding: 14px;
-  border: 1px solid var(--VT-border-strong);
-  border-radius: 10px;
+  padding: 10px 14px 14px;
+  border: 1px solid var(--VT-border);
+  border-radius: 16px;
   background: var(--VT-surface);
+  scroll-margin-block: 12px;
 }
 
-.settings-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.settings-actions { display: inline-flex; align-items: center; gap: 4px; }
-.settings-refresh { min-height: 44px; padding: 0 10px; border: 1px solid var(--VT-border-strong); border-radius: 8px; background: transparent; color: var(--VT-text-secondary); font-size: 12px; font-weight: 600; cursor: pointer; }
-.settings-refresh:disabled { opacity: .5; cursor: not-allowed; }
-.settings-close { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: var(--VT-text-secondary); font-size: 24px; }
-.launch-settings label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; color: var(--VT-text-secondary); font-size: 13px; }
-.settings-field { width: 100%; min-width: 0; box-sizing: border-box; min-height: 44px; padding: 9px 10px; border: 1px solid var(--VT-border); border-radius: 8px; background: var(--VT-canvas); color: var(--VT-text); font: inherit; font-size: 16px; text-overflow: ellipsis; }
-.settings-field:disabled { color: var(--VT-text-secondary); }
-.launch-submit:disabled { opacity: .6; }
-.launch-submit { min-height: 44px; border: 0; border-radius: 8px; background: var(--VT-accent-strong); color: white; font-weight: 700; }
-.settings-field:focus-visible, .launch-submit:focus-visible, .settings-close:focus-visible, .settings-refresh:focus-visible { outline: 2px solid var(--VT-accent); outline-offset: 2px; }
+.settings-heading { font-size: 15px; }
+.settings-actions { display: inline-flex; align-items: center; margin-right: -10px; }
+.settings-refresh, .settings-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  color: var(--VT-accent-strong);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.settings-close {
+  min-width: 44px;
+  font-size: 24px;
+  color: var(--VT-text-secondary);
+  font-weight: 400;
+}
+.launch-settings button:disabled { opacity: .6; cursor: not-allowed; }
+.launch-settings label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 6px;
+  color: var(--VT-text-secondary);
+  font-size: 13px;
+}
 
+.settings-field {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 9px 10px;
+  border: 1px solid var(--VT-border-strong);
+  border-radius: 10px;
+  background: var(--VT-canvas);
+  color: var(--VT-text);
+  font-size: 16px;
+  text-overflow: ellipsis;
+}
+.settings-field:disabled { color: var(--VT-text-secondary); }
+.path-preview {
+  font: 12px/1.5 ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+.launch-settings small { color: var(--VT-warning); font-size: 13px; line-height: 1.5; }
+.launch-submit {
+  min-height: 48px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--VT-accent-strong);
+  color: var(--VT-on-accent, #fff);
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cli-launcher :focus-visible { outline: 2px solid var(--VT-accent); outline-offset: 2px; }
+.cli-card:active:not(:disabled) { border-color: var(--VT-accent); }
 @media (hover: hover) {
-  .cli-card:hover:not(:disabled) {
+  .cli-card:hover:not(:disabled, [aria-pressed="true"]) {
     background: var(--VT-surface-raised);
     border-color: var(--VT-border-strong);
   }
 }
-
-@media (min-width: 480px) {
-  .launcher-grid {
-    grid-template-columns: repeat(4, 1fr);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cli-card {
-    transition: none;
-  }
+@media (min-width: 640px) {
+  .launch-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-heading, .launch-settings small, .launch-submit, .launch-settings label:first-of-type { grid-column: 1 / -1; }
+  .cli-card { flex-direction: row; min-height: 62px; }
 }
 </style>

@@ -9,6 +9,11 @@ permissions:
   contents: read
 
 jobs:
+  android:
+    uses: ./.github/workflows/android.yml
+    with:
+      ref: ${{ github.sha }}
+
   go-quality:
     name: Go (${{ matrix.os }})
     needs: frontend-mobile

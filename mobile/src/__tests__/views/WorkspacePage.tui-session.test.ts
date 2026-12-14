@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia, type Pinia } from 'pinia';
 import { createRouter, createMemoryHistory, type Router } from 'vue-router';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
-import { defineComponent } from 'vue';
+import { defineComponent, nextTick } from 'vue';
 
 // --- FakeWsClient（记录 input 帧，供 sendRaw 载荷断言） ---
 
@@ -78,6 +78,7 @@ vi.mock('../../../src/lib/ws', () => {
 
 import { useWorkspaceStore } from '../../../src/stores/workspace';
 import WorkspacePage from '../../../src/views/WorkspacePage.vue';
+import AndroidTerminal from '../../../src/components/workspace/AndroidTerminal.vue';
 
 const Stub = defineComponent({ template: '<div />' });
 const AppShell = defineComponent({ template: '<router-view />' });
@@ -135,7 +136,7 @@ async function mountWithRoute(
     ],
   });
   mockFetch(detail, webui);
-  const wrapper = mount(AppShell, { global: { plugins: [pinia, router] } });
+  const wrapper = mount(AppShell, { global: { plugins: [pinia, router], stubs: { RawTerminalView: true } } });
   activeWrapper = wrapper;
   await router.push({ name: 'workspace', params: { sessionId: 'sess-1' }, query: initialQuery });
   await router.isReady();
@@ -177,6 +178,45 @@ describe('移动网页宿主与原生终端隔离', () => {
   afterEach(() => {
     activeWrapper?.unmount();
     activeWrapper = null;
+    vi.unstubAllEnvs();
+  });
+
+  it('标题已包含引擎和项目名时，副行显示控制状态，不重复原标题', async () => {
+    const { wrapper, client } = await mountWithRoute(pinia, piDetail({
+      cliType: 'codex', title: 'Codex · amagi-codebox', workdir: 'X:/WorkSpace/amagi-codebox',
+    }));
+    expect(wrapper.get('.session-meta').text()).toBe('你正在控制');
+    client.opts.onEvent({ type: 'control.state', state: 'none', reason: 'released' });
+    await nextTick();
+    expect(wrapper.get('.session-meta').text()).toBe('已连接');
+  });
+
+  it('APK 在网页不可用时可手动打开原生包中的终端，键盘输入与快捷键受控制权约束', async () => {
+    vi.stubEnv('MODE', 'android');
+    const { wrapper, store, client } = await mountWithRoute(pinia, piDetail(), {}, { state: 'unavailable' });
+    const button = wrapper.findAll('button').find(el => el.text() === '打开远程终端' && el.classes().includes('fallback-btn'));
+    expect(button).toBeDefined();
+    await button!.trigger('click');
+    await vi.waitFor(() => expect(wrapper.findComponent(AndroidTerminal).exists()).toBe(true));
+    const pane = wrapper.getComponent(AndroidTerminal);
+    const raw = pane.getComponent({ name: 'RawTerminalView' });
+    raw.vm.$emit('ready');
+    await nextTick();
+    expect(client.sentInputFrames).toHaveLength(0);
+    await pane.get('button[aria-label="向上"]').trigger('click');
+    expect(atob(client.sentInputFrames[0].data)).toBe('\x1b[A');
+    await pane.get('.composer-input').setValue('未提交');
+    client.opts.onEvent({ type: 'control.state', state: 'desktop', reason: 'takeover' });
+    await nextTick();
+    expect(pane.find('button[aria-label="向上"]').exists()).toBe(false);
+    expect(pane.get('.composer-input').attributes('disabled')).toBeDefined();
+    const back = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    document.dispatchEvent(back);
+    await nextTick();
+    expect(back.defaultPrevented).toBe(true);
+    expect(wrapper.findComponent(AndroidTerminal).exists()).toBe(false);
+    expect(store.draft).toBe('未提交');
+    expect(client.sentInputFrames).toHaveLength(1);
   });
 
   it.each(['codex', 'opencode', 'agy'])('%s 的手机窗口尺寸变化不调整桌面终端', async cliType => {

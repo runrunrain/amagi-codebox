@@ -2,260 +2,214 @@ name: Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing release tag to rebuild (for example v1.3.124)'
-        required: true
+        description: 'Existing tag to rebuild. Leave empty for a verification run on the selected branch.'
+        required: false
         type: string
+      verify_only:
+        description: 'Build, sign and verify all platforms without creating or updating a Release'
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
-
-env:
-  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  contents: read
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
-  build-windows:
-    runs-on: windows-latest
+  version:
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+    outputs:
+      ref: ${{ steps.resolve.outputs.ref }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      code: ${{ steps.resolve.outputs.code }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
+      - name: Check target before checkout
+        env:
+          VERIFY_ONLY: ${{ inputs.verify_only }}
+        run: |
+          if [[ -z "$RELEASE_TAG" ]]; then
+            [[ "$VERIFY_ONLY" == true ]] || { echo 'An existing release tag is required'; exit 1; }
+          else
+            [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]] || exit 1
+          fi
+      - uses: actions/checkout@v7
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          persist-credentials: false
+      - name: Validate tag and pin one source commit for all platforms
+        id: resolve
+        run: |
+          test -f scripts/version.mjs || { echo "This tag predates unified Android releases"; exit 1; }
+          if [[ -z "$RELEASE_TAG" ]]; then
+            RELEASE_TAG="v$(node scripts/version.mjs)"
+            echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+          fi
+          node scripts/version.mjs --sync "$RELEASE_TAG"
+          node scripts/version.mjs --check
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "code=$(node scripts/version.mjs --code)" >> "$GITHUB_OUTPUT"
+      - name: Extract release notes
+        run: |
+          awk -v ver="[${RELEASE_TAG#v}]" '
+            $1 == "##" && $2 == ver { found=1; next }
+            found && $1 == "##" { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "本次更新内容见 [CHANGELOG](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/CHANGELOG.md)" > release-notes.md
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
 
-      - name: Setup Go
-        uses: actions/setup-go@v7
+  desktop:
+    needs: version
+    env:
+      RELEASE_TAG: ${{ needs.version.outputs.tag }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-amd64
+          - os: macos-latest
+            platform: darwin-arm64
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7
         with:
           go-version: '1.26.11'
           cache: true
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: '20.19.0'
-          cache: 'npm'
+          node-version: '22'
+          cache: npm
           cache-dependency-path: |
             frontend/package-lock.json
             mobile/package-lock.json
             webui-claude/package-lock.json
-
-      - name: Install Wails
-        shell: bash
+      - name: Install Wails and sync versions before compiling browser assets
         run: |
+          node scripts/version.mjs --sync "$RELEASE_TAG"
           version="$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2)"
           go install "github.com/wailsapp/wails/v2/cmd/wails@$version"
-
-      - name: Install frontend dependencies
-        run: npm ci
-        working-directory: frontend
-
-      - name: Build frontend
-        run: npm run build
-        working-directory: frontend
-
-      - name: Install mobile dependencies
-        run: npm ci
-        working-directory: mobile
-
-      - name: Build mobile
-        run: npm run build
-        working-directory: mobile
-
-      # webui-claude（Claude Code Web 平面 SPA）：镜像 mobile 步骤构建，
-      # 产物落 internal/claudewebui/dist（vite outDir），供 wails build 嵌入。
-      # Windows job 的 wails build -s 虽仍会执行 preBuildHooks（聚合脚本
-      # build:embedded-web，hook 在 IgnoreFrontend 判定之前运行），此处显式
-      # 构建保证日志可见且不依赖 hook 行为。
-      - name: Install claude-webui dependencies
-        run: npm ci
-        working-directory: webui-claude
-
-      - name: Build claude-webui
-        run: npm run build
-        working-directory: webui-claude
-
-      - name: Get version
-        id: get_version
-        run: |
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]] || exit 1
-          echo "VERSION=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
-        shell: bash
-
-      - name: Sync wails.json version
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import json
-          v = "${{ steps.get_version.outputs.VERSION }}".lstrip("v")
-          with open("wails.json", encoding="utf-8") as f:
-              d = json.load(f)
-          d.setdefault("info", {})["productVersion"] = v
-          with open("wails.json", "w", encoding="utf-8") as f:
-              json.dump(d, f, ensure_ascii=False, indent=2)
-              f.write("\n")
-          print("synced wails.json info.productVersion ->", v)
-          PY
-
-      - name: Compute build metadata
-        id: build_meta
-        shell: bash
-        run: |
-          echo "git_commit=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
-          echo "build_time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> $GITHUB_OUTPUT
-          echo "go_version=$(go version | awk '{print $3}')" >> $GITHUB_OUTPUT
-
-      - name: Build
-        run: |
-          wails build -s -ldflags "-X main.Version=${{ steps.get_version.outputs.VERSION }} -X main.GitCommit=${{ steps.build_meta.outputs.git_commit }} -X main.BuildTime=${{ steps.build_meta.outputs.build_time }} -X main.GoVersion=${{ steps.build_meta.outputs.go_version }}"
-
-      - name: Create ZIP archive
+      - name: Build desktop and embedded web clients
+        run: node scripts/build-release.mjs --desktop-only
+      - name: Package Windows
+        if: runner.os == 'Windows'
         run: |
           cd build/bin
-          7z a -tzip ../../amagi-codebox-${{ steps.get_version.outputs.VERSION }}-windows-amd64.zip amagi-codebox.exe
-        shell: cmd
-
-      - name: Extract CHANGELOG release notes
-        shell: bash
+          7z a -tzip "../../amagi-codebox-$RELEASE_TAG-windows-amd64.zip" amagi-codebox.exe
+      - name: Sign, verify and package macOS
+        if: runner.os == 'macOS'
         run: |
-          ver="${RELEASE_TAG#v}"
-          awk -v ver="$ver" '
-            $0 ~ "^## \\[" ver "\\]($| )" { in_section=1; next }
-            in_section && /^## \[/ { exit }
-            in_section { print }
-          ' CHANGELOG.md > release-notes.md
-          if [ ! -s release-notes.md ]; then
-            echo "CHANGELOG 未收录 [${ver}] 章节，回退到仓库 CHANGELOG 链接" >&2
-            printf '本次更新内容见 CHANGELOG：https://github.com/%s/blob/master/CHANGELOG.md\n' "$GITHUB_REPOSITORY" > release-notes.md
-          fi
-          echo "--- release-notes.md ---"
-          cat release-notes.md
-
-      - name: Upload Release Asset
-        uses: softprops/action-gh-release@v3
+          app=build/bin/amagi-codebox.app
+          lipo -verify_arch arm64 "$app/Contents/MacOS/amagi-codebox"
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "amagi-codebox-$RELEASE_TAG-darwin-arm64.zip"
+      - uses: actions/upload-artifact@v7
         with:
-          tag_name: ${{ steps.get_version.outputs.VERSION }}
-          files: amagi-codebox-${{ steps.get_version.outputs.VERSION }}-windows-amd64.zip
+          name: release-${{ matrix.platform }}
+          path: amagi-codebox-${{ env.RELEASE_TAG }}-${{ matrix.platform }}.zip
+          if-no-files-found: error
+
+  build-android:
+    needs: version
+    uses: ./.github/workflows/android.yml
+    with:
+      ref: ${{ needs.version.outputs.ref }}
+      tag: ${{ needs.version.outputs.tag }}
+
+  sign-android:
+    needs: [version, build-android]
+    env:
+      RELEASE_TAG: ${{ needs.version.outputs.tag }}
+    runs-on: ubuntu-latest
+    # No checkout, Gradle, npm or project scripts in the signing job.
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-unsigned
+      - name: Install signing tools
+        run: sdkmanager "build-tools;35.0.0"
+      - name: Sign with the existing CodeBox certificate
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          VERSION_CODE: ${{ needs.version.outputs.code }}
+        run: |
+          set -euo pipefail
+          : "${ANDROID_KEYSTORE_BASE64:?Missing Android keystore secret}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing Android password secret}"
+          umask 077
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          key=$(mktemp "$RUNNER_TEMP/codebox-XXXXXX.p12")
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$key"
+          unset ANDROID_KEYSTORE_BASE64
+          apk="amagi-codebox-$RELEASE_TAG-android.apk"
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias codebox \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --v4-signing-enabled false --out "$apk" app-release-unsigned.apk
+          unset ANDROID_KEYSTORE_PASSWORD
+          "$tools/apksigner" verify --print-certs "$apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: 175e40236316ecd397d66aa8191e3a9421e8624229e10aa77f2ba60c3d2de83a'
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.amagi.codebox' versionCode='$VERSION_CODE' versionName='${RELEASE_TAG#v}'"
+          sha256sum "$apk" > "$apk.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-android
+          path: |
+            amagi-codebox-${{ env.RELEASE_TAG }}-android.apk
+            amagi-codebox-${{ env.RELEASE_TAG }}-android.apk.sha256
+          if-no-files-found: error
+
+  publish:
+    needs: [version, desktop, sign-android]
+    env:
+      RELEASE_TAG: ${{ needs.version.outputs.tag }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+      - name: Check all four files before publishing
+        run: |
+          test -s "amagi-codebox-$RELEASE_TAG-windows-amd64.zip"
+          test -s "amagi-codebox-$RELEASE_TAG-darwin-arm64.zip"
+          test -s release-notes.md
+          sha256sum -c "amagi-codebox-$RELEASE_TAG-android.apk.sha256"
+      - uses: softprops/action-gh-release@v3
+        if: github.event_name == 'push' || !inputs.verify_only
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
           body_path: release-notes.md
           generate_release_notes: true
-
-  build-macos-arm64:
-    runs-on: macos-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-        with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
-
-      - name: Setup Go
-        uses: actions/setup-go@v7
-        with:
-          go-version: '1.26.11'
-          cache: true
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '20.19.0'
-          cache: 'npm'
-          cache-dependency-path: |
-            frontend/package-lock.json
-            mobile/package-lock.json
-            webui-claude/package-lock.json
-
-      - name: Install Wails
-        shell: bash
-        run: |
-          version="$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2)"
-          go install "github.com/wailsapp/wails/v2/cmd/wails@$version"
-
-      - name: Install frontend dependencies
-        run: npm ci
-        working-directory: frontend
-
-      - name: Build frontend
-        run: npm run build
-        working-directory: frontend
-
-      - name: Install mobile dependencies
-        run: npm ci
-        working-directory: mobile
-
-      - name: Build mobile
-        run: npm run build
-        working-directory: mobile
-
-      # webui-claude（Claude Code Web 平面 SPA）：镜像 mobile 步骤构建，
-      # 产物落 internal/claudewebui/dist（vite outDir），供 wails build 嵌入。
-      # macOS job 的 wails build 不带 -s，本就会执行 preBuildHooks（聚合脚本
-      # build:embedded-web）重建两个 dist；此处显式构建保证日志可见、
-      # 失败点独立可读，不依赖 hook 行为。
-      - name: Install claude-webui dependencies
-        run: npm ci
-        working-directory: webui-claude
-
-      - name: Build claude-webui
-        run: npm run build
-        working-directory: webui-claude
-
-      - name: Get version
-        id: get_version
-        run: |
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]] || exit 1
-          echo "VERSION=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
-        shell: bash
-
-      - name: Sync wails.json version
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import json
-          v = "${{ steps.get_version.outputs.VERSION }}".lstrip("v")
-          with open("wails.json", encoding="utf-8") as f:
-              d = json.load(f)
-          d.setdefault("info", {})["productVersion"] = v
-          with open("wails.json", "w", encoding="utf-8") as f:
-              json.dump(d, f, ensure_ascii=False, indent=2)
-              f.write("\n")
-          print("synced wails.json info.productVersion ->", v)
-          PY
-
-      - name: Compute build metadata
-        id: build_meta
-        shell: bash
-        run: |
-          echo "git_commit=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
-          echo "build_time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> $GITHUB_OUTPUT
-          echo "go_version=$(go version | awk '{print $3}')" >> $GITHUB_OUTPUT
-
-      - name: Build macOS arm64 bundle
-        run: |
-          wails build -clean -platform darwin/arm64 -ldflags "-X main.Version=${{ steps.get_version.outputs.VERSION }} -X main.GitCommit=${{ steps.build_meta.outputs.git_commit }} -X main.BuildTime=${{ steps.build_meta.outputs.build_time }} -X main.GoVersion=${{ steps.build_meta.outputs.go_version }}"
-
-      - name: Ad-hoc sign and verify macOS bundle
-        run: |
-          codesign --force --deep --sign - build/bin/amagi-codebox.app
-          codesign --verify --deep --strict --verbose=2 build/bin/amagi-codebox.app
-
-      - name: Prepare macOS arm64 artifact
-        run: |
-          mkdir -p release-assets
-          ditto -c -k --sequesterRsrc --keepParent build/bin/amagi-codebox.app release-assets/amagi-codebox-${{ steps.get_version.outputs.VERSION }}-darwin-arm64.zip
-
-      - name: Codesign placeholder
-        if: ${{ false }}
-        run: |
-          echo "Reserved for Developer ID signing after certificate + entitlements are wired in."
-
-      - name: Notarization placeholder
-        if: ${{ false }}
-        run: |
-          echo "Reserved for notarization after signing credentials are available."
-
-      - name: Upload Release Asset
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ steps.get_version.outputs.VERSION }}
-          files: release-assets/amagi-codebox-${{ steps.get_version.outputs.VERSION }}-darwin-arm64.zip
+          fail_on_unmatched_files: true
+          files: |
+            amagi-codebox-${{ env.RELEASE_TAG }}-windows-amd64.zip
+            amagi-codebox-${{ env.RELEASE_TAG }}-darwin-arm64.zip
+            amagi-codebox-${{ env.RELEASE_TAG }}-android.apk
+            amagi-codebox-${{ env.RELEASE_TAG }}-android.apk.sha256

@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Amagi CodeBox</string>
+    <color name="ink">#262420</color>
+    <color name="paper">#FAF9F5</color>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:statusBarColor">@color/paper</item>
+        <item name="android:navigationBarColor">@color/paper</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorAccent">#AE4E2C</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

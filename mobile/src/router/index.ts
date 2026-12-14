@@ -1,6 +1,8 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 
-const ConnectPage = () => import('../views/ConnectPage.vue')
+const ConnectPage = import.meta.env.MODE === 'android'
+  ? () => import('../views/AndroidConnect.vue')
+  : () => import('../views/ConnectPage.vue')
 const WorkspacePage = () => import('../views/WorkspacePage.vue')
 const SessionsPage = () => import('../views/SessionsPage.vue')
 const SettingsPage = () => import('../views/SettingsPage.vue')
@@ -64,6 +66,7 @@ const router = createRouter({
       path: '/settings',
       name: 'settings',
       component: SettingsPage,
+      meta: { bare: true },
     },
   ],
 })

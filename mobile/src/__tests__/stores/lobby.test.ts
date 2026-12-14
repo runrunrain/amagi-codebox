@@ -22,6 +22,27 @@ it('late list responses cannot restore an already removed session',async()=>{
  expect(store.sessions).toEqual([])
 })
 
+it('clears the last session list and ignores stale requests after leaving a paired lobby', async () => {
+  const store = useLobbyStore()
+  vi.mocked(api.getHostSummary).mockResolvedValueOnce(hostV1)
+  vi.mocked(api.listSessions).mockResolvedValueOnce([session])
+  await store.load()
+  let resolveList!: (sessions: SessionSummary[]) => void
+  vi.mocked(api.listSessions).mockReturnValueOnce(new Promise(resolve => { resolveList = resolve }))
+  const pending = store.refreshSessions()
+  store.leave()
+  expect(store.loaded).toBe(false)
+  expect(store.sessions).toEqual([])
+  expect(store.host).toBeNull()
+  vi.mocked(api.getHostSummary).mockResolvedValueOnce(hostV2)
+  vi.mocked(api.listSessions).mockResolvedValueOnce([])
+  await store.load()
+  resolveList([session])
+  await pending
+  expect(store.sessions).toEqual([])
+  expect(store.host).toEqual(hostV2)
+})
+
 it('refreshHostSummary silently updates host without clearing data or triggering loadError on failure',async()=>{
  vi.mocked(api.getHostSummary).mockResolvedValueOnce(hostV1).mockRejectedValueOnce(new Error('network blip')).mockResolvedValueOnce(hostV2)
  vi.mocked(api.listSessions).mockResolvedValue([session])

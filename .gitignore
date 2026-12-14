@@ -32,8 +32,12 @@ internal/claudewebui/dist/*
 .DS_Store
 Thumbs.db
 
-# Capacitor generated
-mobile/android/
+# Android project and iOS generated files
+mobile/dist-android/
+*.p12
+*.keystore
+*.jks
+release.password
 mobile/ios/
 
 # QA test artifacts

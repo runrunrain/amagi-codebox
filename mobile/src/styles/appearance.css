@@ -1,0 +1,39 @@
+:root {
+  --VT-on-accent: #fff;
+  --paper: #fffefa;
+  --ink: #292723;
+  --orange: #e47849;
+  --peach: #f5e5d9;
+  --shadow: 0 4px 18px rgba(59, 41, 23, .04);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --VT-canvas: #1c1b19;
+  --VT-surface: #272623;
+  --VT-surface-raised: #37342f;
+  --VT-border: #48443e;
+  --VT-border-strong: #888175;
+  --VT-text: #f6f4ef;
+  --VT-text-secondary: #c2bbb0;
+  --VT-text-disabled: #938f89;
+  --VT-accent: #ee9267;
+  --VT-accent-strong: #f8a67b;
+  --VT-on-accent: #241914;
+  --VT-success: #87d49d;
+  --VT-warning: #f2bf76;
+  --VT-danger: #ff9792;
+  --VT-control: #95ccef;
+  --VT-secondary: #c2bbb0;
+  --VT-gap: #c2bbb0;
+  --paper: #272623;
+  --ink: #f6f4ef;
+  --orange: #f19a71;
+  --peach: #493327;
+  --shadow: none;
+}
+html, body { background: var(--VT-canvas); color: var(--VT-text); }
+a { color: var(--VT-accent-strong); }
+:focus-visible { outline-color: var(--VT-accent); }
+button { touch-action: manipulation; }
+button:active:not(:disabled) { opacity: .78; }

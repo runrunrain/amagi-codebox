@@ -2,14 +2,113 @@ import { expect, test } from '@playwright/test'
 import { ERROR_CODE_AUTH_REVOKED } from '../mobile/src/lib/contract'
 import {
   ctl, enterWorkspace, freshDevicePage, pairBrowser, startHarness, stopHarness, watchConsole,
-  type CreatedSession, type RawIO,
+  type CreatedSession, type PairingWindow, type RawIO,
 } from './helpers/harness'
+
+// HTTP loopback 属于安全上下文。用 Chromium 本地 DNS 映射模拟手机访问局域网
+// HTTP 地址，保留原始 Host、Origin、Cookie 与 WebSocket，无需对局域网监听。
+test.use({
+  launchOptions: { args: ['--no-proxy-server', '--host-resolver-rules=MAP codebox.test 127.0.0.1'] },
+})
 
 test.describe('移动工作区与真实远程代理（确定性 Codex 进程夹具）', () => {
   let harness: Awaited<ReturnType<typeof startHarness>>
 
   test.beforeEach(async () => { harness = await startHarness({ codexWeb: true }) })
   test.afterEach(async () => { if (harness) await stopHarness(harness.proc) })
+
+  test.describe('Android 局域网 HTTP（Chromium 模拟）', () => {
+    test.use({
+      userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 7 Build/UP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.81 Mobile Safari/537.36',
+      viewport: {width: 360, height: 740},
+      isMobile: true,
+      hasTouch: true,
+    })
+
+    test('非安全上下文中完成配对，重载后仍可附着、接管并写入', async ({page, context}) => {
+      const { info } = harness
+      const origin = info.origin.replace('127.0.0.1', 'codebox.test')
+      const session = await ctl<CreatedSession>(info, 'POST', '/control/session', {cliType: 'codex'})
+      const win = await ctl<PairingWindow>(info, 'POST', '/pairing-window')
+      const pair = page.waitForResponse(res => res.url() === origin + '/api/remote/v1/pairing/complete')
+      await page.goto(origin + '/#/connect?code=' + encodeURIComponent(win.code))
+      expect(await page.evaluate(() => window.isSecureContext)).toBe(false)
+      expect((await pair).status()).toBe(201)
+      await expect(page).toHaveURL(origin + '/#/lobby')
+      const cookie = (await context.cookies(origin)).find(c => c.name === 'amagi_codebox_device')
+      expect(cookie?.httpOnly).toBe(true)
+      expect(cookie?.sameSite).toBe('Strict')
+      expect(await page.evaluate(() => document.cookie)).not.toContain('amagi_codebox_device')
+
+      await page.reload()
+      await expect(page.locator('.session-card')).toBeVisible()
+      await expect(page).toHaveURL(origin + '/#/lobby')
+      let hasSessionSocket = false
+      page.on('websocket', ws => {
+        if (ws.url() === origin.replace('http:', 'ws:') + '/ws/v1') hasSessionSocket = true
+      })
+      await enterWorkspace(page, info, session.sessionId, session.title)
+      expect(hasSessionSocket).toBe(true)
+      await page.getByRole('button', {name: '接管控制'}).click()
+      await expect(page.getByRole('button', {name: '释放控制权'})).toBeVisible()
+      const input = page.frameLocator('iframe').getByRole('textbox', {name: '会话输入框'})
+      await input.fill('局域网')
+      await input.press('Enter')
+      await expect(input).toHaveValue('')
+      await expect.poll(async () =>
+        (await ctl<RawIO>(info, 'GET', '/control/session/' + session.sessionId + '/raw-io')).writeBytes,
+      ).toBeGreaterThan(Buffer.byteLength('局域网'))
+    })
+  })
+
+  test('关闭网页后直接打开设置和大厅，通过现有 Cookie 恢复授权', async ({page, context}) => {
+    const {info} = harness
+    await pairBrowser(page, info, '重开网页')
+    const origin = info.origin
+    await page.close()
+    const reopened = await context.newPage()
+    let pairs = 0
+    reopened.on('request', req => { if (req.url().endsWith('/pairing/complete')) pairs++ })
+    await reopened.goto(origin + '/#/settings')
+    await expect(reopened.getByTestId('host-info-section')).toContainText('已配对')
+    await reopened.evaluate(() => localStorage.clear())
+    await reopened.goto(origin + '/#/lobby')
+    await reopened.reload()
+    await expect(reopened.locator('.lobby-page')).toContainText('已配对')
+    await expect(reopened).toHaveURL(origin + '/#/lobby')
+    expect(pairs).toBe(0)
+  })
+
+  test('切换代理期间的 403 不触发重新配对，网络恢复后自动验证', async ({page}) => {
+    const {info} = harness
+    await pairBrowser(page, info, '切换代理')
+    await expect(page.locator('.lobby-page')).toContainText('已配对')
+    await page.route('**/host/summary', route => route.fulfill({status: 403, body: 'proxy denied'}))
+    await page.goto(info.origin + '/#/connect')
+    await expect(page.locator('.diagnosis-title')).toHaveText('网络不可达')
+    await expect(page.locator('.status-chips')).not.toContainText('未配对')
+    await expect(page.locator('.pair-entries')).toHaveCount(0)
+    await page.unroute('**/host/summary')
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await expect(page.locator('.status-chips')).toContainText('授权：已配对')
+    await expect(page.locator('.kick-banner')).toHaveCount(0)
+  })
+
+  test('重新打开配对链接碰到代理登录页时，不重放旧配对码', async ({page}) => {
+    const {info} = harness
+    await pairBrowser(page, info, '代理重连')
+    await expect(page.locator('.lobby-page')).toContainText('已配对')
+    let posts = 0
+    page.on('request', req => { if (req.url().endsWith('/pairing/complete')) posts++ })
+    await page.route('**/host/summary', route => route.fulfill({status: 401, body: 'sign in'}), {times: 1})
+    await page.goto(info.origin + '/#/connect?code=ALREADY-USED')
+    await expect(page.locator('.diagnosis-title')).toHaveText('网络不可达')
+    expect(page.url()).not.toContain('code=')
+    await page.getByRole('button', {name: '重试诊断'}).click()
+    await expect(page).toHaveURL(info.origin + '/#/lobby')
+    await expect(page.locator('.lobby-page')).toContainText('已配对')
+    expect(posts).toBe(0)
+  })
 
   test('首访能读取既有输出，持续接收更新，并通过 Web 输入写入会话', async ({page}) => {
     const { info } = harness

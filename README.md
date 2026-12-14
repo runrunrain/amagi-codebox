@@ -50,6 +50,7 @@
 从 [GitHub Releases](https://github.com/runrunrain/amagi-codebox/releases) 下载对应平台的发行包。
 
 - **Windows**：解压后运行 `amagi-codebox.exe`
+- **Android** 下载同一版本的 `amagi-codebox-v<版本>-android.apk`，在手机上打开安装。详见[配对指南](mobile/README.md)。
 - **macOS**：解压后拖入「应用程序」，首次运行若被 Gatekeeper 拦截，前往「系统设置 > 隐私与安全性」点击「仍要打开」
 
 应用启动后在 `~/.amagi-codebox/` 生成配置目录，单实例保护会阻止重复启动，关闭窗口可驻留系统托盘。
@@ -72,7 +73,9 @@ wails dev     # 开发模式（热重载）
 wails build   # 生产构建，产物在 build/bin/
 ```
 
-一键构建脚本：`./build.sh`（macOS/Linux）、`build.bat`（Windows），会依次构建桌面前端、移动端前端与桌面主二进制，并通过 git tag / `wails.json` 注入版本号。
+`npm run build:release`、`./build.sh` 和 `build.bat` 默认同时构建当前平台的桌面应用与签名 APK。构建 APK 需要 JDK、Android SDK 和原签名文件。只构建桌面端可用 `npm run build:release -- --desktop-only`，其中仍内嵌手机网页。
+
+用 `npm run version:sync -- <版本>` 同步版本号。推送对应的 `v` 标签后，Windows、macOS 和 Android 由同一个 [Release 流程](docs/ops/release.md) 发布。
 
 ---
 
@@ -88,7 +91,7 @@ Amagi CodeBox 基于 **Wails v2**：Go 后端与 Vue 3 + TypeScript 前端编译
 
 **跨平台**：平台差异通过 Go `//go:build` 约束在编译期分流（如 secrets 在 Windows 用 DPAPI、macOS 用 Keychain、Linux 为不支持），启动时由 `platform.CurrentCapabilities()` 一次性解析能力集合，运行期只读。
 
-**移动端**：另有一份独立的 Capacitor 前端（`mobile/`）经 `//go:embed` 嵌入，由远程控制 HTTP 服务器对外提供，用于从手机控制桌面端。
+**移动端**支持安装 [Android 客户端](mobile/README.md)，也可通过浏览器访问桌面端内嵌的移动网页。两者共用 Vue 界面和 v1 设备配对协议。APK 由 `mobile/android/` 单独构建。
 
 > 更深入的架构、调用链与各平台实现差异见 [架构文档](docs/developer/architecture.md) 与 [前后端桥接](docs/developer/frontend-backend.md)。
 
@@ -105,7 +108,7 @@ amagi-codebox/
 ├── internal/                # 后端服务模块（42 个顶层包，见上）
 ├── frontend/                # Vue 3 + TypeScript 前端
 │   └── src/api/             # 包装 Wails 绑定的类型化 API 层
-├── mobile/                  # Capacitor 移动端客户端
+├── mobile/                  # Android 客户端和移动网页
 ├── e2e/                     # Playwright 端到端与性能测试
 ├── docs/                    # 项目文档（按受众分层）
 ├── build.sh / build.bat     # 跨平台一键构建脚本
@@ -152,9 +155,9 @@ Amagi CodeBox 内置一套面向 AI agent 的本机命令行 `codebox-agent`：a
 
 ## 远程控制
 
-启用远程控制后，Amagi CodeBox 在指定端口（默认 8680）启动 HTTP + WebSocket 服务器，供移动端远程控制桌面端。所有请求需在 `Authorization` 头携带 Token（Token 在桌面端生成，无法经远程端点重置）。写操作与敏感读操作额外要求 loopback 对端（`requireLoopbackPeer`，见 `internal/remote/handlers.go`）。
+电脑和手机接入同一可信网络后，在电脑「设置 → 远程控制」开启服务、允许局域网连接并生成配对二维码。在 Android 客户端内扫码，核对电脑地址并确认。默认端口为 8680。默认 HTTP 连接为明文，请勿将端口直接暴露到公网。
 
-核心端点（核实自 `internal/remote/handlers.go`）：
+移动端通过 `/api/remote/v1/pairing/complete` 以一次性配对码换取设备 Cookie，随后通过 `/api/remote/v1` 和 `/ws/v1` 管理与控制会话。下表列出仅限电脑本机的旧版兼容接口。
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
