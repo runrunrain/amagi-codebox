@@ -265,6 +265,11 @@ func (b *preparedEffectBuilder) buildPTYStart(proc *launchplan.ProcessStartSpec)
 		}
 		if len(entries) > 0 {
 			spec.Env.Variables = overrideWebUIEnv(spec.Env.Variables, entries)
+			// Resolve already built WSLENV before these per-session values existed.
+			// Without both keys Pi picks its own port and token inside WSL.
+			if spec.BootstrapMode == platform.BootstrapWSL {
+				spec.Env.Variables = platform.AppendWSLENVForwarding(spec.Env.Variables)
+			}
 		}
 	}
 	// claude Web 平面（claude-webui design §5.4）：数据面 server 在 CodeBox

@@ -15,6 +15,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -292,6 +293,35 @@ func TestExecutorPiWebUIPlaneWSLWindow(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestExecutorPiWebUIPlaneWSLForwarding(t *testing.T) {
+	b := preparedEffectBuilder{deps: launchExecutorDeps{webui: &webuiPlaneSpy{}}}
+	spec := platform.ResolvedLaunchSpec{AppType: "pi", BootstrapMode: platform.BootstrapWSL}
+	spec.Env.Variables = []string{"WSLENV=PI_CODING_AGENT_DIR/p:LANG", "AMAGI_CODEBOX_AI_PROXY=1"}
+	eff, err := b.buildPTYStart(&launchplan.ProcessStartSpec{Mode: launchplan.ModeEmbedded, Resolved: spec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := eff.spec.Env.Variables
+	if !envContainsExact(env, "WSLENV=PI_CODING_AGENT_DIR/p:LANG:AMAGI_WEBUI_PORT:AMAGI_WEBUI_TOKEN") {
+		t.Fatalf("missing Pi web UI forwarding or unexpected forwarded keys: %v", env)
+	}
+	t.Run("UbuntuBoundary", func(t *testing.T) {
+		distro := os.Getenv("AMAGI_CODEBOX_TEST_WSL")
+		if distro == "" {
+			t.Skip("set AMAGI_CODEBOX_TEST_WSL to an installed WSL distro")
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "wsl.exe", "-d", distro, "--exec", "/usr/bin/printenv",
+			"AMAGI_WEBUI_PORT", "AMAGI_WEBUI_TOKEN")
+		cmd.Env = platform.EmbeddedPiLaunchEnv(eff.spec, env)
+		out, err := cmd.Output()
+		if err != nil || strings.TrimSpace(string(out)) != fmt.Sprintf("%d\n%s", eff.webuiPort, eff.webuiToken) {
+			t.Fatalf("WSL did not receive the tracker's port and token: %v", err)
+		}
+	})
 }
 
 func TestExecutorTerminalWebUIPlaneAfterCommit(t *testing.T) {

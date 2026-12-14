@@ -4,6 +4,12 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，版本章节沿用仓库现有 Git 标签。
 
+## [1.3.168] - 2026-12-15
+
+### Fixed
+
+- 修复从手机远程启动或重启 WSL 中的 Pi 会话后，页面一直显示「正在连接会话网页」的问题。Windows 桌面端现在会将会话网页的端口和认证令牌一并传入 WSL。请更新 Windows 桌面端，保存工作后重新启动受影响的会话，无需重新配对手机。
+
 ## [1.3.167] - 2026-12-14
 
 ### Added
