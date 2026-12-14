@@ -1,6 +1,6 @@
 # 版本号管理
 
-面向需要升级 Amagi CodeBox 版本号或排查「为什么关于对话框显示 dev」的开发者与发布者。内容基于 `main.go`、`app.go`（`GetAppInfo`/`resolveAppVersion`/`readWailsProductVersion`，约 4777 行起）、`build.sh`、`build.bat`、`wails.json`、三处 `package.json` 与 `.github/workflows/release.yml` 核实。
+面向需要升级 Amagi CodeBox 版本号或排查「为什么关于对话框显示 dev」的开发者与发布者。内容基于 `main.go`、`app.go`（`GetAppInfo`/`resolveAppVersion`/`readWailsProductVersion`，约 4777 行起）、`build.sh`、`build.bat`、`wails.json`、各处 `package.json` 与 `.github/workflows/release.yml` 核实。
 
 相关文档：
 - 打包与发布流程见 `./release.md`。
@@ -31,20 +31,9 @@ var (
 
 ## 版本来源链（构建期）
 
-本地构建脚本 `build.sh`（Unix）与 `build.bat`（Windows）对 `main.Version` 的解析顺序一致：
+本地构建读取 wails.json 中的 info.productVersion。推送版本标签后，Release 以标签去掉 v 前缀作为版本，在每个 runner 中执行版本同步。构建不修改远端仓库。桌面端和安卓端共用同一产品版本。
 
-1. **`git describe --tags --abbrev=0`**：取最近的 git tag（仅 tag 名，不含后续 commits 数）。例如最近 tag 是 `v1.3.50`，则 `Version` 被注入为 `v1.3.50`（带 `v` 前缀）。
-2. **`wails.json` 的 `info.productVersion`**：上一步为空（仓库无 tag 或 `git` 不可用）时回退。`build.sh` 用 `python3` 解析，`build.bat` 用 `powershell ConvertFrom-Json`。当前值为 `1.3.50`（无 `v` 前缀）。
-3. **字符串 `dev`**：上述两步均失败时的最终回退。
-
-其余三个变量的来源：
-- `GitCommit`：`git rev-parse --short HEAD`，失败回退 `unknown`。
-- `BuildTime`：UTC ISO 时间。`build.sh` 用 `date -u +%Y-%m-%dT%H:%M:%SZ`；`build.bat` 用 `powershell Get-Date -Format yyyy-MM-ddTHH:mm:ssZ`。
-- `GoVersion`：`build.sh` 用 `go version | awk '{print $3}'`（只取 `go1.x.y` 字段——`go version` 完整输出含空格，直接注入 `-X` 会被 linker 拆词导致构建失败）；`build.bat` 用 `go env GOVERSION`。失败均回退 `unknown`。
-
-注入方式：`wails build -ldflags "-X main.Version=... -X main.GitCommit=... -X main.BuildTime=... -X main.GoVersion=..."`。
-
-Release workflow 走同一套注入范围（见下文「Release 构建」）。
+scripts/build-release.mjs 通过 Wails 的 ldflags 写入产品版本、短提交号、UTC 构建时间和 Go 版本。移动网页与 APK 的设置页在 Vite 构建时读取相同的产品版本。Gradle 的 versionName 也从 wails.json 读取。
 
 ## 运行时回退（GetAppInfo）
 
@@ -71,65 +60,21 @@ Release workflow 走同一套注入范围（见下文「Release 构建」）。
 
 `GetAppInfo` 中：若 `GoVersion` 为空或 `unknown`，用 `runtime.Version()`（权威编译器版本）。其余字段（`BuildTime`/`GitCommit`）不做回退，未注入即显示 `unknown`。
 
-## Release 构建的注入
+## 同步版本号
 
-`.github/workflows/release.yml` 的两个 job（`build-windows` / `build-macos-arm64`）在构建前：
+在仓库根目录运行以下命令。把 X.Y.Z 换成新版本。
 
-1. **Get version**：从 `GITHUB_REF` 剥出 tag 名（含 `v` 前缀，如 `v1.3.50`）。
-2. **Sync wails.json version**：python3 内联脚本把 tag 去 `v` 前缀写入 `wails.json` 的 `info.productVersion`——仅 CI 工作副本生效，**不回写仓库**。
-3. **Compute build metadata**：采集 `git rev-parse --short HEAD`、UTC 时间、`go version` 第三字段。
-4. **Build**：`wails build -ldflags "-X main.Version=<v> -X main.GitCommit=<c> -X main.BuildTime=<t> -X main.GoVersion=<g>"`（Windows 额外 `-s`，macOS 额外 `-clean -platform darwin/arm64`）。
+```sh
+npm run version:sync -- X.Y.Z
+npm run version:check
+node --test scripts/version.test.mjs
+```
 
-即 **Release 产物与本地脚本一样注入全部 4 个变量**：从 GitHub Release 下载的二进制，关于对话框会显示完整版本、commit、构建时间与 Go 版本。
+同步脚本修改 wails.json、根目录及 frontend 和 mobile 的 package.json 与 package-lock.json，以及 README 版本徽章。webui-claude 组件仍独立管理自身包版本。若已手动修改 wails.json，运行不带版本参数的同步命令即可。检查命令只读，任何不一致均返回非零状态。
 
-## 同步多处的版本号
+Android 的 versionCode 沿用主版本 × 1000000 + 次版本 × 1000 + 修订版本。次版本和修订版本均为 0 到 999，结果必须在 1 到 2100000000 之间。例如 1.3.165 对应 1003165。预发布后缀和构建元数据会保留在版本名中，不计入升级编号。需要分发更新包时请递增数字版本。
 
-仓库中「硬编码」版本号的位置（核实自当前各文件）：
-
-| 文件 | 字段 | 当前值 | 是否与桌面同步 |
-|------|------|--------|----------------|
-| `wails.json` | `info.productVersion` | `1.3.50` | 是（桌面版本真相源） |
-| `package.json`（根） | `version` | `1.3.50` | 是 |
-| `frontend/package.json` | `version` | `1.3.50` | 是 |
-| `mobile/package.json` | `version` | `1.0.5` | **否**，移动端独立演进 |
-| `README.md` | version 徽章 URL | `1.3.50` | 手工同步，无强制 |
-
-约定：
-- **桌面版本号真相源是 `wails.json` 的 `info.productVersion`**（也是无 git tag 时构建脚本的回退源、`GetAppInfo` 运行时的回退源）。
-- 根 `package.json` 与 `frontend/package.json` 的 `version` 与桌面同步，三处保持一致。
-- `mobile/package.json` 的 `version` 是移动端配套 App 自身的版本号（当前 `1.0.5`），与桌面版本号解耦，按移动端节奏单独演进。
-
-Release workflow 的 python3 脚本只改写 CI 临时工作副本中的 `wails.json`；**根与 `frontend/package.json` 的 `version` 不会被 workflow 自动改写**，需在打 tag 前手工同步。
-
-## 升级版本号操作清单
-
-以从 `1.3.50` 升级到 `1.3.51` 为例：
-
-1. 修改以下文件（桌面三处保持一致）：
-   - `wails.json` → `"productVersion": "1.3.51"`
-   - `package.json`（根） → `"version": "1.3.51"`
-   - `frontend/package.json` → `"version": "1.3.51"`
-2. 若移动端配套也要发版，单独评估 `mobile/package.json` 的 `version`（`1.0.5` → `1.0.6` 或其他），不强制与桌面同步。
-3. 可选：更新 `README.md` 顶部 version 徽章（硬编码，需手工同步；待核实是否改由 workflow 自动更新）。
-4. 归档 [CHANGELOG.md](../../CHANGELOG.md) 的 `[Unreleased]` 段。
-5. 本地预校验：
-   ```bash
-   go vet ./...
-   go test ./... -count=1
-   npm --prefix frontend run build
-   npm --prefix mobile run build && npm --prefix mobile run test
-   ./build.sh   # 或 build.bat
-   ```
-   启动构建产物，确认关于对话框显示 `1.3.51`（而不是 `dev` 或 `1.3.50`）。
-6. 提交、打 tag、推送（详见 `./release.md`「发布步骤建议」）：
-   ```bash
-   git add wails.json package.json frontend/package.json CHANGELOG.md
-   git commit -m "chore: bump version to 1.3.51"
-   git tag v1.3.51
-   git push origin master
-   git push origin v1.3.51
-   ```
-   注意：tag 用 `v` 前缀（`v1.3.51`），`wails.json` 中不带 `v` 前缀（`1.3.51`）。`resolveAppVersion` 与 workflow 的 python3 脚本都会去 `v` 前缀，不会出现双 `v`。
+合并版本变更后推送对应的 vX.Y.Z 标签，详见[发布步骤](release.md)。
 
 ## 排查：为什么显示 dev 或旧版本
 
@@ -139,9 +84,4 @@ Release workflow 的 python3 脚本只改写 CI 临时工作副本中的 `wails.
   - `wails.json` 的 `info.productVersion` 是否非空？
 - **关于对话框显示 `unknown` 的 commit/buildTime**：仅当构建未注入对应变量时发生（`go build` 直出、老版本 Release 构建）。当前 `build.sh`/`build.bat` 与 `release.yml` 均注入全部 4 个变量，正常路径不应出现。
 - **关于对话框显示旧版本号**：`wails.json` 的 `productVersion` 没改、或 git tag 未更新。`resolveAppVersion` 优先用注入值，注入失败时才看 `wails.json`。
-- **Release 资产中版本号与 tag 不一致**：workflow 在构建前会用 python3 改写 `wails.json`，但仅在 CI runner 的临时工作副本中生效，不会回写仓库。本地 `wails.json` 与最近 tag 不一致属于正常现象（本地副本需手工 commit）。
-
-## 待核实项
-
-- README 顶部 version 徽章硬编码（当前 `1.3.50`），发版时需手工同步；是否改由 workflow 在发版时自动更新待确认。
-- `mobile/package.json` `version` 与桌面版本的同步策略目前是「解耦」；若未来期望统一为单版本号，需引入脚本或 workflow 协调，待确认。
+- **Release 版本异常** 请核对目标标签和工作流的 version 步骤输出。重新构建旧标签使用该标签对应的代码。

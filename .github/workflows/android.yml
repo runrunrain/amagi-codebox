@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   android:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         with:
@@ -38,10 +38,11 @@ jobs:
           fi
           npm run version:check
           node --test scripts/version.test.mjs
-      - name: Install Android SDK and dependencies
-        run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
-          npm --prefix mobile ci
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
+      - run: npm --prefix mobile ci
       - name: Test mobile client
         run: npm --prefix mobile test
       - name: Assemble unsigned APK and run lint

@@ -11,8 +11,8 @@
 
 | 依赖 | 版本 | 说明 |
 |------|------|------|
-| Go | CI/release 精确 pin `1.26.0`（`ci.yml`/`release.yml` setup-go） | `go.mod` 声明 `go 1.26.0` 为语言基线；无 `toolchain` 指令、无 `.go-version`，本地装更新版本（如 1.26.x+）按原样使用，不强制降级 |
-| Node.js | CI 精确 pin `20.19.0`（setup-node） | **注意**：仓库根 `.node-version` 当前为 `22.23.2`（fnm/nodenv 消费），与 CI 的 20.19.0 不一致——遇到本地/CI 行为差异时先怀疑这一点（见"待核实项"） |
+| Go | CI/release 精确 pin `1.26.11`（`ci.yml`/`release.yml` setup-go） | `go.mod` 声明 `go 1.26.0` 为语言基线；无 `toolchain` 指令、无 `.go-version`，本地装更新版本（如 1.26.x+）按原样使用，不强制降级 |
+| Node.js | 前端 CI 使用 `20.19.0`，Release 和安卓 CI 使用 Node 22 | **注意**：仓库根 `.node-version` 当前为 `22.23.2`（fnm/nodenv 消费），与 CI 的 20.19.0 不一致——遇到本地/CI 行为差异时先怀疑这一点（见"待核实项"） |
 | Wails CLI | v2 | `go install github.com/wailsapp/wails/v2/cmd/wails@latest` |
 | Git | 任意 | 构建脚本读取 `git describe --tags` 注入版本；缺失时回退 `wails.json` 的 `info.productVersion` |
 
@@ -61,12 +61,7 @@ wails build
 
 ### 一键构建脚本
 
-| 平台 | 脚本 | 行为 |
-|------|------|------|
-| macOS / Linux | `./build.sh` | 三步：`[1/3]` `(cd frontend && npm ci && npm run build)` → `[2/3]` `npm run build:mobile`（根 `package.json` 存在该脚本时）→ `[3/3]` 解析版本号并 `wails build -ldflags "..."` |
-| Windows | `build.bat` | 环境检查（缺 Wails CLI 时尝试自动安装）→ 移动端构建 → Wails 构建 → 复制 exe 到项目根与 `%USERPROFILE%\.amagi-codebox\` |
-
-两脚本对齐：版本号解析顺序一致，都用 `wails build -ldflags` 注入相同变量集。`build.sh` 前置检查 `wails` 与 `go` 命令存在，缺失即报错退出。
+在仓库根目录运行 `npm run build:release`、`./build.sh` 或 `build.bat`。默认生成本机桌面应用和安卓签名 APK，Windows 批处理还会把桌面程序复制到项目根目录与用户目录。缺少原签名文件或只开发桌面端时，请用 `npm run build:release -- --desktop-only`。Android 环境和调试版构建见[移动端指南](../../mobile/README.md)。
 
 ## 分别构建前端与移动端
 
@@ -144,17 +139,7 @@ var (
 )
 ```
 
-构建脚本通过 `-ldflags "-X main.Version=... ..."` 链接期注入。版本号解析顺序（`build.sh`/`build.bat` 一致）：
-
-1. `git describe --tags --abbrev=0`（最近的 tag）。
-2. 为空则回退 `wails.json` 的 `info.productVersion`（python3 / powershell 解析）。
-3. 最终回退字符串 `dev`。
-
-`GitCommit` 来自 `git rev-parse --short HEAD`；`BuildTime` 为 UTC ISO 时间；`GoVersion` 取 `go version` 输出的版本号字段（`go1.x.y`，不含空格——含空格会被 linker 拆词导致构建失败，`build.sh` 用 `awk '{print $3}'` 截取）。
-
-未注入时（`go run` / 无 tag 构建）保持 `dev`，由 `GetAppInfo` 在运行时回退到 `wails.json` 的 `productVersion`。
-
-升级版本号需同步修改：`wails.json` 的 `info.productVersion`、根 `package.json` 的 `version`、`frontend/package.json` 的 `version`（当前三者均为 `1.3.50`）。注意 `mobile/package.json` 版本独立演进（当前 `1.0.5`）。
+统一构建入口读取 wails.json，使用 ldflags 注入产品版本、提交号、UTC 时间和 Go 版本。Release 在构建前同步标签版本。运行 `npm run version:sync -- X.Y.Z` 一次更新各端版本，详见[版本管理](../ops/versioning.md)。
 
 ## 常见问题与排查
 
@@ -166,5 +151,5 @@ var (
 
 ## 待核实项
 
-- **Node 版本漂移**：CI/release pin `20.19.0`，但根 `.node-version` 当前为 `22.23.2`。二者谁是有意目标未在仓库内声明，已向主上报告；对齐前本地大版本差异引起的构建问题优先怀疑此处。
+- 复现构建问题时，请对照所运行工作流中的 Node.js 版本。
 - `build.bat` 末尾把产物复制到 `%USERPROFILE%\.amagi-codebox\`；`build.sh` 无对应步骤。macOS 是否需要类似的用户目录部署待主上确认。
