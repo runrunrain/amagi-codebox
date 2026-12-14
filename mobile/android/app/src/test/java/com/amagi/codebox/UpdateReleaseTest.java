@@ -7,7 +7,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class UpdateReleaseTest {
-    private JSONObject release() {
+    private JSONObject release() throws org.json.JSONException {
         JSONObject apk = new JSONObject().put("name", "amagi-codebox-v1.3.167-android.apk")
             .put("size", 350000).put("state", "uploaded").put("digest", "sha256:" + "a".repeat(64));
         return new JSONObject().put("tag_name", "v1.3.167").put("draft", false).put("prerelease", false)
@@ -30,7 +30,7 @@ public class UpdateReleaseTest {
         }
     }
 
-    @Test public void rejectsIncompleteOrMismatchedAssets() {
+    @Test public void rejectsIncompleteOrMismatchedAssets() throws org.json.JSONException {
         for (String field : new String[]{"name", "state", "size", "digest"}) {
             JSONObject data = release();
             data.getJSONArray("assets").getJSONObject(1).put(field, field.equals("size") ? 0 : "wrong");
