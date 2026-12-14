@@ -796,7 +796,9 @@ func TestConfigMutationCASExisted(t *testing.T) {
 		t.Fatal("config not written")
 	}
 	// Compensate (CAS rollback).
-	effect.compensate(context.Background())
+	if outcome := effect.compensate(context.Background()); outcome.Disposition != launchplan.CompensationConfirmed {
+		t.Fatalf("restore compensation = %#v", outcome)
+	}
 	// Verify restored to original.
 	data, _ = os.ReadFile(configPath)
 	if string(data) != `{"existing":true}` {
@@ -823,7 +825,9 @@ func TestConfigMutationCASNonexistent(t *testing.T) {
 		t.Fatal("config not created")
 	}
 	// Compensate: should exact-delete since original didn't exist.
-	effect.compensate(context.Background())
+	if outcome := effect.compensate(context.Background()); outcome.Disposition != launchplan.CompensationConfirmed {
+		t.Fatalf("delete compensation = %#v", outcome)
+	}
 	if _, err := os.Stat(configPath); !os.IsNotExist(err) {
 		t.Fatal("config should be deleted after CAS rollback of nonexistent original")
 	}
@@ -880,6 +884,11 @@ func TestConfigMutationCASCodexModeRestore(t *testing.T) {
 			if err := os.WriteFile(tc.path, tc.original, tc.mode); err != nil {
 				t.Fatal(err)
 			}
+			// Windows only preserves the writable bit of the requested Unix mode.
+			before, err := os.Stat(tc.path)
+			if err != nil {
+				t.Fatal(err)
+			}
 			effect := &configMutationEffect{target: tc.target, content: tc.content, preimage: sha256.Sum256(tc.original)}
 			if _, err := effect.Apply(context.Background()); err != nil {
 				t.Fatalf("Apply: %v", err)
@@ -896,8 +905,8 @@ func TestConfigMutationCASCodexModeRestore(t *testing.T) {
 			if err != nil {
 				t.Fatalf("stat restored config: %v", err)
 			}
-			if info.Mode().Perm() != tc.mode {
-				t.Fatalf("restored mode = %v, want %v", info.Mode().Perm(), tc.mode)
+			if info.Mode().Perm() != before.Mode().Perm() {
+				t.Fatalf("restored mode = %v, want %v", info.Mode().Perm(), before.Mode().Perm())
 			}
 		})
 	}
@@ -1273,6 +1282,55 @@ func TestBuildPlan_SwitchProviderWithoutPresetClearsOldDefaults(t *testing.T) {
 	defer planX.Secrets.Dispose()
 	if planX.Recipe.ProviderRef != "oaB" || planX.Recipe.PresetRef != "" || planX.Recipe.ModelRef != "" {
 		t.Fatalf("Codex switch leaked old preset/model: %+v", planX.Recipe)
+	}
+}
+
+func TestRemotePiPresetLaunchWritesConfig(t *testing.T) {
+	ctx := context.Background()
+	planner, _, cfg, _ := testPlannerSetup(t, contract.CLITypePi, "glm", "test-key-123456789")
+	if err := cfg.SaveTerminalPreset("openai", "glm/glm-5.4", config.TerminalPreset{
+		Name: "glm-5.4", Provider: "glm", Model: "glm-5.4",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	workdir := filepath.Join(t.TempDir(), "feishu-sync")
+	if err := os.Mkdir(workdir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	plan, failure := planner.BuildPlan(ctx, launchplan.BuildRequest{
+		CLIType: contract.CLITypePi, Origin: launchplan.OriginRemote, Mode: launchplan.ModeEmbedded,
+		Workdir: workdir, StableRefs: &launchplan.StableLaunchRefs{
+			ProviderRef: "glm", PresetRef: "glm/glm-5.4", ShellRef: `C:\Program Files\PowerShell\7\pwsh.exe`,
+		},
+	})
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	defer plan.Secrets.Dispose()
+	pty := &webuiPlanePTY{}
+	prepared, err := newAppLaunchExecutor(launchExecutorDeps{pty: pty}).Prepare(ctx, plan, launchplan.ExecutionBinding{
+		SessionID: "remote-pi-glm", RunEpoch: 1, RunHandle: "run",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prepared.Abort(ctx)
+	// Apply the real config write before the stub PTY, including directory sync.
+	for i := 0; i < prepared.Count(); i++ {
+		effect := prepared.Effect(i)
+		effect.ArmOwnership()
+		evidence, err := effect.Apply(ctx)
+		if err != nil {
+			t.Fatalf("apply %v: %v", effect.Kind(), err)
+		}
+		prepared.RecordApplied(i, evidence)
+	}
+	data, err := os.ReadFile(filepath.Join(defaultPiAgentDir(), "models.json"))
+	if err != nil || !strings.Contains(string(data), "glm-5.4") {
+		t.Fatalf("missing preset model in Pi config, read error: %v", err)
+	}
+	if len(pty.capturedSpecs()) != 1 {
+		t.Fatal("expected one Pi terminal start")
 	}
 }
 

@@ -4,6 +4,12 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，版本章节沿用仓库现有 Git 标签。
 
+## [1.3.167] - 2026-12-14
+
+### Fixed
+
+- 修复 Windows 桌面端写入 Pi 或 Codex 配置后刷新目录时被拒绝访问的问题。此前从手机使用终端预设（如 Pi 的 `glm-5.4`）启动远程会话时，可能出现 `session.launch_failed`。请更新提供远程访问的 Windows 桌面端，无需重新配对。
+
 ## [1.3.166] - 2026-12-14
 
 ### Added

@@ -7,7 +7,8 @@ import "golang.org/x/sys/windows"
 // SyncConfigDirectory fsyncs a directory so a just-renamed/removed file inside
 // it is durable before the caller reports success. It opens the directory via
 // CreateFile with FILE_FLAG_BACKUP_SEMANTICS (directories need that flag) and
-// flushes it with FlushFileBuffers.
+// flushes it with FlushFileBuffers. The flush requires GENERIC_WRITE even
+// when the preceding file replacement already succeeded.
 func SyncConfigDirectory(path string) error {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
@@ -15,7 +16,7 @@ func SyncConfigDirectory(path string) error {
 	}
 	handle, err := windows.CreateFile(
 		name,
-		windows.GENERIC_READ,
+		windows.GENERIC_WRITE,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
 		nil,
 		windows.OPEN_EXISTING,
