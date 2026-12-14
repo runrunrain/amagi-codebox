@@ -39,6 +39,7 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> fileRequest;
     private WebMessagePort port;
     private SharedPreferences prefs;
+    private AppUpdates updates;
     private String pendingCode = "";
     private String deviceName;
     private String label = "";
@@ -52,6 +53,7 @@ public final class MainActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("client", MODE_PRIVATE);
+        updates = new AppUpdates(this, prefs);
         deviceName = prefs.getString("device", Build.MODEL);
         frame = new FrameLayout(this);
         web = new WebView(this);
@@ -170,6 +172,9 @@ public final class MainActivity extends Activity {
     private void receive(JSONObject msg) throws JSONException {
         boolean home = ClientPages.HOME.equals(origin);
         switch (msg.getString("type")) {
+            case "checkUpdate":
+                updates.check(true);
+                break;
             case "ready":
                 ready = true;
                 break;
@@ -362,12 +367,18 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        updates.pause();
         web.onPause();
         CookieManager.getInstance().flush();
         super.onPause();
     }
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override protected void onResume() {
+        super.onResume();
+        web.onResume();
+        updates.resume();
+    }
     @Override protected void onDestroy() {
+        updates.close();
         generation++;
         if (port != null) port.close();
         if (fileRequest != null) fileRequest.onReceiveValue(null);

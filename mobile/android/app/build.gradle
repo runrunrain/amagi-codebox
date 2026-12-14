@@ -1,5 +1,10 @@
 apply plugin: 'com.android.application'
 
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}
+
 def mobileDir = rootDir.parentFile
 def versionFile = new File(mobileDir.parentFile, 'wails.json')
 def productVersion = new groovy.json.JsonSlurper().parse(versionFile).info.productVersion

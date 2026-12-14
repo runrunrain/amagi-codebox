@@ -98,6 +98,7 @@ onBeforeUnmount(() => {
         <div><dt>电脑端版本</dt><dd>{{ host?.serverVersion || '未知' }} · API {{ host?.apiVersion || 'v1' }}</dd></div>
         <div><dt>客户端版本</dt><dd>v{{ version }}</dd></div>
       </dl>
+      <button v-if="isAndroid" class="test" @click="native('checkUpdate')">检查客户端更新</button>
       <button class="test" :disabled="checking" @click="checkConnection">
         {{ checking ? '正在检查…' : '测试连接' }}
       </button>

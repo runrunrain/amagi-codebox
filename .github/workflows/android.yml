@@ -47,7 +47,7 @@ jobs:
         run: npm --prefix mobile test
       - name: Assemble unsigned APK and run lint
         working-directory: mobile/android
-        run: sh gradlew --no-daemon -Punsigned :app:assembleRelease :app:lintRelease
+        run: sh gradlew --no-daemon -Punsigned :app:testReleaseUnitTest :app:assembleRelease :app:lintRelease
       - name: Verify version and application ID
         run: |
           name=$(node scripts/version.mjs)

@@ -216,6 +216,7 @@ onUnmounted(() => {
     <header>
       <template v-if="isHome">
         <BrandMark/><strong>Amagi CodeBox</strong>
+        <button class="text" type="button" @click="native('checkUpdate')">检查更新</button>
         <button class="icon" type="button" aria-label="连接帮助" @click="navigate('help')">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 2.8c-1 .4-1 1-1 1.7M12 17v.1"/></svg>
         </button>
