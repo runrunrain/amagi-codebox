@@ -566,6 +566,7 @@ func NewApp(mobileAssets embed.FS) *App {
 	// P2-C 安装/升级双侧联动：Windows 侧 install/update 成功后，同一操作内
 	// 同步 WSL 侧 CLI（门控/分派见 app_wsl_cli_sync.go）。
 	envCheckSvc.SetWSLCLISync(app.syncCLIToWSL)
+	envCheckSvc.OnOperationFinished = app.logToolOperation
 
 	// M3-A2: control runtime + shared-service coordinator. The PTY raw port and
 	// Wails context are injected at Startup (they require the Wails ctx). The

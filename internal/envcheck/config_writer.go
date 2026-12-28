@@ -30,8 +30,17 @@ func isConfigPathAllowed(targetPath string) bool {
 	}
 	realPath, err := filepath.EvalSymlinks(absPath)
 	if err != nil {
-		// File may not exist yet; use the absolute path as-is.
-		realPath = filepath.Clean(absPath)
+		if !os.IsNotExist(err) {
+			return false
+		}
+		// Resolve the existing ancestor even when creating a new config.
+		parent := filepath.Dir(absPath)
+		if _, err := os.Lstat(parent); os.IsNotExist(err) {
+			parent = filepath.Join(canonicalDirPath(filepath.Dir(parent)), filepath.Base(parent))
+		} else {
+			parent = canonicalDirPath(parent)
+		}
+		realPath = filepath.Join(parent, filepath.Base(absPath))
 	} else {
 		realPath = filepath.Clean(realPath)
 	}
@@ -45,7 +54,10 @@ func isConfigPathAllowed(targetPath string) bool {
 	//   <trusted-project-root>/.claude/settings.json        (project)
 	//   <trusted-project-root>/.claude/settings.local.json  (project local)
 	homeDir, _ := os.UserHomeDir()
-	projectRoot := trustedClaudeProjectConfigRoot()
+	// Normalize Windows short names on trusted roots only. Resolving
+	// .claude itself here would also allow links outside the trusted root.
+	homeDir = canonicalDirPath(homeDir)
+	projectRoot := canonicalDirPath(trustedClaudeProjectConfigRoot())
 
 	allowedPatterns := []string{}
 	if homeDir != "" {

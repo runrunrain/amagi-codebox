@@ -31,6 +31,29 @@ describe('useDashboardState', () => {
     reset()
   })
 
+  it('keeps the configured startup engine and independent presets across launches', async () => {
+    const saved = {
+      engine: 'pi', provider: 'a', preset: 'a/one', openCodePresetKey: 'managed',
+      codexProvider: 'b', codexModel: 'b/two', piProvider: 'c', piModel: 'c/three',
+      agyProvider: 'd', agyModel: 'd/four',
+    }
+    mockGetDashboardDefaults.mockResolvedValue(saved)
+    const { state, initDefaults, persistDefaults } = useDashboardState()
+    await initDefaults()
+    expect(state).toMatchObject(saved)
+    state.engine = 'codex'
+    state.codexModel = 'b/new'
+    await persistDefaults()
+    expect(mockSetDashboardDefaults.mock.calls[0][0]).toMatchObject({ ...saved, codexModel: 'b/new' })
+  })
+
+  it('falls back to Claude Code for unknown startup engines', async () => {
+    mockGetDashboardDefaults.mockResolvedValue({ engine: 'unknown' })
+    const { state, initDefaults } = useDashboardState()
+    await initDefaults()
+    expect(state.engine).toBe('claudecode')
+  })
+
   it('persists actual custom shell path instead of __custom__ sentinel', async () => {
     mockSetDashboardDefaults.mockResolvedValue(undefined)
     const { state, persistDefaults } = useDashboardState()

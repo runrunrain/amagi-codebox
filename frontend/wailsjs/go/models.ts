@@ -5206,6 +5206,13 @@ export namespace settings {
 	    }
 	}
 	export class DashboardDefaults {
+	    engine: string;
+	    codexProvider: string;
+	    codexModel: string;
+	    piProvider: string;
+	    piModel: string;
+	    agyProvider: string;
+	    agyModel: string;
 	    provider: string;
 	    preset: string;
 	    openCodeProvider: string;
@@ -5230,6 +5237,13 @@ export namespace settings {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.engine = source["engine"];
+	        this.codexProvider = source["codexProvider"];
+	        this.codexModel = source["codexModel"];
+	        this.piProvider = source["piProvider"];
+	        this.piModel = source["piModel"];
+	        this.agyProvider = source["agyProvider"];
+	        this.agyModel = source["agyModel"];
 	        this.provider = source["provider"];
 	        this.preset = source["preset"];
 	        this.openCodeProvider = source["openCodeProvider"];

@@ -73,6 +73,17 @@ func (s *Service) checkClaudeCode() (*CheckStatus, error) {
 		status.InstallMethod = InstallMethodNPM
 	}
 
+	if info, err := os.Stat(invocationPath); err == nil {
+		if target := claudeNPMShimTarget(invocationPath, info); target != "" {
+			if _, err := os.Stat(target); os.IsNotExist(err) {
+				status.Installed = false
+				status.Error = "Claude Code 的 npm 启动脚本指向不存在的文件，请重新安装：" + target
+				addMissingToolIssue(status, ToolClaudeCode)
+				return status, nil
+			}
+		}
+	}
+
 	version, err := s.claudeVersion(invocationPath)
 	if err != nil {
 		// M-1 detect-path self-heal: if the failure is corruption (truncated

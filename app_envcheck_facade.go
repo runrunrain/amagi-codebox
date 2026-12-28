@@ -19,12 +19,16 @@ func (a *App) getEnvCheckStatus() *envcheck.OverallStatus {
 }
 
 // RunEnvCheck 手动触发环境检测。
-func (a *App) RunEnvCheck() (*envcheck.OverallStatus, error) {
+func (a *App) RunEnvCheck() (opResult *envcheck.OverallStatus, opErr error) {
+	defer a.traceOperation("envcheck", "检测环境")(&opErr, &opResult)
+
 	return a.EnvCheck.CheckAll()
 }
 
 // CheckTool 手动触发单个 CLI 工具检测。
-func (a *App) CheckTool(tool string) (*envcheck.CheckStatus, error) {
+func (a *App) CheckTool(tool string) (opResult *envcheck.CheckStatus, opErr error) {
+	defer a.traceOperation("envcheck", "复测工具")(&opErr, &opResult)
+
 	t, err := parseCLITool(tool)
 	if err != nil {
 		return nil, fmt.Errorf("check tool: %w", err)
@@ -81,7 +85,9 @@ func (a *App) UpdateTool(tool string) (*envcheck.InstallResult, error) {
 
 // StartInstallToolAsync 异步安装指定 CLI 工具，立即返回操作状态。
 // 安装在后台 goroutine 中执行，不受前端页面切换影响。
-func (a *App) StartInstallToolAsync(tool string) (*envcheck.OperationState, error) {
+func (a *App) StartInstallToolAsync(tool string) (opResult *envcheck.OperationState, opErr error) {
+	defer a.traceOperation("envcheck", "提交安装任务")(&opErr, &opResult)
+
 	t, err := parseCLITool(tool)
 	if err != nil {
 		return nil, fmt.Errorf("start install tool: %w", err)
@@ -91,7 +97,9 @@ func (a *App) StartInstallToolAsync(tool string) (*envcheck.OperationState, erro
 
 // StartUpdateToolAsync 异步更新指定 CLI 工具，立即返回操作状态。
 // 更新在后台 goroutine 中执行，不受前端页面切换影响。
-func (a *App) StartUpdateToolAsync(tool string) (*envcheck.OperationState, error) {
+func (a *App) StartUpdateToolAsync(tool string) (opResult *envcheck.OperationState, opErr error) {
+	defer a.traceOperation("envcheck", "提交更新任务")(&opErr, &opResult)
+
 	t, err := parseCLITool(tool)
 	if err != nil {
 		return nil, fmt.Errorf("start update tool: %w", err)
@@ -107,7 +115,9 @@ func (a *App) GetEnvCheckSnapshot() *envcheck.EnvCheckSnapshot {
 
 // RunEnvFixAction 执行白名单化的环境修复动作。
 // 前端传入 FixActionRequest，后端验证 action 类型后执行对应修复。
-func (a *App) RunEnvFixAction(action string, tool string, extraPath string) (*envcheck.FixActionResult, error) {
+func (a *App) RunEnvFixAction(action string, tool string, extraPath string) (opResult *envcheck.FixActionResult, opErr error) {
+	defer a.traceOperation("envcheck", "修复环境")(&opErr, &opResult)
+
 	if action == string(envcheck.SolutionFixClaudeConfig) {
 		a.sharedMcpWrites.Lock()
 		defer a.sharedMcpWrites.Unlock()
@@ -149,7 +159,9 @@ func (a *App) InstallClaudeWithMethod(method string) (*envcheck.InstallResult, e
 
 // StartInstallClaudeWithMethodAsync asynchronously installs Claude Code using
 // the specified method and exposes progress through GetEnvCheckSnapshot.
-func (a *App) StartInstallClaudeWithMethodAsync(method string) (*envcheck.OperationState, error) {
+func (a *App) StartInstallClaudeWithMethodAsync(method string) (opResult *envcheck.OperationState, opErr error) {
+	defer a.traceOperation("envcheck", "提交 Claude 安装任务")(&opErr, &opResult)
+
 	var m envcheck.ClaudeInstallMethod
 	switch method {
 	case "npm":

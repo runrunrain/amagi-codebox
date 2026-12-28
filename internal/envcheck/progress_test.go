@@ -1225,9 +1225,9 @@ func TestUpdate_ClaudeNPMCandidateNewButDefaultStillOld_Fails(t *testing.T) {
 	}
 	for _, want := range []string{
 		"default/effective Claude Code entry",
-		filepath.Clean(oldClaudePath),
+		resolveRealExecutablePath(oldClaudePath),
 		"version 1.0.0",
-		filepath.Clean(newClaudePath),
+		resolveRealExecutablePath(newClaudePath),
 		"version 2.0.0",
 	} {
 		if !strings.Contains(result.Error, want) {
@@ -1313,58 +1313,29 @@ func TestUpdate_MultiCommandFallback_AllFail(t *testing.T) {
 	}
 }
 
-// TestUpdate_ClaudeVerifyFail_ContinuesToFallback uses the indexedRunner to
-// simulate Claude Code update where npm succeeds but verify shows the version
-// unchanged.
-//
-// Claude Code now only uses npm/native flows. The generic update path is npm
-// only, so verify-fail means failure on all platforms.
+// Claude has no winget fallback. A successful npm command must still
+// fail verification when the effective executable stays at the old version.
 func TestUpdate_ClaudeVerifyFail_ContinuesToFallback(t *testing.T) {
-	tmpDir := t.TempDir()
-	_ = writeTestExecutable(t, tmpDir, "claude")
-	t.Setenv("PATH", tmpDir)
-	t.Setenv("APPDATA", filepath.Join(tmpDir, "AppData", "Roaming"))
-	t.Setenv("LOCALAPPDATA", filepath.Join(tmpDir, "AppData", "Local"))
-	t.Setenv("NPM_CONFIG_PREFIX", filepath.Join(tmpDir, "npm-prefix"))
+	root := t.TempDir()
+	bin := filepath.Join(root, "node_modules", "@anthropic-ai", "claude-code", "bin")
+	if err := os.MkdirAll(bin, 0755); err != nil {
+		t.Fatal(err)
+	}
+	claude := writeTestExecutable(t, bin, "claude")
+	writeTestExecutable(t, bin, "npm")
+	t.Setenv("PATH", bin)
+	t.Setenv("HOME", root)
+	t.Setenv("USERPROFILE", root)
+	t.Setenv("APPDATA", filepath.Join(root, "AppData", "Roaming"))
+	t.Setenv("LOCALAPPDATA", filepath.Join(root, "AppData", "Local"))
+	prefix := filepath.Join(root, "missing-npm-prefix")
+	t.Setenv("NPM_CONFIG_PREFIX", prefix)
 
-	if runtime.GOOS == "windows" {
-		// Windows: npm succeeds but verify unchanged. No winget fallback.
-		// Claude only has npm command now, so verify-fail means failure.
-		runner := &indexedRunner{responses: map[int]indexedResponse{
-			0: {stdout: "Claude Code v1.0.0"},                        // pre-check
-			1: {stdout: "@anthropic-ai/claude-code@1.0.0"},           // pre-check npm confirmation
-			2: {stdout: "10.0.0"},                                    // npm probe
-			3: {stdout: "2.0.0"},                                     // enrichment: HasUpdate=true
-			4: {stdout: "installed"},                                 // npm install @latest succeeds
-			5: {stdout: "Claude Code v1.0.0"},                        // verify: UNCHANGED!
-			6: {stdout: "@anthropic-ai/claude-code@1.0.0"},           // verify npm confirmation
-			7: {stdout: filepath.Join(tmpDir, "missing-npm-prefix")}, // npm prefix -g: no fallback candidate
-		}}
-		svc := NewServiceWithRunner(runner)
-
-		result, err := svc.installOrUpdateWithProgress(ToolClaudeCode, installOperationUpdate, nil, ClaudeInstallAuto)
-
-		// Only npm command; verify unchanged = failure
-		if err == nil && (result != nil && result.Success) {
-			t.Fatalf("expected failure (npm verify unchanged, no winget fallback), got: err=%v result=%+v", err, result)
-		}
-	} else {
-		// Non-Windows: only npm. npm succeeds but verify unchanged = failure.
-		runner := &indexedRunner{responses: map[int]indexedResponse{
-			0: {stdout: "Claude Code v1.0.0"},
-			1: {stdout: "10.0.0"},
-			2: {stdout: "2.0.0"}, // enrichment: HasUpdate=true
-			3: {stdout: "installed"},
-			4: {stdout: "Claude Code v1.0.0"}, // version unchanged
-			5: {stdout: "1.0.0"},
-		}}
-		svc := NewServiceWithRunner(runner)
-
-		result, err := svc.installOrUpdateWithProgress(ToolClaudeCode, installOperationUpdate, nil, ClaudeInstallAuto)
-
-		if err != nil && (result == nil || !strings.Contains(result.Error, "version unchanged")) {
-			t.Errorf("unexpected update error, got result=%+v err=%v", result, err)
-		}
+	runner := &npmPrefixUpdateRunner{tool: ToolClaudeCode, oldToolPath: claude, npmPrefix: prefix}
+	svc := NewServiceWithRunner(runner)
+	result, err := svc.installOrUpdateWithProgress(ToolClaudeCode, installOperationUpdate, nil, ClaudeInstallAuto)
+	if err == nil || result == nil || result.Success || !strings.Contains(result.Error, "version unchanged") {
+		t.Fatalf("expected unchanged version failure, got result=%+v err=%v", result, err)
 	}
 }
 

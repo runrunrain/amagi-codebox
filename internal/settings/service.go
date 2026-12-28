@@ -27,6 +27,13 @@ type WorkDirEntry struct {
 
 // DashboardDefaults 仪表盘默认值
 type DashboardDefaults struct {
+	Engine            string `json:"engine"`
+	CodexProvider     string `json:"codexProvider"`
+	CodexModel        string `json:"codexModel"`
+	PiProvider        string `json:"piProvider"`
+	PiModel           string `json:"piModel"`
+	AgyProvider       string `json:"agyProvider"`
+	AgyModel          string `json:"agyModel"`
 	Provider          string `json:"provider"`
 	Preset            string `json:"preset"`
 	OpenCodeProvider  string `json:"openCodeProvider"`

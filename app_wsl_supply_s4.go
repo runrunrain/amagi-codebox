@@ -420,7 +420,9 @@ func (a *App) PreviewWSLCliConfigSupply(cliName string) []WSLConfigUnitPreview {
 
 // ImportWSLCliConfigKeys 执行「导入所选」：设置键级选择集 → 授予 per-target
 // 同意 → 立即运行安全更新（CAS/冻结保护全程生效）。
-func (a *App) ImportWSLCliConfigKeys(cliName, unit string, keys []string) []WSLConfigUnitOutcome {
+func (a *App) ImportWSLCliConfigKeys(cliName, unit string, keys []string) (opResult []WSLConfigUnitOutcome) {
+	defer a.traceOperation("wslsupply", "导入配置键", logEngineField(cliName))(nil, &opResult)
+
 	out := []WSLConfigUnitOutcome{}
 	cli, err := wslCliFromName(cliName)
 	if err != nil {
@@ -460,7 +462,9 @@ func (a *App) ImportWSLCliConfigKeys(cliName, unit string, keys []string) []WSLC
 
 // ApplyWSLCliConfigSupply 执行「应用安全更新」：按当前选择集运行（冻结/未
 // 托管/转换受阻条目天然保持现状）。
-func (a *App) ApplyWSLCliConfigSupply(cliName string) []WSLConfigUnitOutcome {
+func (a *App) ApplyWSLCliConfigSupply(cliName string) (opResult []WSLConfigUnitOutcome) {
+	defer a.traceOperation("wslsupply", "应用配置", logEngineField(cliName))(nil, &opResult)
+
 	out := []WSLConfigUnitOutcome{}
 	cli, err := wslCliFromName(cliName)
 	if err != nil {
@@ -506,7 +510,9 @@ func isCliConfigUnit(cli wslsupply.CLI, unit wslsupply.UnitID) bool {
 }
 
 // KeepWSLCliConfigUnitLocal 执行键级单元的「保留本地（停跟随）」。
-func (a *App) KeepWSLCliConfigUnitLocal(cliName, unit string) error {
+func (a *App) KeepWSLCliConfigUnitLocal(cliName, unit string) (opErr error) {
+	defer a.traceOperation("wslsupply", "保留本地配置", logEngineField(cliName))(&opErr, nil)
+
 	cli, err := wslCliFromName(cliName)
 	if err != nil {
 		return err
@@ -530,7 +536,9 @@ func (a *App) KeepWSLCliConfigUnitLocal(cliName, unit string) error {
 }
 
 // TakeOverWSLCliConfigUnit 执行键级单元的「确认接管（预览后）」。
-func (a *App) TakeOverWSLCliConfigUnit(cliName, unit, expectedTargetHash string) error {
+func (a *App) TakeOverWSLCliConfigUnit(cliName, unit, expectedTargetHash string) (opErr error) {
+	defer a.traceOperation("wslsupply", "接管配置", logEngineField(cliName))(&opErr, nil)
+
 	cli, err := wslCliFromName(cliName)
 	if err != nil {
 		return err
@@ -654,7 +662,9 @@ func parseCliResourceRel(unit wslsupply.UnitID) (string, bool) {
 
 // ApplyWSLCliResourcesSupply 执行资源「预览勾选后导入」：登记 per-target 同意
 // 后一次 RunUnits 供给。
-func (a *App) ApplyWSLCliResourcesSupply(cliName string, rels []string) []WSLConfigUnitOutcome {
+func (a *App) ApplyWSLCliResourcesSupply(cliName string, rels []string) (opResult []WSLConfigUnitOutcome) {
+	defer a.traceOperation("wslsupply", "同步资源", logEngineField(cliName))(nil, &opResult)
+
 	out := []WSLConfigUnitOutcome{}
 	cli, err := wslCliFromName(cliName)
 	if err != nil {

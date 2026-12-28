@@ -2,6 +2,7 @@ package wslsetup
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -81,7 +82,7 @@ func (s *Service) GetStatus() Status {
 	// Native node version (empty when only the Windows passthrough exists).
 	if p := nativeCommandPath(r, distro, "node"); isNativePath(p) {
 		if out, err := r.execUser(distro, "", "node -v", 0); err == nil {
-			st.NodeVersion = firstNonEmptyLine(out)
+			st.NodeVersion = probeVersion(out)
 		}
 	}
 
@@ -91,8 +92,8 @@ func (s *Service) GetStatus() Status {
 		if p := nativeCommandPath(r, distro, key); isNativePath(p) {
 			ts.Installed = true
 			ts.ExecutablePath = p
-			if out, err := r.execUser(distro, "", key+" --version 2>/dev/null | head -1", 0); err == nil {
-				ts.Version = firstNonEmptyLine(out)
+			if out, err := r.execUser(distro, "", key+" --version 2>/dev/null", 0); err == nil {
+				ts.Version = probeVersion(out)
 			}
 		}
 		st.Tools = append(st.Tools, ts)
@@ -110,13 +111,18 @@ func nativeCommandPath(r *wslRunner, distro, cmd string) string {
 	if err != nil {
 		return ""
 	}
-	return firstNonEmptyLine(out)
+	for _, line := range strings.Split(out, "\n") {
+		if p := strings.TrimSpace(strings.Trim(line, "\x00")); strings.HasPrefix(p, "/") && !strings.ContainsAny(p, "\x00\r") {
+			return p
+		}
+	}
+	return ""
 }
 
 // isNativePath reports whether p is a real Linux path (present and not a /mnt
 // Windows passthrough).
 func isNativePath(p string) bool {
-	return p != "" && !strings.HasPrefix(p, "/mnt/")
+	return strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "/mnt/")
 }
 
 // nodeMajorFloor / nodeMinorFloor are the minimum native Node version WSL CLI
@@ -137,7 +143,7 @@ func (s *Service) ensureNode(r *wslRunner, distro string) (installed bool, log s
 	// Already have a recent enough native node?
 	if isNativePath(nativeCommandPath(r, distro, "node")) {
 		if out, e := r.execUser(distro, "", "node -v", 0); e == nil {
-			ver := strings.TrimSpace(firstNonEmptyLine(out))
+			ver := probeVersion(out)
 			if nodeVersionAtLeast(ver, nodeMajorFloor, nodeMinorFloor) {
 				return false, "native node already present: " + ver, nil
 			}
@@ -265,11 +271,11 @@ func (s *Service) installOrUpdate(tool string, mode opMode) (*InstallResult, err
 		if !isNativePath(nativeCommandPath(r, distro, key)) {
 			return ""
 		}
-		out, e := r.execUser(distro, "", key+" --version 2>/dev/null | head -1", 0)
+		out, e := r.execUser(distro, "", key+" --version 2>/dev/null", 0)
 		if e != nil {
 			return ""
 		}
-		return firstNonEmptyLine(out)
+		return probeVersion(out)
 	}
 
 	// Install mode short-circuits on a present native install; update mode
@@ -505,10 +511,14 @@ func (s *Service) logInfo(scope, msg, detail string) {
 	}
 }
 
-func firstNonEmptyLine(s string) string {
-	for _, l := range strings.Split(s, "\n") {
-		t := strings.TrimSpace(strings.Trim(l, "\r\x00"))
-		if t != "" {
+// Accept plain versions and CLI banners such as "codex-cli 0.99.0" and
+// "2.1.0 (Claude Code)". Ignore login-shell chatter and mixed-encoding lines.
+var versionNumber = regexp.MustCompile(`(^|\s)v?[0-9]+\.[0-9]+(\.[0-9]+)?([+~-][0-9A-Za-z.+~-]+)?(\s|$)`)
+
+func probeVersion(out string) string {
+	for _, line := range strings.Split(out, "\n") {
+		t := strings.TrimSpace(strings.TrimLeft(line, "\x00"))
+		if len(t) <= 160 && !strings.ContainsAny(t, "\x00\r\x1b") && !strings.HasPrefix(strings.ToLower(t), "wsl:") && versionNumber.MatchString(t) {
 			return t
 		}
 	}

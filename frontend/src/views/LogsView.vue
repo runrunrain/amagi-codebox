@@ -12,7 +12,7 @@
 
     <!-- Main content -->
     <template v-else>
-    <PageHead title="系统日志" description="查看应用运行日志与调试信息" />
+    <PageHead title="系统日志" description="查看本次运行的操作与异常，点击详情展开完整内容" />
 
     <!-- RC1-6：远程模式提示条（系统日志为本机功能） -->
     <RemoteScopeBanner subject="系统日志" />
@@ -24,6 +24,7 @@
           <label>级别</label>
           <select v-model="filterLevel" class="filter-select">
             <option value="">全部</option>
+            <option value="issues">警告和错误</option>
             <option value="ERROR">ERROR</option>
             <option value="WARN">WARN</option>
             <option value="INFO">INFO</option>
@@ -34,15 +35,14 @@
           <label>来源</label>
           <select v-model="filterSource" class="filter-select">
             <option value="">全部</option>
-            <option v-for="s in sources" :key="s" :value="s">{{ s }}</option>
+            <option v-for="s in sources" :key="s" :value="s">{{ sourceLabels[s] || s }}</option>
           </select>
         </div>
         <div class="filter-group flex-1">
           <label>搜索</label>
           <TextInput
             v-model="filterKeyword"
-            placeholder="输入关键词..."
-            @update:model-value="debouncedRefresh"
+            placeholder="来源、会话 ID、消息或详情"
           />
         </div>
         <div class="filter-group">
@@ -63,6 +63,14 @@
           </label>
         </div>
       </div>
+      <div class="log-tools">
+        <label class="checkbox-label">
+          <input type="checkbox" v-model="hideRoutine" />
+          隐藏正常同步与额度探测（{{ routineCount }}）
+        </label>
+        <AppButton variant="ghost" size="small" @click="resetFilters">重置筛选</AppButton>
+        <AppButton variant="ghost" size="small" @click="handleRetry">刷新</AppButton>
+      </div>
     </ConfigCard>
 
     <!-- Logs Table -->
@@ -73,8 +81,9 @@
           <span v-if="atBackendCap" class="log-cap-hint" title="后端内存日志上限 2000 条，更早日志请查看下方日志文件">
             已达内存上限 2000 条
           </span>
-          <span class="log-count">{{ entries.length }} 条</span>
-          <AppButton variant="ghost" size="small" @click="handleExport">导出</AppButton>
+          <span class="log-count">显示 {{ entries.length }} / 匹配 {{ matches.length }} 条</span>
+          <AppButton variant="ghost" size="small" @click="handleExport(false)" :disabled="!matches.length">导出匹配</AppButton>
+          <AppButton variant="ghost" size="small" @click="handleExport(true)">导出全部</AppButton>
           <AppButton variant="danger" size="small" @click="handleClear">清除</AppButton>
         </div>
       </div>
@@ -100,16 +109,21 @@
               :key="item.key"
               :class="['log-row', 'row-' + item.entry.level.toLowerCase()]"
             >
-              <td class="col-time mono">{{ formatTime(item.entry.time) }}</td>
+              <td class="col-time mono" :title="item.entry.time">{{ formatTime(item.entry.time) }}</td>
               <td class="col-level">
                 <span :class="['level-badge', 'badge-' + item.entry.level.toLowerCase()]">
                   {{ item.entry.level }}
                 </span>
               </td>
-              <td class="col-source mono">{{ item.entry.source }}</td>
+              <td class="col-source" :title="item.entry.source">{{ sourceLabels[item.entry.source] || item.entry.source }}</td>
               <td class="col-message">{{ item.entry.message }}</td>
-              <td class="col-detail mono" :title="item.entry.detail">
-                {{ item.entry.detail || '-' }}
+              <td class="col-detail mono">
+                <details v-if="item.entry.detail">
+                  <summary>{{ item.entry.detail }}</summary>
+                  <div class="detail-body">{{ item.entry.time }} · {{ item.entry.source }}
+{{ item.entry.detail }}</div>
+                </details>
+                <span v-else>—</span>
               </td>
             </tr>
           </tbody>
@@ -173,7 +187,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch, computed } from 'vue'
+import { shallowRef, ref, onMounted, onUnmounted, watch, computed } from 'vue'
 import PageHead from '../components/ui/PageHead.vue'
 import RemoteScopeBanner from '../components/remote/RemoteScopeBanner.vue'
 import ConfigCard from '../components/ui/ConfigCard.vue'
@@ -186,23 +200,20 @@ import ConfirmDialog from '../components/ui/ConfirmDialog.vue'
 import { useToast } from '../composables/useToast'
 import {
   GetLogs,
-  GetLogSources,
   GetLogFiles,
   GetLogFileContent,
   ClearLogs,
   ExportLogs,
 } from '../../wailsjs/go/main/App'
 
-interface LogEntry {
-  time: string
-  level: string
-  source: string
-  message: string
-  detail?: string
-}
+import { filterLogs, isRoutineLog, sourceLabels, type LogEntry } from '../utils/logFilters'
 
-const entries = ref<LogEntry[]>([])
-const sources = ref<string[]>([])
+const snapshot = shallowRef<LogEntry[]>([])
+const sources = computed(() => [...new Set(snapshot.value.map(e => e.source))].sort())
+const hideRoutine = ref(true)
+const routineCount = computed(() => snapshot.value.filter(isRoutineLog).length)
+const matches = computed(() => filterLogs(snapshot.value, filterLevel.value, filterSource.value, filterKeyword.value, hideRoutine.value))
+const entries = computed(() => filterLimit.value ? matches.value.slice(0, filterLimit.value) : matches.value)
 const logFiles = ref<string[]>([])
 const fileContent = ref('')
 const selectedFile = ref('')
@@ -219,15 +230,14 @@ const autoRefresh = ref(true)
 
 const { showSuccess, showError } = useToast()
 
-let refreshTimer: number | null = null
-let debounceTimer: number | null = null
+let requestId = 0
 
 // Retry function for ErrorState
 const handleRetry = async () => {
   loading.value = true
   error.value = ''
   try {
-    await Promise.all([refreshLogs(), refreshSources(), refreshFiles()])
+    await Promise.all([refreshLogs(), refreshFiles()])
   } catch (err) {
     error.value = String(err)
   } finally {
@@ -236,24 +246,20 @@ const handleRetry = async () => {
 }
 
 const refreshLogs = async () => {
+  const id = ++requestId
   try {
-    entries.value = await GetLogs(
-      filterLevel.value,
-      filterSource.value,
-      filterKeyword.value,
-      filterLimit.value
-    )
+    // 内存最多 2000 条。先筛选再截取，避免后台同步挤掉较早的错误。
+    const rows = await GetLogs('', '', '', 0)
+    if (id === requestId) snapshot.value = rows || []
   } catch (err) {
-    error.value = String(err)
+    if (id === requestId) error.value = String(err)
   }
 }
 
-const refreshSources = async () => {
-  try {
-    sources.value = await GetLogSources()
-  } catch (err) {
-    error.value = String(err)
-  }
+function resetFilters() {
+  filterLevel.value = filterSource.value = filterKeyword.value = ''
+  hideRoutine.value = true
+  filterLimit.value = 100
 }
 
 const refreshFiles = async () => {
@@ -264,18 +270,13 @@ const refreshFiles = async () => {
   }
 }
 
-const debouncedRefresh = () => {
-  if (debounceTimer) clearTimeout(debounceTimer)
-  debounceTimer = window.setTimeout(refreshLogs, 300)
-}
-
 // 稳定合成 key：time+level+source+message 为主体；同批内完全相同的重复条目
 // 追加确定性出现序号，避免 key 冲突。相比位置下标，条目内容不变时 key 不变，
 // 2s 自动刷新替换数组时未变化的行可复用 DOM。
 const keyedEntries = computed(() => {
   const seen = new Map<string, number>()
   return entries.value.map((entry) => {
-    const base = `${entry.time}|${entry.level}|${entry.source}|${entry.message}`
+    const base = `${entry.time}|${entry.level}|${entry.source}|${entry.message}|${entry.detail || ''}`
     const n = (seen.get(base) ?? 0) + 1
     seen.set(base, n)
     return { entry, key: n > 1 ? `${base}#${n}` : base }
@@ -286,13 +287,15 @@ const keyedEntries = computed(() => {
 // 达到上限时给出提示，引导到日志文件查看更早记录；表格保留原生滚动，不做虚拟化。
 const BACKEND_LOG_CAP = 2000
 const atBackendCap = computed(
-  () => filterLimit.value === 0 && entries.value.length >= BACKEND_LOG_CAP
+  () => snapshot.value.length >= BACKEND_LOG_CAP
 )
 
 const loadFileContent = async (filename: string) => {
   try {
     selectedFile.value = filename
-    fileContent.value = await GetLogFileContent(filename)
+    fileContent.value = ''
+    const content = await GetLogFileContent(filename)
+    if (selectedFile.value === filename) fileContent.value = content
   } catch (err) {
     showError('加载文件失败: ' + err)
   }
@@ -320,9 +323,9 @@ const confirmClear = async () => {
   }
 }
 
-const handleExport = async () => {
+const handleExport = async (all: boolean) => {
   try {
-    const json = await ExportLogs()
+    const json = all ? await ExportLogs() : JSON.stringify(matches.value, null, 2)
     const blob = new Blob([json], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -343,44 +346,24 @@ function formatTime(t: string): string {
   return parts.length > 1 ? parts[1] : t
 }
 
-watch([filterLevel, filterSource, filterLimit], () => {
-  refreshLogs()
-})
-
-watch(autoRefresh, (val) => {
-  if (val) {
-    refreshTimer = window.setInterval(() => {
-      refreshLogs()
-      refreshSources()
-    }, 2000)
-  } else {
-    if (refreshTimer) {
-      clearInterval(refreshTimer)
-      refreshTimer = null
-    }
+// 等上一次查询结束再轮询，避免慢查询堆积或页面卸载后重建定时器。
+watch(autoRefresh, (enabled, _, onCleanup) => {
+  if (!enabled) return
+  let stopped = false
+  let timer: number
+  async function poll() {
+    if (!loading.value && !error.value && !document.hidden) await refreshLogs()
+    if (!stopped) timer = window.setTimeout(poll, 2000)
   }
-})
+  timer = window.setTimeout(poll, 2000)
+  onCleanup(() => {
+    stopped = true
+    clearTimeout(timer)
+  })
+}, { immediate: true })
 
-onMounted(async () => {
-  loading.value = true
-  error.value = ''
-  try {
-    await Promise.all([refreshLogs(), refreshSources(), refreshFiles()])
-  } finally {
-    loading.value = false
-  }
-  if (autoRefresh.value) {
-    refreshTimer = window.setInterval(() => {
-      refreshLogs()
-      refreshSources()
-    }, 2000)
-  }
-})
-
-onUnmounted(() => {
-  if (refreshTimer) clearInterval(refreshTimer)
-  if (debounceTimer) clearTimeout(debounceTimer)
-})
+onMounted(handleRetry)
+onUnmounted(() => { requestId++ })
 </script>
 
 <style scoped>
@@ -392,6 +375,18 @@ onUnmounted(() => {
   flex-direction: column;
 }
 
+.log-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+.log-tools label { margin-right: auto; }
+.col-detail summary { cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
+.col-detail details[open] summary { font-size: 0; }
+.col-detail details[open] summary::after { content: '收起详情'; font-size: 12px; color: var(--accent); }
+.detail-body { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; margin-top: 6px; }
 .filter-row {
   display: flex;
   gap: 12px;
@@ -467,6 +462,7 @@ onUnmounted(() => {
 }
 
 .head-actions {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 10px;

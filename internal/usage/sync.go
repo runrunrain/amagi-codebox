@@ -208,7 +208,11 @@ func (s *Service) syncAllLocked() (SyncRunMeta, error) {
 	syncMeta.ProcessedCount = processedCount
 	syncMeta.FinishedAt = time.Now().UTC()
 	s.syncMeta = syncMeta
-	s.logInfo("usage", "同步完成",
+	logSync := s.logInfo
+	if len(syncMeta.Errors) > 0 {
+		logSync = s.logWarn
+	}
+	logSync("usage", "同步完成",
 		"files="+strconv.Itoa(filesScanned)+
 			" added="+strconv.FormatInt(recordsAdded, 10)+
 			" processed="+strconv.FormatInt(processedCount, 10)+

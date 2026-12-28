@@ -22,14 +22,18 @@ func (a *App) GetAIProxyState() (aiproxy.State, error) {
 	}
 	return a.aiProxy.State(), nil
 }
-func (a *App) SaveAIProxySettings(settings aiproxy.Settings) (aiproxy.State, error) {
+func (a *App) SaveAIProxySettings(settings aiproxy.Settings) (opResult aiproxy.State, opErr error) {
+	defer a.traceOperation("ai-proxy", "保存分流配置")(&opErr, &opResult)
+
 	if a.aiProxy == nil {
 		return aiproxy.State{}, errors.New("AI 代理服务未初始化")
 	}
 	err := a.aiProxy.SaveSettings(settings)
 	return a.aiProxy.State(), err
 }
-func (a *App) StartAIProxy() (aiproxy.State, error) {
+func (a *App) StartAIProxy() (opResult aiproxy.State, opErr error) {
+	defer a.traceOperation("ai-proxy", "启动代理")(&opErr, &opResult)
+
 	if a.aiProxy == nil {
 		return aiproxy.State{}, errors.New("AI 代理服务未初始化")
 	}
@@ -38,14 +42,18 @@ func (a *App) StartAIProxy() (aiproxy.State, error) {
 	err := a.aiProxy.Start(ctx)
 	return a.aiProxy.State(), err
 }
-func (a *App) StopAIProxy() (aiproxy.State, error) {
+func (a *App) StopAIProxy() (opResult aiproxy.State, opErr error) {
+	defer a.traceOperation("ai-proxy", "停止代理")(&opErr, &opResult)
+
 	if a.aiProxy == nil {
 		return aiproxy.State{}, errors.New("AI 代理服务未初始化")
 	}
 	err := a.aiProxy.Stop()
 	return a.aiProxy.State(), err
 }
-func (a *App) SyncAIProxyV2rayN() (aiproxy.State, error) {
+func (a *App) SyncAIProxyV2rayN() (opResult aiproxy.State, opErr error) {
+	defer a.traceOperation("ai-proxy", "同步 v2rayN")(&opErr, &opResult)
+
 	if a.aiProxy == nil {
 		return aiproxy.State{}, errors.New("AI 代理服务未初始化")
 	}
@@ -54,7 +62,9 @@ func (a *App) SyncAIProxyV2rayN() (aiproxy.State, error) {
 	_, err := a.aiProxy.SyncV2rayN(ctx)
 	return a.aiProxy.State(), err
 }
-func (a *App) ImportAIProxySubscription(name, rawURL, content string) (aiproxy.State, error) {
+func (a *App) ImportAIProxySubscription(name, rawURL, content string) (opResult aiproxy.State, opErr error) {
+	defer a.traceOperation("ai-proxy", "导入订阅")(&opErr, &opResult)
+
 	if a.aiProxy == nil {
 		return aiproxy.State{}, errors.New("AI 代理服务未初始化")
 	}
@@ -63,7 +73,9 @@ func (a *App) ImportAIProxySubscription(name, rawURL, content string) (aiproxy.S
 	err := a.aiProxy.Import(ctx, name, rawURL, content)
 	return a.aiProxy.State(), err
 }
-func (a *App) RefreshAIProxySubscription(id string) (aiproxy.State, error) {
+func (a *App) RefreshAIProxySubscription(id string) (opResult aiproxy.State, opErr error) {
+	defer a.traceOperation("ai-proxy", "刷新订阅")(&opErr, &opResult)
+
 	if a.aiProxy == nil {
 		return aiproxy.State{}, errors.New("AI 代理服务未初始化")
 	}
@@ -72,7 +84,9 @@ func (a *App) RefreshAIProxySubscription(id string) (aiproxy.State, error) {
 	err := a.aiProxy.Refresh(ctx, id)
 	return a.aiProxy.State(), err
 }
-func (a *App) DeleteAIProxySubscription(id string) (aiproxy.State, error) {
+func (a *App) DeleteAIProxySubscription(id string) (opResult aiproxy.State, opErr error) {
+	defer a.traceOperation("ai-proxy", "删除订阅")(&opErr, &opResult)
+
 	if a.aiProxy == nil {
 		return aiproxy.State{}, errors.New("AI 代理服务未初始化")
 	}

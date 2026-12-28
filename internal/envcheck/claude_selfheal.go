@@ -166,7 +166,24 @@ func (s *Service) cleanClaudeNPMResidueIfPresent() (*claudeNPMResidueCleanupResu
 	if len(staging) == 0 {
 		return nil, nil
 	}
-	return s.cleanClaudeNPMResidue()
+	// Old staging directories can coexist with a working installation.
+	return cleanClaudeStagingDirs(staging)
+}
+
+func cleanClaudeStagingDirs(dirs []string) (*claudeNPMResidueCleanupResult, error) {
+	result := &claudeNPMResidueCleanupResult{}
+
+	// Step 1: staging directories.
+	for _, staging := range dirs {
+		if rmErr := os.RemoveAll(staging); rmErr != nil {
+			// Surface removal failures to the caller; partial cleanup is
+			// still returned so the user can see what succeeded.
+			return result, fmt.Errorf("remove staging directory %q: %w", staging, rmErr)
+		}
+		result.StagingDirs = append(result.StagingDirs, staging)
+	}
+
+	return result, nil
 }
 
 // cleanClaudeNPMResidue performs the three-step recovery documented in
@@ -184,16 +201,9 @@ func (s *Service) cleanClaudeNPMResidue() (*claudeNPMResidueCleanupResult, error
 		return nil, err
 	}
 
-	result := &claudeNPMResidueCleanupResult{}
-
-	// Step 1: staging directories.
-	for _, staging := range globClaudeStagingDirs(scopedDir) {
-		if rmErr := os.RemoveAll(staging); rmErr != nil {
-			// Surface removal failures to the caller; partial cleanup is
-			// still returned so the user can see what succeeded.
-			return result, fmt.Errorf("remove staging directory %q: %w", staging, rmErr)
-		}
-		result.StagingDirs = append(result.StagingDirs, staging)
+	result, err := cleanClaudeStagingDirs(globClaudeStagingDirs(scopedDir))
+	if err != nil {
+		return result, err
 	}
 
 	// Step 2: main package directory. Only remove the canonical name; never
@@ -233,6 +243,7 @@ func removeOrphanClaudeBinLinks(npmPrefix string, packageDir string) []string {
 		filepath.Join(npmPrefix, "bin", "claude.exe"),
 		filepath.Join(npmPrefix, "claude"),
 		filepath.Join(npmPrefix, "claude.cmd"),
+		filepath.Join(npmPrefix, "claude.ps1"),
 		filepath.Join(npmPrefix, "claude.exe"),
 	}
 	if isWindows() {
@@ -272,6 +283,33 @@ func removeOrphanClaudeBinLinks(npmPrefix string, packageDir string) []string {
 	return removed
 }
 
+// Match npm's fixed relative launch paths without interpreting shell code.
+func claudeNPMShimTarget(path string, info os.FileInfo) string {
+	if !info.Mode().IsRegular() || info.Size() > 8192 {
+		return ""
+	}
+	var marker string
+	switch strings.ToLower(filepath.Base(path)) {
+	case "claude.cmd":
+		marker = `"%dp0%/node_modules/@anthropic-ai/claude-code/`
+	case "claude", "claude.ps1":
+		marker = `"$basedir/node_modules/@anthropic-ai/claude-code/`
+	default:
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	body := strings.ReplaceAll(strings.ToLower(string(data)), `\`, "/")
+	for _, entry := range []string{"bin/claude.exe", "cli.js"} {
+		if strings.Contains(body, marker+entry+`"`) {
+			return filepath.Join(filepath.Dir(path), "node_modules", "@anthropic-ai", "claude-code", entry)
+		}
+	}
+	return ""
+}
+
 // looksLikeOrphanClaudeBinLink decides whether a candidate bin entry is safe
 // to remove as part of npm-package cleanup. The rule is conservative: only
 // remove symlinks whose target lives under the @anthropic-ai package
@@ -281,6 +319,11 @@ func looksLikeOrphanClaudeBinLink(candidate string, info os.FileInfo, packageDir
 	packageDir = filepath.Clean(packageDir)
 	if packageDir == "" || packageDir == "." {
 		return false
+	}
+	if target := claudeNPMShimTarget(candidate, info); target != "" {
+		rel, err := filepath.Rel(packageDir, target)
+		_, statErr := os.Lstat(packageDir)
+		return err == nil && filepath.IsLocal(rel) && os.IsNotExist(statErr)
 	}
 	// Follow symlinks. If the resolved target lives inside the package
 	// directory we just removed, this is unambiguously an orphan.
@@ -368,6 +411,14 @@ func InspectClaudeBinaryIntegrity(path string) ClaudeBinaryIntegrity {
 	}
 	report.Exists = true
 	report.SizeBytes = info.Size()
+	if target := claudeNPMShimTarget(cleaned, info); target != "" {
+		return InspectClaudeBinaryIntegrity(target)
+	}
+	switch strings.ToLower(filepath.Ext(cleaned)) {
+	case ".cmd", ".bat", ".ps1", ".js", ".cjs", ".mjs":
+		// Script size says nothing about the executable it launches.
+		return report
+	}
 
 	if report.SizeBytes < claudeNPMIntegrityMinBytes {
 		report.Corrupted = true
@@ -548,7 +599,7 @@ func classifyClaudeVersionError(executablePath string, result *platform.ProcessR
 		if report := InspectClaudeBinaryIntegrity(executablePath); report.Exists && report.Corrupted {
 			return &claudeVersionError{
 				kind:    claudeVersionErrorCorrupted,
-				message: fmt.Sprintf("claude binary corrupted at %s: %s", executablePath, report.Reason),
+				message: fmt.Sprintf("claude binary corrupted at %s: %s", report.Path, report.Reason),
 			}
 		}
 	}

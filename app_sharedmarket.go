@@ -73,7 +73,9 @@ func (a *App) RefreshSharedMarkets() ([]sharedmarket.Marketplace, error) {
 
 // AddSharedMarketplace 从 git 源（URL 或本地路径）新增共用市场，返回最新列表
 // （前端免二次请求）。
-func (a *App) AddSharedMarketplace(source string) ([]sharedmarket.Marketplace, error) {
+func (a *App) AddSharedMarketplace(source string) (opResult []sharedmarket.Marketplace, opErr error) {
+	defer a.traceOperation("sharedmarket", "添加市场")(&opErr, &opResult)
+
 	if _, err := a.sharedMarketService().Add(source, ""); err != nil {
 		return nil, err
 	}
@@ -183,7 +185,9 @@ func (a *App) ImportSharedMarketplacesFromClaude(names []string) ([]sharedmarket
 }
 
 // UpdateSharedMarketplace 拉取市场最新内容（缺失时重新 clone），返回最新列表。
-func (a *App) UpdateSharedMarketplace(name string) ([]sharedmarket.Marketplace, error) {
+func (a *App) UpdateSharedMarketplace(name string) (opResult []sharedmarket.Marketplace, opErr error) {
+	defer a.traceOperation("sharedmarket", "更新市场")(&opErr, &opResult)
+
 	if _, err := a.sharedMarketService().Update(name); err != nil {
 		return nil, err
 	}
@@ -191,7 +195,9 @@ func (a *App) UpdateSharedMarketplace(name string) ([]sharedmarket.Marketplace, 
 }
 
 // UpdateSharedMarketplacePlugin 更新插件及其已部署技能，保留技能启停状态。
-func (a *App) UpdateSharedMarketplacePlugin(marketName, pluginName string) (sharedmarket.PluginUpdateReport, error) {
+func (a *App) UpdateSharedMarketplacePlugin(marketName, pluginName string) (opResult sharedmarket.PluginUpdateReport, opErr error) {
+	defer a.traceOperation("sharedmarket", "更新市场插件")(&opErr, &opResult)
+
 	a.sharedSkillWrites.Lock()
 	defer a.sharedSkillWrites.Unlock()
 	return a.sharedMarketService().UpdatePlugin(marketName, pluginName)
@@ -199,7 +205,9 @@ func (a *App) UpdateSharedMarketplacePlugin(marketName, pluginName string) (shar
 
 // RemoveSharedMarketplace 删除共用市场（clone 目录 + 状态条目；已部署技能
 // 不受影响），返回最新列表（前端须先 danger 确认）。
-func (a *App) RemoveSharedMarketplace(name string) ([]sharedmarket.Marketplace, error) {
+func (a *App) RemoveSharedMarketplace(name string) (opResult []sharedmarket.Marketplace, opErr error) {
+	defer a.traceOperation("sharedmarket", "移除市场")(&opErr, &opResult)
+
 	a.sharedSkillWrites.Lock()
 	defer a.sharedSkillWrites.Unlock()
 	if err := a.sharedMarketService().Remove(name); err != nil {
@@ -211,7 +219,9 @@ func (a *App) RemoveSharedMarketplace(name string) ([]sharedmarket.Marketplace, 
 // DeploySharedMarketplacePlugin 把市场内插件的技能部署到 ~/.agents/skills
 // （成为共用技能，由共用技能子页统一启停管理）。部署成功时在技能目录内写入
 // 受限隐藏来源凭据（provenance 标记），供来源查询与卸载使用。
-func (a *App) DeploySharedMarketplacePlugin(marketName, pluginName string) (*sharedmarket.DeployReport, error) {
+func (a *App) DeploySharedMarketplacePlugin(marketName, pluginName string) (opResult *sharedmarket.DeployReport, opErr error) {
+	defer a.traceOperation("sharedmarket", "部署市场插件")(&opErr, &opResult)
+
 	a.sharedSkillWrites.Lock()
 	defer a.sharedSkillWrites.Unlock()
 	return a.sharedMarketService().DeployPlugin(marketName, pluginName)
@@ -234,7 +244,9 @@ func (a *App) ListSharedSkillOrigins() ([]sharedmarket.SkillOrigin, error) {
 // UninstallSharedMarketplacePlugin 显式卸载市场插件的已部署共用技能：仅删除
 // 来源凭据完全匹配（市场名 + 插件名 + 目录名）的启用/停用目录；同名手动
 // 条目与无凭据目录保留；市场 clone 不受影响。
-func (a *App) UninstallSharedMarketplacePlugin(marketName, pluginName string) (*sharedmarket.UninstallReport, error) {
+func (a *App) UninstallSharedMarketplacePlugin(marketName, pluginName string) (opResult *sharedmarket.UninstallReport, opErr error) {
+	defer a.traceOperation("sharedmarket", "卸载市场插件")(&opErr, &opResult)
+
 	a.sharedSkillWrites.Lock()
 	defer a.sharedSkillWrites.Unlock()
 	return a.sharedMarketService().UninstallPlugin(marketName, pluginName)

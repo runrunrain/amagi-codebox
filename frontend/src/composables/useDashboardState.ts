@@ -7,6 +7,14 @@ import { usePlatformCapabilities } from './usePlatformCapabilities'
  * 不用 ref 而用 reactive 对象，整体更紧凑
  * 注意：shell 默认值 '' 会在 initDefaults 中由平台能力 defaultShellKey 覆盖
  */
+export function startupEngine(value: string): typeof state.engine {
+  switch (value) {
+    case 'opencode': case 'codex': case 'pi': case 'agy': return value
+    default: return 'claudecode'
+  }
+}
+
+let savedEngine = 'claudecode'
 const state = reactive({
   engine: 'claudecode' as 'claudecode' | 'opencode' | 'codex' | 'pi' | 'agy',
   provider: '',
@@ -92,49 +100,54 @@ export function useDashboardState() {
     if (state.initialized) return
     try {
       const d = await settingsApi.getDashboardDefaults()
-      const shellFallback = platformCaps.defaultShellKey.value || ''
-      const builtinShells = platformCaps.builtinShellOptions.value
-      const savedSet = new Set<string>(
-        savedShellPaths.map(s => s.trim()).filter(s => !!s && s !== '__custom__'),
-      )
-      if (d.provider) state.provider = d.provider
-      if (d.preset) state.preset = d.preset
-      state.openCodePresetKey = d.openCodePresetKey || ''
-      state.codexProvider = state.codexProvider || ''
-      state.codexModel = state.codexModel || ''
-      state.piProvider = state.piProvider || ''
-      state.piModel = state.piModel || ''
-      state.piLoginStale = false
-      state.agyProvider = state.agyProvider || ''
-      state.agyModel = state.agyModel || ''
-      state.claudeMode = d.claudeMode || d.mode || 'embedded'
-      state.openCodeMode = d.openCodeMode || 'embedded'
-      state.codexMode = d.codexMode || 'embedded'
-      state.piMode = d.piMode || 'embedded'
-      state.agyMode = d.agyMode || 'embedded'
-
-      const claudeShell = restoreShell(d.claudeShell || d.shell, shellFallback, builtinShells, savedSet)
-      state.claudeShell = claudeShell.shell
-      state.claudeCustomShellPath = claudeShell.customPath
-
-      const openCodeShell = restoreShell(d.openCodeShell || d.shell, shellFallback, builtinShells, savedSet)
-      state.openCodeShell = openCodeShell.shell
-      state.openCodeCustomShellPath = openCodeShell.customPath
-
-      const codexShell = restoreShell(d.codexShell || d.shell, shellFallback, builtinShells, savedSet)
-      state.codexShell = codexShell.shell
-      state.codexCustomShellPath = codexShell.customPath
-
-      const piShell = restoreShell(d.piShell || d.shell, shellFallback, builtinShells, savedSet)
-      state.piShell = piShell.shell
-      state.piCustomShellPath = piShell.customPath
-
-      const agyShell = restoreShell(d.agyShell || d.shell, shellFallback, builtinShells, savedSet)
-      state.agyShell = agyShell.shell
-      state.agyCustomShellPath = agyShell.customPath
+      applyDefaults(d, savedShellPaths)
     } catch (err) {
       console.error('Failed to load dashboard defaults:', err)
     }
+  }
+
+  function applyDefaults(d: Awaited<ReturnType<typeof settingsApi.getDashboardDefaults>>, savedShellPaths: string[] = []) {
+    savedEngine = state.engine = startupEngine(d.engine)
+    const shellFallback = platformCaps.defaultShellKey.value || ''
+    const builtinShells = platformCaps.builtinShellOptions.value
+    const savedSet = new Set<string>(
+      savedShellPaths.map(s => s.trim()).filter(s => !!s && s !== '__custom__'),
+    )
+    state.provider = d.provider || ''
+    state.preset = d.preset || ''
+    state.openCodePresetKey = d.openCodePresetKey || ''
+    state.codexProvider = d.codexProvider || ''
+    state.codexModel = d.codexModel || ''
+    state.piProvider = d.piProvider || ''
+    state.piModel = d.piModel || ''
+    state.piLoginStale = false
+    state.agyProvider = d.agyProvider || ''
+    state.agyModel = d.agyModel || ''
+    state.claudeMode = d.claudeMode || d.mode || 'embedded'
+    state.openCodeMode = d.openCodeMode || 'embedded'
+    state.codexMode = d.codexMode || 'embedded'
+    state.piMode = d.piMode || 'embedded'
+    state.agyMode = d.agyMode || 'embedded'
+
+    const claudeShell = restoreShell(d.claudeShell || d.shell, shellFallback, builtinShells, savedSet)
+    state.claudeShell = claudeShell.shell
+    state.claudeCustomShellPath = claudeShell.customPath
+
+    const openCodeShell = restoreShell(d.openCodeShell || d.shell, shellFallback, builtinShells, savedSet)
+    state.openCodeShell = openCodeShell.shell
+    state.openCodeCustomShellPath = openCodeShell.customPath
+
+    const codexShell = restoreShell(d.codexShell || d.shell, shellFallback, builtinShells, savedSet)
+    state.codexShell = codexShell.shell
+    state.codexCustomShellPath = codexShell.customPath
+
+    const piShell = restoreShell(d.piShell || d.shell, shellFallback, builtinShells, savedSet)
+    state.piShell = piShell.shell
+    state.piCustomShellPath = piShell.customPath
+
+    const agyShell = restoreShell(d.agyShell || d.shell, shellFallback, builtinShells, savedSet)
+    state.agyShell = agyShell.shell
+    state.agyCustomShellPath = agyShell.customPath
     state.initialized = true
   }
 
@@ -149,6 +162,13 @@ export function useDashboardState() {
       const piShell = effectiveShell(state.piShell, state.piCustomShellPath)
       const agyShell = effectiveShell(state.agyShell, state.agyCustomShellPath)
       await settingsApi.setDashboardDefaults({
+        engine: savedEngine,
+        codexProvider: state.codexProvider,
+        codexModel: state.codexModel,
+        piProvider: state.piProvider,
+        piModel: state.piModel,
+        agyProvider: state.agyProvider,
+        agyModel: state.agyModel,
         provider: state.provider,
         preset: state.preset,
         openCodeProvider: '',
@@ -173,7 +193,7 @@ export function useDashboardState() {
   }
 
   function reset() {
-    state.engine = 'claudecode'
+    savedEngine = state.engine = 'claudecode'
     state.provider = ''
     state.preset = ''
     state.openCodePresetKey = ''
@@ -201,6 +221,7 @@ export function useDashboardState() {
   return {
     state,
     initDefaults,
+    applyDefaults,
     persistDefaults,
     reset,
   }

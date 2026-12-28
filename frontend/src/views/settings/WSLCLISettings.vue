@@ -23,7 +23,7 @@
         <div v-for="t in status.tools" :key="t.tool" class="setting-row">
           <label>{{ displayName(t.tool) }}</label>
           <div class="row-value">
-            <span v-if="t.installed" class="badge badge-ok">已安装 {{ t.version }}</span>
+            <span v-if="t.installed" class="badge badge-ok" :title="t.version">已安装 {{ t.version || '（版本未知）' }}</span>
             <span v-else class="badge badge-missing">未安装</span>
             <AppButton
               variant="primary"
@@ -988,7 +988,20 @@ onMounted(load)
   flex-shrink: 0;
 }
 
+.row-value .badge {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-value > :last-child {
+  flex: none;
+  white-space: nowrap;
+}
+
 .row-value {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 12px;

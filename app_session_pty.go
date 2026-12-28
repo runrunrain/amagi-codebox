@@ -142,7 +142,9 @@ func (a *App) resolveEmbeddedLaunchSpec(appType session.AppType, mode string, sh
 // --- 多终端会话管理 ---
 
 // LaunchSession 启动一个新的终端会话
-func (a *App) LaunchSession(providerName, presetName string, mode string, workDir string, shellPath string) (string, error) {
+func (a *App) LaunchSession(providerName, presetName string, mode string, workDir string, shellPath string) (opResult string, opErr error) {
+	defer a.traceOperation("launch", "启动 Claude Code")(&opErr, &opResult)
+
 	if err := a.Config.RejectPiLoginLaunchRefs(providerName, presetName); err != nil {
 		return "", err
 	}
@@ -831,7 +833,9 @@ func (a *App) clearStoppedSessionsDetailed() ClearStoppedSessionsResult {
 // LaunchCodexSession 启动 Codex CLI 终端会话
 // modelName 非空时通过 -m 参数指定模型；providerID 非空时注入对应服务商的 API Key
 // Codex 进程直接继承用户原始环境中的 Codex home，不做任何隔离或改写。
-func (a *App) LaunchCodexSession(modelName string, providerID string, mode string, workDir string, shellPath string) (string, error) {
+func (a *App) LaunchCodexSession(modelName string, providerID string, mode string, workDir string, shellPath string) (opResult string, opErr error) {
+	defer a.traceOperation("launch", "启动 Codex")(&opErr, &opResult)
+
 	if err := a.Config.RejectPiLoginLaunchRefs(providerID, modelName); err != nil {
 		return "", err
 	}
@@ -1111,7 +1115,9 @@ func (a *App) LaunchCodexSession(modelName string, providerID string, mode strin
 // LaunchPiSession 启动 Pi 会话：API 服务商写入托管 models.json；
 // pi-login 命名空间的专用预设则使用标准 auth.json 与原生 provider ID，
 // 不生成托管配置或注入认证 token。启动时再检查登录来源，退出登录不回退。
-func (a *App) LaunchPiSession(modelName string, providerID string, mode string, workDir string, shellPath string) (string, error) {
+func (a *App) LaunchPiSession(modelName string, providerID string, mode string, workDir string, shellPath string) (opResult string, opErr error) {
+	defer a.traceOperation("launch", "启动 Pi")(&opErr, &opResult)
+
 	loginPresetRef := modelName
 	login, loginErr := resolvePiLoginLaunch(a.Config, modelName, providerID)
 	if loginErr != nil {
@@ -1474,7 +1480,9 @@ func (a *App) LaunchPiSession(modelName string, providerID string, mode string, 
 }
 
 // LaunchAgySession starts Antigravity CLI using its native login or a CodeBox gateway preset.
-func (a *App) LaunchAgySession(modelName, providerID, mode, workDir, shellPath string) (string, error) {
+func (a *App) LaunchAgySession(modelName, providerID, mode, workDir, shellPath string) (opResult string, opErr error) {
+	defer a.traceOperation("launch", "启动 Antigravity CLI")(&opErr, &opResult)
+
 	resolvedProviderID := strings.TrimSpace(providerID)
 	requestedPresetKey := ""
 	if a.Config != nil && strings.TrimSpace(modelName) != "" {
@@ -1631,7 +1639,9 @@ func (a *App) warnWSLSearchToolsOnce(distro string) {
 
 // LaunchOpenCode 启动 OpenCode 终端会话。
 // 双轨兼容：优先查 opencode_presets（新模型），回退到 terminal_presets.opencode（旧模型）。
-func (a *App) LaunchOpenCode(providerName string, presetName string, mode string, workDir string, shellPath string) (string, error) {
+func (a *App) LaunchOpenCode(providerName string, presetName string, mode string, workDir string, shellPath string) (opResult string, opErr error) {
+	defer a.traceOperation("launch", "启动 OpenCode")(&opErr, &opResult)
+
 	if err := a.Config.RejectPiLoginLaunchRefs(providerName, presetName); err != nil {
 		return "", err
 	}

@@ -640,7 +640,9 @@ func (a *App) GetProviderExportJSON(providerName string) (string, error) {
 // API key 不会写入 CodeBox 的 models.json；为了让独立 harness 可直接使用统一
 // provider，它会同步到权限为 0600 的 harness provider 配置。各 harness 自己的认证
 // 存储（OpenCode auth.json、Pi auth.json agent.db）不会被修改。
-func (a *App) SaveProviderFromJSON(providerName string, jsonStr string) error {
+func (a *App) SaveProviderFromJSON(providerName string, jsonStr string) (opErr error) {
+	defer a.traceOperation("provider", "保存提供商")(&opErr, nil)
+
 	trimmedName := strings.TrimSpace(providerName)
 	if trimmedName == "" || trimmedName != providerName || strings.Contains(trimmedName, "/") {
 		return fmt.Errorf("invalid provider name %q: must be non-empty, trimmed, and must not contain '/'", providerName)
@@ -697,7 +699,9 @@ func (a *App) SaveProviderFromJSON(providerName string, jsonStr string) error {
 //
 // 失败降级（设计 4.6）：config 已原子写成功后 secrets.Save 失败时，不回滚 config，
 // 返回带友好提示的 error，用户重新填写密钥即可。
-func (a *App) UpdateProvider(oldName, newName string, providerJSON string) error {
+func (a *App) UpdateProvider(oldName, newName string, providerJSON string) (opErr error) {
+	defer a.traceOperation("provider", "修改提供商")(&opErr, nil)
+
 	// —— 1. 校验（持锁前，不依赖 config 状态）——
 	if oldName == "" {
 		return errors.New("provider name is required")
@@ -1051,7 +1055,6 @@ func (a *App) GetPiAuthConfigPath() (string, error) {
 	return a.PiConfig.GetAuthConfigPath()
 }
 
-
 // --- 终端预设 API ---
 
 // GetTerminalPresets 获取指定终端类型的所有预设。
@@ -1060,7 +1063,9 @@ func (a *App) GetTerminalPresets(terminalType string) (map[string]config.Termina
 }
 
 // SaveTerminalPreset 保存指定终端类型的预设。
-func (a *App) SaveTerminalPreset(terminalType string, presetName string, preset config.TerminalPreset) error {
+func (a *App) SaveTerminalPreset(terminalType string, presetName string, preset config.TerminalPreset) (opErr error) {
+	defer a.traceOperation("provider", "保存终端预设")(&opErr, nil)
+
 	if err := a.Config.SaveTerminalPreset(terminalType, presetName, preset); err != nil {
 		return err
 	}
@@ -1069,7 +1074,9 @@ func (a *App) SaveTerminalPreset(terminalType string, presetName string, preset 
 }
 
 // DeleteTerminalPreset 删除指定终端类型的预设。
-func (a *App) DeleteTerminalPreset(terminalType string, presetName string) error {
+func (a *App) DeleteTerminalPreset(terminalType string, presetName string) (opErr error) {
+	defer a.traceOperation("provider", "删除终端预设")(&opErr, nil)
+
 	if err := a.Config.DeleteTerminalPreset(terminalType, presetName); err != nil {
 		return err
 	}

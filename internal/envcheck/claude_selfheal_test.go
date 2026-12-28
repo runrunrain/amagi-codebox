@@ -931,3 +931,43 @@ func TestSelfHealClaudeNPMResidueForDetection_EmptyBinaryPathStillRunsCleanup(t 
 		t.Fatalf("staging dir still exists: %v", err)
 	}
 }
+
+func TestClaudeNPMWindowsShimIntegrity(t *testing.T) {
+	root := t.TempDir()
+	shim := filepath.Join(root, "claude.cmd")
+	pkg := filepath.Join(root, "node_modules", "@anthropic-ai", "claude-code")
+	target := filepath.Join(pkg, "bin", "claude.exe")
+	if err := os.WriteFile(shim, []byte(`"%dp0%\node_modules\@anthropic-ai\claude-code\bin\claude.exe" %*`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if r := InspectClaudeBinaryIntegrity(shim); r.Exists || r.Corrupted || r.Path != target {
+		t.Fatalf("missing target: %+v", r)
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if r := InspectClaudeBinaryIntegrity(shim); !r.Corrupted || r.Path != target || r.SizeBytes != 6 {
+		t.Fatalf("truncated target: %+v", r)
+	}
+	if removed := removeOrphanClaudeBinLinks(root, pkg); len(removed) != 0 {
+		t.Fatal(removed)
+	}
+	if err := os.RemoveAll(pkg); err != nil {
+		t.Fatal(err)
+	}
+	if removed := removeOrphanClaudeBinLinks(root, pkg); len(removed) != 1 || removed[0] != shim {
+		t.Fatal(removed)
+	}
+	if err := os.WriteFile(shim, []byte("@echo off"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if r := InspectClaudeBinaryIntegrity(shim); r.Corrupted {
+		t.Fatal(r)
+	}
+	if removed := removeOrphanClaudeBinLinks(root, pkg); len(removed) != 0 {
+		t.Fatal(removed)
+	}
+}

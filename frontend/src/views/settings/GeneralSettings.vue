@@ -3,46 +3,42 @@
     <h2>仪表盘默认配置</h2>
     <p class="set-sub">应用启动时的默认引擎、提供商与启动参数</p>
 
-    <div class="setting-list">
+    <fieldset class="setting-list defaults-list" :disabled="!loaded || saving">
       <div class="setting-row">
-        <label>默认服务提供商</label>
-        <select class="sel" v-model="defaults.provider">
-          <option value="">（不指定）</option>
-          <option v-for="(_p, name) in anthropicProviders" :key="name" :value="name">
-            {{ name }}
-          </option>
+        <label for="startup-engine">默认启动引擎</label>
+        <select id="startup-engine" class="sel" v-model="defaults.engine">
+          <option v-for="e in engineOptions" :key="e.value" :value="e.value === 'claude' ? 'claudecode' : e.value">{{ e.label }}</option>
         </select>
       </div>
-
       <div class="setting-row">
-        <label>默认预设配置</label>
-        <select class="sel" v-model="defaults.preset" :disabled="!defaults.provider">
-          <option value="">（不指定）</option>
-          <option v-for="(preset, key) in availablePresets" :key="key" :value="key">
-            {{ preset.name }}<span v-if="preset.model"> · {{ preset.model }}</span>
-          </option>
+        <label for="edit-engine">编辑引擎配置</label>
+        <select id="edit-engine" class="sel" v-model="activeEngineTab">
+          <option v-for="e in engineOptions" :key="e.value" :value="e.value">{{ e.label }}</option>
         </select>
       </div>
-
-      <div class="setting-row">
+      <div class="setting-row" v-if="activeEngineTab === 'opencode'">
         <label>默认 OpenCode 预设</label>
         <select class="sel" v-model="defaults.openCodePresetKey">
           <option value="">本机默认（不启用受管预设）</option>
+          <option v-if="defaults.openCodePresetKey && !openCodePresetList.some(p => p.key === defaults.openCodePresetKey)" :value="defaults.openCodePresetKey">不可用 · {{ defaults.openCodePresetKey }}</option>
           <option v-for="p in openCodePresetList" :key="p.key" :value="p.key">
             {{ p.name }}<span v-if="p.bindingCount"> · {{ p.bindingCount }} 绑定</span>
           </option>
         </select>
       </div>
 
-      <div class="setting-row">
-        <label>引擎 Tab</label>
-        <Segmented
-          :model-value="activeEngineTab"
-          @update:model-value="(v) => (activeEngineTab = v)"
-          :options="engineOptions"
-        />
+      <div v-else class="setting-row">
+        <label for="engine-preset">默认提供商与预设</label>
+        <select id="engine-preset" class="sel" v-model="selectedPreset">
+          <option value="">{{ activeEngineTab === 'agy' ? '使用本机认证' : '自动选择' }}</option>
+          <option v-if="selectedPreset && !availablePresets.some(p => p.key === selectedPreset)" :value="selectedPreset">
+            不可用 · {{ selectedPreset }}
+          </option>
+          <option v-for="p in availablePresets" :key="p.key" :value="p.key">
+            {{ p.provider }} / {{ p.label }} {{ p.model ? '· ' + p.model : '' }}
+          </option>
+        </select>
       </div>
-
       <div class="setting-row">
         <label>启动模式</label>
         <Segmented
@@ -52,20 +48,20 @@
         />
       </div>
 
-      <div class="setting-row">
+      <div class="setting-row" v-if="currentEngineMode === 'embedded'">
         <label>默认 Shell</label>
         <select class="sel" v-model="currentEngineShell">
           <option v-for="s in shellOptions" :key="s.value" :value="s.value">{{ s.label }}</option>
         </select>
       </div>
 
-    </div>
+    </fieldset>
 
     <div class="card-footer">
-      <AppButton variant="primary" :disabled="saving" @click="saveDefaults">
+      <AppButton variant="primary" :disabled="saving || !loaded" @click="saveDefaults">
         {{ saving ? '保存中...' : '保存默认配置' }}
       </AppButton>
-      <span class="footer-hint">需重启应用生效</span>
+      <span class="footer-hint">保存后应用到会话设置，启动会话时会记住最新配置</span>
     </div>
   </div>
 
@@ -132,7 +128,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { GetProviders, GetOpenCodePresets } from '../../../wailsjs/go/config/ConfigService'
 import { GetMergedTerminalPresets } from '../../../wailsjs/go/main/App'
 import { config, settings } from '../../../wailsjs/go/models'
@@ -143,6 +139,8 @@ import {
   setCommitSummaryPreset,
 } from '../../api/settings'
 import { useProviderStore } from '../../stores/provider'
+import { startupEngine, useDashboardState } from '../../composables/useDashboardState'
+import { getPiLoginProviders, getPiLoginPresets, piLoginSelections } from '../../api/piLogin'
 import { useToast } from '../../composables/useToast'
 import { usePlatformCapabilities } from '../../composables/usePlatformCapabilities'
 import { defaultEngineOptions as engineOptions, useDefaultEngineSettings } from '../../composables/useDefaultEngineSettings'
@@ -197,6 +195,10 @@ async function saveCommitSummaryPreset() {
 }
 
 const defaults = reactive({
+  engine: 'claudecode',
+  codexProvider: '', codexModel: '',
+  piProvider: '', piModel: '',
+  agyProvider: '', agyModel: '',
   provider: '',
   preset: '',
   openCodePresetKey: '',
@@ -212,62 +214,67 @@ const defaults = reactive({
   agyShell: '',
 })
 
-function isAnthropicCompatible(p: Provider): boolean {
-  return !!(p?.anthropic?.enabled) || ((!p?.openai?.enabled) && (p?.type || 'anthropic') !== 'openai' && p?.auth_key !== 'OPENAI_API_KEY')
-}
-
-const anthropicProviders = computed(() => {
-  const result: Record<string, Provider> = {}
-  for (const [name, provider] of Object.entries(providers.value)) {
-    if (isAnthropicCompatible(provider)) result[name] = provider
-  }
-  return result
-})
-
+const loaded = ref(false)
+const dashboard = useDashboardState()
+const openAI = ref<MergedPresetEntry[]>([])
+const pi = ref<MergedPresetEntry[]>([])
 const availablePresets = computed(() => {
-  if (!defaults.provider) return {}
-  const result: Record<string, { name: string; model: string }> = {}
-  for (const mp of settingsMergedPresets.value) {
-    if (mp.provider === defaults.provider) {
-      result[mp.key] = { name: mp.label, model: mp.model }
-    }
+  switch (activeEngineTab.value) {
+    case 'pi': return pi.value
+    case 'codex': return openAI.value
+    case 'agy': return openAI.value.filter(p =>
+      providers.value[p.provider]?.openai?.wire_api?.trim().toLowerCase() !== 'responses')
+    default: return settingsMergedPresets.value
   }
-  return result
+})
+const presetFields = {
+  claude: ['provider', 'preset'],
+  codex: ['codexProvider', 'codexModel'],
+  pi: ['piProvider', 'piModel'],
+  agy: ['agyProvider', 'agyModel'],
+} as const
+const selectedPreset = computed({
+  get() {
+    const engine = activeEngineTab.value as keyof typeof presetFields
+    return presetFields[engine] ? defaults[presetFields[engine][1]] : ''
+  },
+  set(key: string) {
+    const pair = presetFields[activeEngineTab.value as keyof typeof presetFields]
+    if (!pair) return
+    const [provider, model] = pair
+    defaults[provider] = availablePresets.value.find(p => p.key === key)?.provider || ''
+    defaults[model] = key
+  },
 })
 
 const launchModeOptions = computed(() =>
   platformCaps.launchModes.value.map((m) => ({ value: m.value, label: m.label })),
 )
 
-const shellOptions = computed(() => [
-  { value: '', label: '直接启动' },
-  ...platformCaps.builtinShellOptions.value.map((s) => ({ value: s.value, label: s.label })),
-])
+const shellOptions = computed(() => {
+  const options = platformCaps.builtinShellOptions.value.map(({ value, label }) => ({ value, label }))
+  const current = currentEngineShell.value
+  if (current && !options.some(s => s.value === current)) options.push({ value: current, label: current })
+  return options
+})
 
 const { activeEngineTab, currentEngineMode, currentEngineShell } = useDefaultEngineSettings(defaults)
 
-watch(() => defaults.provider, (newVal) => {
-  if (newVal) {
-    const presetKeys = Object.keys(availablePresets.value)
-    if (presetKeys.length > 0 && !presetKeys.includes(defaults.preset)) {
-      defaults.preset = presetKeys[0]
-    }
-  } else {
-    defaults.preset = ''
-  }
-})
-
 async function loadData() {
-  try {
-    providers.value = await GetProviders()
-  } catch (err) {
-    console.error('load providers:', err)
-  }
-  try {
-    const presets = await GetMergedTerminalPresets('anthropic')
-    settingsMergedPresets.value = (presets || []) as unknown as MergedPresetEntry[]
-  } catch (err) {
-    console.error('load merged presets:', err)
+  const [providersResult, anthropic, openai, login] = await Promise.allSettled([
+    GetProviders(), GetMergedTerminalPresets('anthropic'), GetMergedTerminalPresets('openai'),
+    Promise.all([getPiLoginProviders(), getPiLoginPresets()]),
+  ])
+  if (providersResult.status === 'fulfilled') providers.value = providersResult.value || {}
+  const claude = anthropic.status === 'fulfilled' ? anthropic.value || [] : []
+  settingsMergedPresets.value = claude
+  openAI.value = openai.status === 'fulfilled' ? openai.value || [] : []
+  const logins = login.status === 'fulfilled' ? piLoginSelections(login.value[0] || [], login.value[1] || {}) : []
+  const choices = [...openAI.value, ...claude.filter(p => p.harness_sync), ...logins]
+  const seen = new Set<string>()
+  pi.value = choices.filter(p => !seen.has(p.key) && seen.add(p.key))
+  if ([providersResult, anthropic, openai, login].some(r => r.status === 'rejected')) {
+    showError('部分引擎预设加载失败，已保留原配置')
   }
   try {
     const map = await GetOpenCodePresets()
@@ -295,6 +302,14 @@ async function loadData() {
   try {
     const d = await getDashboardDefaults()
     const shellFallback = platformCaps.defaultShellKey.value || ''
+    defaults.engine = startupEngine(d.engine)
+    activeEngineTab.value = defaults.engine === 'claudecode' ? 'claude' : defaults.engine
+    defaults.codexProvider = d.codexProvider || ''
+    defaults.codexModel = d.codexModel || ''
+    defaults.piProvider = d.piProvider || ''
+    defaults.piModel = d.piModel || ''
+    defaults.agyProvider = d.agyProvider || ''
+    defaults.agyModel = d.agyModel || ''
     defaults.provider = d.provider || ''
     defaults.preset = d.preset || ''
     defaults.openCodePresetKey = d.openCodePresetKey || ''
@@ -308,31 +323,20 @@ async function loadData() {
     defaults.piShell = d.piShell || d.shell || shellFallback
     defaults.agyMode = d.agyMode || 'embedded'
     defaults.agyShell = d.agyShell || d.shell || shellFallback
+    loaded.value = true
   } catch (err) {
-    console.error('load defaults:', err)
+    showError('读取默认配置失败：' + errorMessage(err))
   }
 }
 
 async function saveDefaults() {
   saving.value = true
   try {
-    await setDashboardDefaults(settings.DashboardDefaults.createFrom({
-      provider: defaults.provider,
-      preset: defaults.preset,
-      openCodePresetKey: defaults.openCodePresetKey,
-      mode: defaults.claudeMode,
-      shell: defaults.claudeShell,
-      claudeMode: defaults.claudeMode,
-      claudeShell: defaults.claudeShell,
-      openCodeMode: defaults.openCodeMode,
-      openCodeShell: defaults.openCodeShell,
-      codexMode: defaults.codexMode,
-      codexShell: defaults.codexShell,
-      piMode: defaults.piMode,
-      piShell: defaults.piShell,
-      agyMode: defaults.agyMode,
-      agyShell: defaults.agyShell,
-    }))
+    const payload = settings.DashboardDefaults.createFrom({
+      ...defaults, mode: defaults.claudeMode, shell: defaults.claudeShell,
+    })
+    await setDashboardDefaults(payload)
+    dashboard.applyDefaults(payload)
     showSuccess('默认值已保存')
   } catch (err: unknown) {
     showError('保存失败: ' + errorMessage(err))
@@ -446,6 +450,10 @@ async function saveProxyEndpoint() {
   border-top: 1px solid var(--separator);
 }
 
+.defaults-list { border: 0; padding: 0; margin: 0; min-width: 0; }
+.defaults-list .setting-row { flex-wrap: wrap; }
+.setting-row :deep(.seg) { white-space: nowrap; padding-inline: 12px; }
+
 .setting-row:first-child {
   border-top: none;
 }
@@ -458,7 +466,8 @@ async function saveProxyEndpoint() {
 .sel {
   appearance: none;
   -webkit-appearance: none;
-  min-width: 220px;
+  width: min(320px, 60%);
+  min-width: 0;
   max-width: 320px;
   padding: 7px 30px 7px 12px;
   font-size: 13px;
@@ -513,7 +522,8 @@ async function saveProxyEndpoint() {
 }
 
 .proxy-input {
-  min-width: 220px;
+  width: min(320px, 60%);
+  min-width: 0;
   max-width: 320px;
 }
 

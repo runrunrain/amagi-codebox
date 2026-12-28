@@ -4,6 +4,18 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，版本章节沿用仓库现有 Git 标签。
 
+## [1.3.169] - 2026-12-28
+
+### Added
+
+- 仪表盘支持指定默认启动引擎，分别保存 Claude Code、OpenCode、Codex、Pi 和 Antigravity CLI 的预设、启动模式与 Shell。保存后立即应用到会话设置。
+- 系统日志新增会话启动、AI 代理、Terminal-Bench、环境检测、WSL 同步、提供商和扩展管理的操作结果与耗时。支持展开详情、筛选异常、按会话 ID 搜索及导出匹配记录，默认隐藏正常的用量同步和额度探测。
+
+### Fixed
+
+- 修复 WSL 代理警告导致 Node 和 CLI 版本乱码、安装状态误判及升级按钮换行的问题。仅在 Windows 侧安装的 CLI 不再被误报为 WSL 原生安装。
+- 改进 Claude Code 在 Windows 上的 npm 安装检测，避免清理临时目录时误删可用安装，并完善配置写入时的路径校验。
+
 ## [1.3.168] - 2026-12-15
 
 ### Fixed

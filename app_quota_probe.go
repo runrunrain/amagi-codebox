@@ -300,7 +300,11 @@ func (a *App) commitQuotaProbe(entry config.ProviderQuotaEntry) {
 		return
 	}
 	if a.Log != nil {
-		a.Log.Info("quota-probe", "额度探测完成",
+		logProbe := a.Log.Info
+		if entry.Status == config.QuotaStatusError {
+			logProbe = a.Log.Warn
+		}
+		logProbe("quota-probe", "额度探测完成",
 			"provider="+entry.Provider+" family="+entry.Family+" status="+entry.Status)
 	}
 }

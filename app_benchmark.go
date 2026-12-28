@@ -22,10 +22,18 @@ func (a *App) BenchmarkOverview() (string, error) {
 	}
 	return benchmark.Call("overview", candidates, nil)
 }
-func (a *App) SyncBenchmarkCatalog() (string, error)      { return benchmark.Call("sync", nil, nil) }
-func (a *App) StopBenchmarkRun(id string) (string, error) { return benchmark.Call("stop", id, nil) }
+func (a *App) SyncBenchmarkCatalog() (opResult string, opErr error) {
+	defer a.traceOperation("benchmark", "同步题库")(&opErr, nil)
+	return benchmark.Call("sync", nil, nil)
+}
+func (a *App) StopBenchmarkRun(id string) (opResult string, opErr error) {
+	defer a.traceOperation("benchmark", "停止评测")(&opErr, nil)
+	return benchmark.Call("stop", id, nil)
+}
 
-func (a *App) StartBenchmarkRun(plan benchmark.Plan) (string, error) {
+func (a *App) StartBenchmarkRun(plan benchmark.Plan) (opResult string, opErr error) {
+	defer a.traceOperation("benchmark", "提交评测任务", fmt.Sprintf("tasks=%d attempts=%d parallel=%d", len(plan.Tasks), plan.Attempts, plan.Parallel))(&opErr, nil)
+
 	if plan.Mode == "oracle" {
 		return benchmark.Call("start", plan, nil)
 	}
@@ -135,8 +143,14 @@ func (a *App) BenchmarkArtifact(id, job, trial, kind string) (string, error) {
 	return benchmark.Call("artifact", map[string]string{"id": id, "job": job, "trial": trial, "kind": kind}, nil)
 }
 
-func (a *App) InstallBenchmarkRuntime() (string, error) { return benchmark.Call("install", nil, nil) }
-func (a *App) UpdateBenchmarkRuntime() (string, error)  { return benchmark.Call("update", nil, nil) }
+func (a *App) InstallBenchmarkRuntime() (opResult string, opErr error) {
+	defer a.traceOperation("benchmark", "安装评测环境")(&opErr, nil)
+	return benchmark.Call("install", nil, nil)
+}
+func (a *App) UpdateBenchmarkRuntime() (opResult string, opErr error) {
+	defer a.traceOperation("benchmark", "更新评测环境")(&opErr, nil)
+	return benchmark.Call("update", nil, nil)
+}
 
 func (a *App) SetBenchmarkRegistryProxy(proxy string) (string, error) {
 	return benchmark.Call("registry-proxy", proxy, nil)

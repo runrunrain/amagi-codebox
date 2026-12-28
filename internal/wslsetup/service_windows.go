@@ -3,6 +3,7 @@
 package wslsetup
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os/exec"
@@ -43,7 +44,7 @@ func init() {
 }
 
 // runWslUser runs a bash command inside the given distro as the distro's
-// default user (user "" = default) and returns combined output, with the
+// default user (user "" = default) and returns stdout, with the
 // explicit PATH prefix applied (see userBinPathPrefix). timeout <= 0 uses the
 // probe budget; positive values bound long installation steps.
 func runWslUser(distro, user, script string, timeout time.Duration) (string, error) {
@@ -68,7 +69,8 @@ func runWslLogin(distro, script string) (string, error) {
 	return runWsl([]string{"-d", distro, "--", "bash", "-lc", script}, 0)
 }
 
-// runWsl executes wsl.exe with the given args and returns combined output.
+// runWsl keeps Linux stdout separate from wsl.exe diagnostics. Even a
+// successful command can emit a UTF-16 localhost proxy warning on stderr.
 // Even probes need a budget: a stopped/unresponsive distro must not hold the
 // combined install operation forever. On expiry wsl.exe is killed (which
 // disconnects the distro-side session) and a timeout error is returned so
@@ -82,7 +84,14 @@ func runWsl(args []string, timeout time.Duration) (string, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "wsl.exe", args...)
 	platform.SuppressConsoleWindow(cmd)
-	out, err := cmd.CombinedOutput()
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil && stderr.Len() > 0 {
+		// Preserve installation diagnostics on failure, never as probe data.
+		out = append(out, '\n')
+		out = append(out, platform.DecodeWSLMessage(stderr.Bytes())...)
+	}
 	if ctx.Err() == context.DeadlineExceeded {
 		return string(out), fmt.Errorf("wsl command timed out after %s", timeout)
 	}

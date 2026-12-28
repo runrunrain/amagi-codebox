@@ -723,3 +723,40 @@ func TestGetStatusReportsManagedCLIs(t *testing.T) {
 		t.Errorf("claude version probe not surfaced: %+v", byTool["claude"])
 	}
 }
+
+func TestStatusSkipsWSLDiagnostics(t *testing.T) {
+	f := injectFake(t, &fakeWSL{distro: "Ubuntu-Test", wslVer: 2})
+	const warning = "w\x00s\x00l\x00:\x00 localhost NAT\r\x00\n\x00"
+	f.user = func(_ *fakeWSL, script string, _ time.Duration) (string, error) {
+		switch {
+		case strings.Contains(script, "type -P 'node'"):
+			return warning + "/usr/bin/node\n", nil
+		case strings.Contains(script, "node -v"):
+			return warning + "v22.19.0\n", nil
+		case strings.Contains(script, "type -P 'codex'"):
+			return warning + "/usr/bin/codex\n", nil
+		case strings.Contains(script, "codex --version"):
+			return warning + "codex-cli 0.99.0\n", nil
+		case strings.Contains(script, "type -P 'pi'"):
+			return warning + "/mnt/c/npm/pi\n", nil
+		default:
+			return warning, nil
+		}
+	}
+	st := NewService(nil).GetStatus()
+	if st.NodeVersion != "v22.19.0" {
+		t.Fatalf("node=%q", st.NodeVersion)
+	}
+	for _, tool := range st.Tools {
+		if tool.Tool == "codex" {
+			if !tool.Installed || tool.Version != "codex-cli 0.99.0" || tool.ExecutablePath != "/usr/bin/codex" {
+				t.Fatalf("codex=%+v", tool)
+			}
+		} else if tool.Installed {
+			t.Fatalf("false installation: %+v", tool)
+		}
+	}
+	if probeVersion(warning) != "" || probeVersion("wsl: localhost 1.2.3\n2.1.0 (Claude Code)") != "2.1.0 (Claude Code)" {
+		t.Fatal("unexpected version parsing")
+	}
+}

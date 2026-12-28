@@ -50,6 +50,9 @@ type EnvCheckService interface {
 
 // Service implements EnvCheckService.
 type Service struct {
+	// 初始化时注入，异步安装和更新结束后在锁外通知。
+	OnOperationFinished func(OperationState)
+
 	mu            sync.RWMutex
 	cache         *OverallStatus
 	versionCache  map[CLITool]latestVersionCacheEntry
@@ -907,6 +910,10 @@ func (s *Service) runOperation(op *OperationState, method ClaudeInstallMethod) {
 	// OperationState.Status 仍只表示 Windows 侧的语义）。不得在持有 opMu
 	// 时调用（reporter 内部取锁）。
 	s.attachWSLSync(op.Tool, op.Kind, result, err, reporter)
+
+	if notify := s.OnOperationFinished; notify != nil {
+		defer func() { notify(*op) }()
+	}
 
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
