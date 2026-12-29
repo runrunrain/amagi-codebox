@@ -446,6 +446,8 @@ function onMenuAction(action: MenuAction) {
 .menu-overlay {
   position: fixed;
   inset: 0;
+  top: var(--vv-offset, 0px);
+  bottom: var(--vv-bottom, 0px);
   z-index: 200;
   display: flex;
   align-items: flex-end;

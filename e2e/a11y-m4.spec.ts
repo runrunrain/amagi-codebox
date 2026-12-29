@@ -543,6 +543,78 @@ test.describe('M4-A live region / 焦点 / 读屏路径', () => {
     await expect(page.locator('.workspace-title')).toBeFocused()
   })
 
+  test('PG-03 键盘与弹层连续切换，过期偏移不会推走会话', async ({ page }) => {
+    // Run with TEST_ANDROID_BUNDLE=1 after mobile build:android to cover the
+    // packaged UI (including the taller sheet with terminal actions).
+    if (process.env.TEST_ANDROID_BUNDLE === '1') {
+      await page.route('**/*', route => {
+        const path = new URL(route.request().url()).pathname
+        if (path === '/') return route.fulfill({ path: 'mobile/dist-android/index.html' })
+        if (/^\/assets\/[\w.-]+$/.test(path)) return route.fulfill({ path: 'mobile/dist-android' + path })
+        return route.fallback()
+      })
+      await page.addInitScript(() => {
+        if (window !== window.top) return
+        window.addEventListener('DOMContentLoaded', () => {
+          const channel = new MessageChannel()
+          window.dispatchEvent(new MessageEvent('message', {
+            data: JSON.stringify({ theme: 'system', device: 'Android', label: '测试电脑', code: '' }),
+            ports: [channel.port1],
+          }))
+        })
+      })
+    }
+    await preparePg03Mocks(page)
+    await mountPg03(page)
+    if (process.env.TEST_ANDROID_BUNDLE === '1') await expect(page.locator('html')).toHaveAttribute('data-android', 'true')
+    const input = page.frameLocator('iframe').getByRole('textbox', { name: '会话输入框' })
+    await input.fill('键盘切换后保留')
+    const full = await page.evaluate(() => innerHeight)
+    const viewport = (height: number, offsetTop: number) => page.evaluate(({ height, offsetTop }) => {
+      const vv = window.visualViewport!
+      Object.defineProperties(vv, {
+        height: { configurable: true, value: height },
+        offsetTop: { configurable: true, value: offsetTop },
+      })
+      vv.dispatchEvent(new Event('resize'))
+    }, { height, offsetTop })
+    for (const top of [0, 70]) {
+      await viewport(260, top)
+      await page.locator('.menu-btn').click()
+      const sheet = page.locator('.menu-panel')
+      await expect.poll(async () => {
+        const b = (await sheet.boundingBox())!
+        return b.y + b.height
+      }).toBeCloseTo(260 + top, 0)
+      await sheet.getByText('停止运行').click()
+      const confirm = page.getByRole('alertdialog')
+      await expect(confirm).toBeVisible()
+      const box = (await confirm.boundingBox())!
+      expect(box.y).toBeGreaterThanOrEqual(top)
+      expect(box.y + box.height).toBeLessThanOrEqual(260 + top)
+      await viewport(full, 70)
+      await confirm.getByText('取消').click()
+      await expect.poll(async () => (await page.locator('.workspace-header').boundingBox())?.y).toBe(0)
+      await expect(input).toHaveValue('键盘切换后保留')
+      await input.focus()
+    }
+    // adjustResize can shrink the WebView before the next visualViewport event.
+    // Keep the previous height and offset while rotating into a short landscape view.
+    await page.setViewportSize({ width: 740, height: 218 })
+    await expect.poll(async () => {
+      const frame = (await page.getByTestId('webplane-frame').boundingBox())!
+      return frame.y + frame.height
+    }).toBeCloseTo(218, 0)
+    await page.locator('.menu-btn').click()
+    await expect(page.locator('.sheet-close')).toBeInViewport()
+    await page.locator('.menu-panel').getByText('停止运行').click()
+    await page.getByRole('alertdialog').getByText('取消').click()
+    await page.setViewportSize({ width: 320, height: full })
+    await viewport(full, 0)
+    await expect(input).toHaveValue('键盘切换后保留')
+    await expect(input).toBeInViewport()
+  })
+
   test('PG-03 会话选项：打开焦点进关闭按钮、Esc 关闭焦点回触发钮', async ({ page }) => {
     await preparePg03Mocks(page)
     await mountPg03(page)

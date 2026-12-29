@@ -143,7 +143,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleBack));
   padding-bottom: env(safe-area-inset-bottom, 0px);
   background: var(--VT-canvas);
 }
-.android-terminal { position: relative; }
+.android-terminal {
+  position: relative;
+  /* Keep the editor reachable even if a landscape IME leaves less room than
+     the toolbar and editor combined. Scroll locally, never move the header. */
+  overflow: auto;
+  overscroll-behavior: contain;
+}
 .android-terminal :deep(.composer) { position: relative; padding-bottom: 6px; }
 /* 快捷键连续点按时，ACK 提示不能挤走键盘或反复触发网格重排。 */
 .android-terminal :deep(.outbox-strip) {

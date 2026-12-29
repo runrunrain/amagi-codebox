@@ -348,11 +348,12 @@ const noticeLevel = computed(() => store.primaryNotice);
 .menu-panel {
   min-height: 44px;
   position: fixed;
-  inset: auto 0 0;
+  inset: auto 0 var(--vv-bottom, 0px);
+  padding: 0;
   margin: 0 auto;
   width: min(100%, 480px);
   max-width: 100%;
-  max-height: min(85dvh, calc(var(--vvh, 100dvh) - 12px));
+  max-height: min(85vh, calc(var(--vvh, 100vh) - 12px));
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--VT-border);
@@ -374,6 +375,16 @@ const noticeLevel = computed(() => store.primaryNotice);
   background: var(--VT-border-strong);
 }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; }
+:global(html[data-compact-viewport] .workspace-header) {
+  padding-block: env(safe-area-inset-top, 0px) 0;
+}
+:global(html[data-compact-viewport] .workspace-page .banner) {
+  max-height: calc(var(--vvh) * 0.24);
+  overflow: auto;
+  align-items: safe center;
+  margin-block: 2px;
+  padding-block: 2px;
+}
 .sheet-head h2 { font-size: 17px; }
 .sheet-close { background: transparent; border: 0; font-size: 24px; }
 .session-info {
@@ -441,6 +452,7 @@ const noticeLevel = computed(() => store.primaryNotice);
 }
 
 .banner-body {
+  overflow-wrap: anywhere;
   flex: 1;
   min-width: 0;
   display: flex;

@@ -245,6 +245,10 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  justify-content: safe center;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
   gap: 12px;
   background: var(--VT-surface);
   backdrop-filter: blur(14px);

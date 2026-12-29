@@ -1,58 +1,69 @@
-/**
- * useVisualViewport — M4-A 软键盘 VisualViewport 跟随（全局 CSS 变量）
- * ---------------------------------------------------------------------------
- * 职责：监听 window.visualViewport 的 resize/scroll，把可视高度写为
- * :root CSS 变量，供布局层消费：
- *   --vvh        可视高度（px；软键盘弹出时收缩后的真实可视高度）
- *   --vv-offset  可视区相对布局视口的纵向偏移（iOS 键盘弹出时 >0）
- *
- * 平台差异（如实声明，模拟断言 + 真机验证待 M4-C）：
- *   · Android Chrome：100dvh 随软键盘收缩（resize 行为近似 interactive-widget
- *     resizes-content）；--vvh 与 100dvh 大体一致，变量冗余但无害。
- *   · iOS Safari / WKWebView(Capacitor)：100dvh/100vh **不随**软键盘收缩，
- *     布局视口不变、仅 visualViewport 收缩并可能整体上移（offsetTop>0）——
- *     此平台是 --vvh/--vv-offset 的必需场景；无 visualViewport API 的老
- *     WebView 回落 100dvh（fallback 即现状，不劣化）。
- * 消费方式：高度容器用 `height: var(--vvh, 100dvh)`（fallback 链保持无 JS/
- * 旧 WebView 可用）；底部停靠元素（Composer）随容器收缩自然跟随。
- * 降级：无 window.visualViewport（老 Android WebView）→ 不写变量，纯 100dvh。
- * ---------------------------------------------------------------------------
- */
+/** 可见区域的高度和上下偏移由会话容器和弹层共用。旧版 WebView 回退到窗口高度。 */
 import { onBeforeUnmount, onMounted } from 'vue';
 
 let listenerCount = 0;
+let frame = 0;
+let settle = 0;
+
+function resetVars() {
+  const root = document.documentElement;
+  for (const key of ['--vvh', '--vv-offset', '--vv-bottom']) root.style.removeProperty(key);
+  delete root.dataset.compactViewport;
+}
 
 function writeVars(): void {
   const vv = window.visualViewport;
   const root = document.documentElement;
   // During an intentional pinch zoom, let the browser pan over the layout;
   // anchoring the workspace to each offset would make it chase the gesture.
-  if (!vv || (vv.scale > 1.01)) {
-    root.style.removeProperty('--vvh');
-    root.style.removeProperty('--vv-offset');
+  if (vv && vv.scale > 1.01) {
+    resetVars();
     return;
   }
-  root.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
-  root.style.setProperty('--vv-offset', `${Math.max(0, Math.round(vv.offsetTop))}px`);
+  // Native adjustResize and the visual viewport can update in different frames.
+  // Intersect them so a stale IME offset cannot move the shell past the WebView.
+  const layout = root.clientHeight || window.innerHeight;
+  const height = Math.min(layout, Math.round(vv?.height || layout));
+  if (height <= 0) return;
+  const top = Math.min(layout - height, Math.max(0, Math.round(vv?.offsetTop || 0)));
+  root.style.setProperty('--vvh', `${height}px`);
+  root.style.setProperty('--vv-offset', `${top}px`);
+  root.style.setProperty('--vv-bottom', `${layout - height - top}px`);
+  root.toggleAttribute('data-compact-viewport', height < 340);
 }
+
+function refresh() {
+  if (!frame) frame = window.requestAnimationFrame(() => {
+    frame = 0;
+    writeVars();
+  });
+  // Some WebViews omit the final viewport event after the IME animation.
+  window.clearTimeout(settle);
+  settle = window.setTimeout(writeVars, 320);
+}
+
+const events = ['resize', 'orientationchange', 'pageshow', 'focusin', 'focusout'] as const;
 
 export function useVisualViewport(): void {
   onMounted(() => {
     listenerCount += 1;
-    if (typeof window === 'undefined' || !window.visualViewport) return;
+    if (listenerCount > 1) return;
     writeVars();
-    window.visualViewport.addEventListener('resize', writeVars);
-    window.visualViewport.addEventListener('scroll', writeVars);
+    for (const event of events) window.addEventListener(event, refresh);
+    window.visualViewport?.addEventListener('resize', refresh);
+    window.visualViewport?.addEventListener('scroll', refresh);
   });
 
   onBeforeUnmount(() => {
     listenerCount = Math.max(0, listenerCount - 1);
-    if (typeof window === 'undefined' || !window.visualViewport) return;
     if (listenerCount === 0) {
-      window.visualViewport.removeEventListener('resize', writeVars);
-      window.visualViewport.removeEventListener('scroll', writeVars);
-      document.documentElement.style.removeProperty('--vvh');
-      document.documentElement.style.removeProperty('--vv-offset');
+      for (const event of events) window.removeEventListener(event, refresh);
+      window.visualViewport?.removeEventListener('resize', refresh);
+      window.visualViewport?.removeEventListener('scroll', refresh);
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(settle);
+      frame = 0;
+      resetVars();
     }
   });
 }

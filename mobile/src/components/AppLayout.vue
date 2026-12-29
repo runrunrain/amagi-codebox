@@ -99,8 +99,9 @@ watch(
 .app-layout--workspace .content {
   min-width: 0;
   min-height: 0;
-  overflow-x: hidden;
-  overscroll-behavior-x: none;
+  overflow: hidden;
+  overflow: clip;
+  overscroll-behavior: none;
 }
 
 .content--bare {
